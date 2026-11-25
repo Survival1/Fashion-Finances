@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Search, 
   UserPlus, 
@@ -34,6 +34,11 @@ import {
   buildFashionFinancesReferralUrl,
 } from '../utils/referenceNumbers';
 import { pushAppNotification } from './NotificationCenterModal';
+import {
+  BASE_MONTHLY_SPONSOR_INCOME,
+  PATROCINADOS_UPDATED_EVENT,
+  readMonthlyExtraIncome,
+} from '../utils/patrocinadosSync';
 
 export interface Patrocinado {
   id: string;
@@ -58,6 +63,7 @@ interface PatrocinadosViewProps {
   currentUser?: UserSessionProfile | null;
   onAddPatrocinado: (newPat: Omit<Patrocinado, 'id'>) => void;
   onDeletePatrocinado: (id: string) => void;
+  onRecordCommission?: (patrocinadoId: string, amount: number, patrocinadoName: string) => void;
   onSelectModel?: (model: ModelProfile) => void;
   onOpenRegisterForm?: () => void;
 }
@@ -69,6 +75,7 @@ export default function PatrocinadosView({
   currentUser,
   onAddPatrocinado,
   onDeletePatrocinado,
+  onRecordCommission,
   onSelectModel,
   onOpenRegisterForm,
 }: PatrocinadosViewProps) {
@@ -95,11 +102,22 @@ export default function PatrocinadosView({
       : getOrAssignReferenceNumber('user-investor', 'adrianalima');
   const referralLink = buildFashionFinancesReferralUrl(userReferenceNumber);
 
-  // Simulated transaction states for top animations
+  // Simulated / synced transaction states for top animations
   const [simulatedEarnings, setSimulatedEarnings] = useState(0);
   const [simulatedBonuses, setSimulatedBonuses] = useState<Record<string, number>>({});
+  const [monthlyExtraIncome, setMonthlyExtraIncome] = useState<number>(() => readMonthlyExtraIncome());
   const [recentCommissions, setRecentCommissions] = useState<{ id: number; amount: number; name: string; avatar: string }[]>([]);
   const [notification, setNotification] = useState({ show: false, text: '' });
+
+  useEffect(() => {
+    const syncMonthly = () => setMonthlyExtraIncome(readMonthlyExtraIncome());
+    window.addEventListener(PATROCINADOS_UPDATED_EVENT, syncMonthly);
+    window.addEventListener('storage', syncMonthly);
+    return () => {
+      window.removeEventListener(PATROCINADOS_UPDATED_EVENT, syncMonthly);
+      window.removeEventListener('storage', syncMonthly);
+    };
+  }, []);
 
   // Form states
   const [name, setName] = useState('');
@@ -181,14 +199,17 @@ export default function PatrocinadosView({
     const randomPat = activeList[Math.floor(Math.random() * activeList.length)];
     const randomAmount = Math.round((Math.random() * 35 + 15) * 10) / 10; // e.g. 15.00 to 50.00
     
-    // Add to simulated bonuses
-    setSimulatedBonuses(prev => ({
-      ...prev,
-      [randomPat.id]: (prev[randomPat.id] || 0) + randomAmount
-    }));
-    
-    // Increment total simulated earnings
-    setSimulatedEarnings(prev => prev + randomAmount);
+    if (onRecordCommission) {
+      onRecordCommission(randomPat.id, randomAmount, randomPat.name);
+      setMonthlyExtraIncome(readMonthlyExtraIncome());
+    } else {
+      // Fallback local-only state if parent callback not provided
+      setSimulatedBonuses(prev => ({
+        ...prev,
+        [randomPat.id]: (prev[randomPat.id] || 0) + randomAmount
+      }));
+      setSimulatedEarnings(prev => prev + randomAmount);
+    }
     
     // Add to floating particles
     const newId = Date.now();
@@ -440,7 +461,7 @@ export default function PatrocinadosView({
               </div>
               <div className="flex items-baseline gap-0.5">
                 <span className="text-base sm:text-lg font-sans font-bold text-slate-800 tracking-tight">
-                  +{(125.50 + simulatedEarnings).toFixed(2)}
+                  +{(BASE_MONTHLY_SPONSOR_INCOME + monthlyExtraIncome + simulatedEarnings).toFixed(2)}
                 </span>
                 <span className="text-xs font-bold text-emerald-600">€</span>
               </div>
@@ -763,7 +784,7 @@ export default function PatrocinadosView({
                     : 'bg-transparent border-slate-700 text-slate-300 hover:bg-slate-800'
                 }`}
               >
-                <span>🟢 Activo</span>
+                <span>🟢 Online</span>
               </button>
               <button
                 type="button"
@@ -1032,7 +1053,7 @@ export default function PatrocinadosView({
                           : p.status === 'pending'
                             ? 'bg-amber-500 shadow-xs'
                             : 'bg-slate-300'
-                      }`} title={`Estado: ${p.status === 'active' ? 'Activo' : p.status === 'pending' ? 'Pendiente' : 'Inactivo'}`} />
+                      }`} title={`Estado: ${p.status === 'active' ? 'Online' : p.status === 'pending' ? 'Pendiente' : 'Inactivo'}`} />
                     </div>
 
                     <div className="flex flex-col text-left">
@@ -1043,9 +1064,6 @@ export default function PatrocinadosView({
                           title={`Ver perfil de ${p.name}`}
                         >
                           <span>{p.name}</span>
-                          <span className="text-[9px] text-rose-500 font-semibold no-underline hover:underline inline-flex items-center gap-0.5">
-                            (Ver Perfil ↗)
-                          </span>
                         </h4>
                         
                         {/* Role Badge */}
@@ -1070,7 +1088,7 @@ export default function PatrocinadosView({
                               ? 'bg-amber-50 text-amber-700 border-amber-100'
                               : 'bg-slate-100 text-slate-600 border-slate-200'
                         }`}>
-                          <span>{p.status === 'active' ? '🟢 Activo' : p.status === 'pending' ? '🟡 Pendiente' : '⚪ Inactivo'}</span>
+                          <span>{p.status === 'active' ? '🟢 Online' : p.status === 'pending' ? '🟡 Pendiente' : '⚪ Inactivo'}</span>
                         </span>
                       </div>
                     </div>

@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChatMessage, ModelProfile } from '../types';
 import { saveLuxuryWatchGift, playLuxuryWatchSoundEffect } from './LuxuryWatchAnimation';
+import {
+  ADMIN_HIDDEN_MESSAGES_KEY,
+  ADMIN_CHAT_ENFORCEMENT_EVENT,
+  refreshChatEnforcementFromServer,
+  getActiveChatRestrictionForUser
+} from '../utils/adminContentSync';
 import { 
   Send, 
   Image, 
@@ -446,14 +452,38 @@ export default function DirectMessageChat({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [initialMessages, activeContactId]);
 
+  const [adminHiddenMessageIds, setAdminHiddenMessageIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(ADMIN_HIDDEN_MESSAGES_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    refreshChatEnforcementFromServer().then(({ hiddenMessageIds }) => {
+      setAdminHiddenMessageIds(hiddenMessageIds);
+    }).catch(() => {});
+    const onEnforcementUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (Array.isArray(detail?.hiddenMessageIds)) {
+        setAdminHiddenMessageIds(detail.hiddenMessageIds);
+      }
+    };
+    window.addEventListener(ADMIN_CHAT_ENFORCEMENT_EVENT, onEnforcementUpdate);
+    return () => window.removeEventListener(ADMIN_CHAT_ENFORCEMENT_EVENT, onEnforcementUpdate);
+  }, []);
+
   const activeContact = allContacts.find(c => c.id === activeContactId);
 
-  // Filter messages exchanged with selected contact
+  // Filter messages exchanged with selected contact (excluding admin-hidden/removed messages)
   const currentChatHistory = initialMessages.filter(
     (msg) =>
-      (msg.senderId === currentUserId && msg.receiverId === activeContactId) ||
+      !adminHiddenMessageIds.includes(msg.id) &&
+      ((msg.senderId === currentUserId && msg.receiverId === activeContactId) ||
       (msg.senderId === activeContactId && msg.receiverId === currentUserId) ||
-      (msg.id.startsWith('msg-reply') && (msg.senderId === activeContactId || (msg.receiverId === currentUserId && activeContact && msg.senderId === activeContact.id)))
+      (msg.id.startsWith('msg-reply') && (msg.senderId === activeContactId || (msg.receiverId === currentUserId && activeContact && msg.senderId === activeContact.id))))
   );
 
   const handleSend = (e: React.FormEvent, customImg?: string) => {
@@ -461,8 +491,18 @@ export default function DirectMessageChat({
     const finalImg = customImg || selectedAttachmentImage || undefined;
     if (!inputText.trim() && !finalImg) return;
     if (!activeContactId) return;
+    const adminRestriction = getActiveChatRestrictionForUser({
+      id: currentUserId,
+      username: currentUserUsername
+    });
+    if (adminRestriction) {
+      setChatFeedback(`⚠️ Mensajería restringida por moderación: ${adminRestriction.reason || 'Consulta con soporte.'}`);
+      setTimeout(() => setChatFeedback(null), 4500);
+      return;
+    }
     if (isBlocked) {
-      alert('Has bloqueado a este usuario. Desbloquéalo antes de enviar mensajes.');
+      setChatFeedback('⚠️ Has bloqueado a este usuario. Desbloquéalo antes de enviar mensajes.');
+      setTimeout(() => setChatFeedback(null), 3500);
       return;
     }
 
@@ -829,16 +869,6 @@ export default function DirectMessageChat({
             >
               Referidos
             </button>
-            <button
-              onClick={() => setSelectedFilter('others')}
-              className={`tab-trigger flex-1 py-1.5 px-1 rounded-lg text-center text-[10.5px] sm:text-[11px] font-bold transition active:scale-95 cursor-pointer ${
-                selectedFilter === 'others' 
-                  ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white border border-pink-600 shadow-sm shadow-pink-300/40' 
-                  : 'text-pink-900/80 hover:bg-pink-100/80 border border-transparent hover:text-pink-950'
-              }`}
-            >
-              Otros
-            </button>
           </div>
 
           {/* List scroll container */}
@@ -898,8 +928,6 @@ export default function DirectMessageChat({
                             {contact.role === 'model' ? 'Sponsor' : 'User'}
                           </span>
                         </div>
-                        
-                        <p className="text-[10.5px] sm:text-[11px] text-pink-400 font-mono truncate mt-0.5 font-medium leading-tight">@{contact.username}</p>
                         
                         {lastMsg ? (
                           <p className="text-[10.5px] sm:text-[11px] text-pink-900/80 truncate mt-0.5 font-medium leading-tight">

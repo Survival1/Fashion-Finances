@@ -19,7 +19,7 @@ interface ScheduledOrder {
   appliedAt?: string;
 }
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const DB_FILE = path.join(process.cwd(), "scheduled_orders.json");
 
 // Helper to load orders from disk
@@ -292,6 +292,42 @@ async function startServer() {
     res.json({ success: true, order });
   });
 
+  // Record a completed financing round into the historical archive
+  app.post("/api/rounds/completed", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const entryFee = Number(body.entryFee);
+      if (!Number.isFinite(entryFee) || entryFee <= 0) {
+        res.status(400).json({ error: "Invalid entryFee for completed round." });
+        return;
+      }
+      const { recordCompletedRoundHistory } = await import('./src/server/adminBackend.ts');
+      const record = recordCompletedRoundHistory({
+        sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
+        roundTitle: typeof body.roundTitle === 'string' ? body.roundTitle : undefined,
+        entryFee,
+        participantsCount: Number(body.participantsCount) || 10,
+        maxParticipants: Number(body.maxParticipants) || 10,
+        totalPool: Number(body.totalPool) || undefined,
+        winnerPrize: Number(body.winnerPrize) || undefined,
+        winnerName: typeof body.winnerName === 'string' ? body.winnerName : 'Ganador',
+        winnerUsername: typeof body.winnerUsername === 'string' ? body.winnerUsername : undefined,
+        winnerAvatar: typeof body.winnerAvatar === 'string' ? body.winnerAvatar : undefined,
+        winningProject: typeof body.winningProject === 'string' ? body.winningProject : 'Proyecto Ganador',
+        votesReceived: Number(body.votesReceived) || 0,
+        totalVotesCast: Number(body.totalVotesCast) || 10,
+        sponsorName: typeof body.sponsorName === 'string' ? body.sponsorName : undefined,
+        isTie: Boolean(body.isTie),
+        coWinners: Array.isArray(body.coWinners) ? body.coWinners.slice(0, 10) : [],
+        participants: Array.isArray(body.participants) ? body.participants.slice(0, 10) : []
+      });
+      res.status(201).json({ success: true, record });
+    } catch (err) {
+      console.error("[API /api/rounds/completed Error]", err);
+      res.status(500).json({ error: "Failed to record completed round history." });
+    }
+  });
+
   // Check hero video availability
   app.get("/api/hero-video-status", (req, res) => {
     const publicVideo = path.join(process.cwd(), "public", "hero_video.mp4");
@@ -375,6 +411,8 @@ async function startServer() {
   const distPath = path.join(process.cwd(), "dist");
   const distIndexHtml = path.join(distPath, "index.html");
 
+  let viteInstance: Awaited<ReturnType<typeof createViteServer>> | null = null;
+
   if (isProduction && fs.existsSync(distIndexHtml)) {
     // Serve static files from compiled dist folder in production
     app.use(
@@ -405,16 +443,35 @@ async function startServer() {
       }
     });
   } else {
-    // Vite middleware for development (always responsive and never requires dist/index.html to exist)
-    const vite = await createViteServer({
+    // Initialize Vite middleware asynchronously so port 3000 opens immediately without startup timeouts
+    const viteReady = createViteServer({
       server: {
         middlewareMode: true,
+        allowedHosts: true,
         hmr: false,
+        ws: false,
         watch: null,
       },
       appType: "spa",
+    })
+      .then((instance) => {
+        viteInstance = instance;
+        return instance;
+      })
+      .catch((err) => {
+        console.error("[Vite Middleware Init Error]", err);
+        throw err;
+      });
+
+    app.use((req, res, next) => {
+      if (viteInstance) {
+        viteInstance.middlewares(req, res, next);
+        return;
+      }
+      viteReady
+        .then((instance) => instance.middlewares(req, res, next))
+        .catch(next);
     });
-    app.use(vite.middlewares);
   }
 
   server.keepAliveTimeout = 65000;
@@ -423,6 +480,21 @@ async function startServer() {
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server fully running on http://localhost:${PORT}`);
   });
+
+  const shutdown = () => {
+    server.close(() => {
+      if (viteInstance) {
+        viteInstance.close().finally(() => process.exit(0));
+      } else {
+        process.exit(0);
+      }
+    });
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

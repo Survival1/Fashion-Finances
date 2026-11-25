@@ -25,6 +25,9 @@ export interface AdminUserRecord {
   phone?: string;
   city?: string;
   notes?: string;
+  suspendedAt?: string | null;
+  suspendedUntil?: string | null;
+  suspensionReason?: string | null;
 }
 
 export interface AdminProjectRecord {
@@ -55,7 +58,54 @@ export interface AdminSessionRecord {
   endDate: string;
   votingPhaseActive: boolean;
   totalPoolGathered: number;
-  commissionRate: number; // 5%
+  commissionRate: number; // 10%
+}
+
+export interface AdminRoundHistoryParticipant {
+  name: string;
+  username: string;
+  projectTitle: string;
+  votes: number;
+  isWinner?: boolean;
+}
+
+export interface AdminRoundHistoryRecord {
+  id: string;
+  sessionId: string;
+  editionNumber: number;
+  roundTitle: string;
+  entryFee: number;
+  heldAt: string;
+  completedAt: string;
+  participantsCount: number;
+  maxParticipants: number;
+  totalPool: number;
+  winnerPrize: number;
+  sponsorReward: number;
+  platformCommission: number;
+  winnerName: string;
+  winnerUsername: string;
+  winnerAvatar: string;
+  winningProject: string;
+  votesReceived: number;
+  totalVotesCast: number;
+  sponsorName: string;
+  isTie?: boolean;
+  coWinners?: string[];
+  status: 'completada' | 'empate_repartido';
+  participants: AdminRoundHistoryParticipant[];
+}
+
+export interface AdminCastingVoteRecord {
+  id: string;
+  source: 'para_ti' | 'live';
+  targetUsername: string;
+  targetName: string;
+  targetAvatar?: string;
+  channelLabel: string;
+  contentTitle: string;
+  votesObtained: number;
+  updatedAt: string;
 }
 
 export interface AdminTicketRecord {
@@ -82,6 +132,21 @@ export interface AdminNotificationRecord {
   createdAt: string;
 }
 
+export interface AdminRoundEntryFeeConfig {
+  sessionId: string;
+  roundTitle: string;
+  entryFee: number;
+}
+
+export const DEFAULT_ROUND_ENTRY_FEES: AdminRoundEntryFeeConfig[] = [
+  { sessionId: 'sess-workers-1', roundTitle: 'Round STREETWEAR & URBAN', entryFee: 10 },
+  { sessionId: 'sess-entrepreneurs-1', roundTitle: 'Round CASUAL & LIFESTYLE', entryFee: 100 },
+  { sessionId: 'sess-businessmen-1', roundTitle: 'Ronda Glamour ✨', entryFee: 1000 },
+  { sessionId: 'sess-topmodels-1', roundTitle: 'Ronda Elegant & Classic 🤍', entryFee: 10000 },
+  { sessionId: 'sess-investors-1', roundTitle: 'Ronda High Fashion 👠 (100k)', entryFee: 100000 },
+  { sessionId: 'sess-millionaires-1', roundTitle: 'Ronda Elite Millionaires 💎 (1M)', entryFee: 1000000 }
+];
+
 export interface AdminPlatformConfig {
   platformName: string;
   slogan: string;
@@ -91,9 +156,180 @@ export interface AdminPlatformConfig {
   minEntryFee: number;
   votingDurationMinutes: number;
   platformCommissionPercent: number;
+  modelsCommissionPercent: number;
+  winnersCommissionPercent: number;
+  roundEntryFees: AdminRoundEntryFeeConfig[];
   escrowCustodyEnabled: boolean;
   activeAnnouncementBanner: string;
   showAnnouncementBanner: boolean;
+}
+
+export type AdminVideoStatus = 'pending_review' | 'published' | 'rejected' | 'reported' | 'withdrawn';
+
+export interface AdminVideoRecord {
+  id: string;
+  title: string;
+  description: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  uploaderId: string;
+  uploaderName: string;
+  uploaderUsername: string;
+  uploaderAvatar?: string;
+  modelId?: string;
+  modelName?: string;
+  projectId?: string;
+  projectTitle?: string;
+  category: string;
+  publishedAt: string;
+  viewsCount: number;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  status: AdminVideoStatus;
+  reportsCount: number;
+  reportReasons: Array<{
+    id: string;
+    reportedBy: string;
+    reason: string;
+    createdAt: string;
+  }>;
+  moderationReason?: string;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  source?: 'casting_live' | 'project' | 'model_profile' | 'upload';
+}
+
+export interface AdminVideoModerationEntry {
+  id: string;
+  videoId: string;
+  videoTitle: string;
+  uploaderUsername: string;
+  previousStatus: AdminVideoStatus;
+  newStatus: AdminVideoStatus;
+  action: string;
+  reason: string;
+  operatorName: string;
+  operatorRole: 'admin' | 'moderator';
+  timestamp: string;
+}
+
+export interface AdminChatMessageRecord {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  senderUsername: string;
+  senderAvatar?: string;
+  senderRole?: string;
+  receiverId: string;
+  receiverName: string;
+  receiverUsername: string;
+  receiverAvatar?: string;
+  receiverRole?: string;
+  text: string;
+  imageUrl?: string;
+  timestamp: string;
+  moderationStatus: 'active' | 'hidden' | 'removed';
+  moderationReason?: string;
+  moderatedBy?: string;
+  moderatedAt?: string;
+  reported: boolean;
+  reportCount: number;
+  reportReasons: Array<{
+    id: string;
+    reportedBy: string;
+    reason: string;
+    createdAt: string;
+  }>;
+  suspicious: boolean;
+  suspiciousFlags: string[];
+}
+
+export interface AdminChatRestrictionRecord {
+  id: string;
+  userId: string;
+  username: string;
+  userName: string;
+  userRole: string;
+  restrictionType: 'muted' | 'restricted' | 'blocked';
+  reason: string;
+  createdAt: string;
+  expiresAt?: string | null;
+  active: boolean;
+  appliedBy: string;
+  appliedByRole: 'admin' | 'moderator';
+  liftedAt?: string;
+  liftedBy?: string;
+}
+
+export interface AdminChatIncidentRecord {
+  id: string;
+  conversationId?: string;
+  messageId?: string;
+  reportedBy: string;
+  targetUserId: string;
+  targetUsername: string;
+  targetName: string;
+  category: 'denuncia_mensaje' | 'mensaje_sospechoso' | 'acoso_spam' | 'bloqueo_chat';
+  reason: string;
+  status: 'abierta' | 'en_revision' | 'resuelta';
+  severity: 'baja' | 'media' | 'alta';
+  createdAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  resolutionNote?: string;
+}
+
+export interface AdminChatInterventionRecord {
+  id: string;
+  timestamp: string;
+  operatorName: string;
+  operatorRole: 'admin' | 'moderator';
+  action: string;
+  targetType: 'message' | 'conversation' | 'user' | 'incident';
+  targetId: string;
+  details: string;
+}
+
+export function analyzeMessageForSuspicion(text: string): { suspicious: boolean; flags: string[] } {
+  const flags: string[] = [];
+  const raw = String(text || '').trim();
+  if (!raw) return { suspicious: false, flags };
+  const lower = raw.toLowerCase();
+
+  if (/(https?:\/\/[^\s]+|www\.[^\s]+|bit\.ly|t\.me\/|wa\.me\/)/i.test(raw)) {
+    flags.push('Enlace externo detectado');
+  }
+  if (/(bizum|western union|crypto|usdt|binance|transferencia directa|fuera de la plataforma|iban|cuenta privada|envía dinero|envia dinero)/i.test(lower)) {
+    flags.push('Solicitud de pago fuera de Escrow');
+  }
+  if (/(contraseña|clave bancaria|pin|código de verificación|codigo de verificacion|datos de tarjeta)/i.test(lower)) {
+    flags.push('Posible phishing / solicitud de credenciales');
+  }
+  if (/(estafa|idiota|imbécil|imbecil|insulto|amenaza|fraude|spam masivo|gana dinero rápido)/i.test(lower)) {
+    flags.push('Lenguaje inapropiado o spam');
+  }
+  if (raw.length > 24 && raw === raw.toUpperCase() && /[A-ZÁÉÍÓÚ]{10,}/.test(raw)) {
+    flags.push('Uso excesivo de mayúsculas (posible spam)');
+  }
+
+  return { suspicious: flags.length > 0, flags };
+}
+
+export function sanitizeAdminMediaUrl(url?: string): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('idb-project-video://') ||
+    trimmed.startsWith('/assets/')
+  ) {
+    return trimmed.slice(0, 1200);
+  }
+  return '';
 }
 
 export interface AdminAuditLog {
@@ -101,7 +337,7 @@ export interface AdminAuditLog {
   timestamp: string;
   adminUser: string;
   action: string;
-  module: 'usuarios' | 'proyectos' | 'financiacion' | 'modelos' | 'contenido' | 'configuracion' | 'seguridad';
+  module: 'usuarios' | 'proyectos' | 'financiacion' | 'modelos' | 'contenido' | 'configuracion' | 'seguridad' | 'videos' | 'chat';
   targetId: string;
   details: string;
   severity: 'info' | 'warning' | 'critical';
@@ -135,7 +371,7 @@ function getInitialDatabase() {
       id: 'usr-investor-001',
       name: 'Ernesto V. S.',
       username: 'ernesto',
-      email: 'ernesto@fashionfinances.com',
+      email: 'ernesto.vs@inversorprivado.es',
       role: 'investor',
       status: 'active',
       balance: 1250.00,
@@ -327,7 +563,7 @@ function getInitialDatabase() {
       endDate: '2026-05-20T20:00:00Z',
       votingPhaseActive: false,
       totalPoolGathered: 100,
-      commissionRate: 0.05
+      commissionRate: 0.10
     },
     {
       id: 'sess-entrepreneurs-1',
@@ -340,7 +576,7 @@ function getInitialDatabase() {
       endDate: '2026-05-20T21:00:00Z',
       votingPhaseActive: true,
       totalPoolGathered: 1000,
-      commissionRate: 0.05
+      commissionRate: 0.10
     },
     {
       id: 'sess-businessmen-1',
@@ -353,7 +589,7 @@ function getInitialDatabase() {
       endDate: '2026-05-21T22:00:00Z',
       votingPhaseActive: false,
       totalPoolGathered: 8000,
-      commissionRate: 0.05
+      commissionRate: 0.10
     },
     {
       id: 'sess-topmodels-1',
@@ -366,7 +602,7 @@ function getInitialDatabase() {
       endDate: '2026-05-22T22:00:00Z',
       votingPhaseActive: false,
       totalPoolGathered: 60000,
-      commissionRate: 0.05
+      commissionRate: 0.10
     },
     {
       id: 'sess-investors-1',
@@ -379,7 +615,7 @@ function getInitialDatabase() {
       endDate: '2026-05-25T23:59:00Z',
       votingPhaseActive: false,
       totalPoolGathered: 400000,
-      commissionRate: 0.05
+      commissionRate: 0.10
     },
     {
       id: 'sess-millionaires-1',
@@ -392,7 +628,7 @@ function getInitialDatabase() {
       endDate: '2026-06-01T23:59:00Z',
       votingPhaseActive: false,
       totalPoolGathered: 2000000,
-      commissionRate: 0.05
+      commissionRate: 0.10
     }
   ];
 
@@ -463,13 +699,698 @@ function getInitialDatabase() {
     allowRegistrations: true,
     minEntryFee: 10,
     votingDurationMinutes: 10,
-    platformCommissionPercent: 5.0,
+    platformCommissionPercent: 10.0,
+    modelsCommissionPercent: 10.0,
+    winnersCommissionPercent: 80.0,
+    roundEntryFees: DEFAULT_ROUND_ENTRY_FEES.map((item) => ({ ...item })),
     escrowCustodyEnabled: true,
     activeAnnouncementBanner: '✨ ¡Bienvenido a Fashion Finances! Rondas de financiación de moda abiertas con garantía Escrow.',
     showAnnouncementBanner: true
   };
 
-  return { users, projects, sessions, tickets, notifications, config };
+  const roundHistory = getInitialRoundHistory();
+
+  return {
+    users,
+    projects,
+    sessions,
+    roundHistory,
+    tickets,
+    notifications,
+    config,
+    castingVotes: [],
+    deletedUsernames: [],
+    videos: [] as AdminVideoRecord[],
+    videoModerationHistory: [] as AdminVideoModerationEntry[],
+    chatMessages: [] as AdminChatMessageRecord[],
+    chatRestrictions: [] as AdminChatRestrictionRecord[],
+    chatIncidents: [] as AdminChatIncidentRecord[],
+    chatInterventions: [] as AdminChatInterventionRecord[]
+  };
+}
+
+export function getInitialRoundHistory(): AdminRoundHistoryRecord[] {
+  return [
+    // 1. Round STREETWEAR & URBAN (10€) — sess-workers-1
+    {
+      id: 'hist-street-6',
+      sessionId: 'sess-workers-1',
+      editionNumber: 6,
+      roundTitle: 'Round STREETWEAR & URBAN',
+      entryFee: 10,
+      heldAt: '2026-05-19T18:00:00Z',
+      completedAt: '2026-05-19T19:05:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100,
+      winnerPrize: 80,
+      sponsorReward: 10,
+      platformCommission: 10,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Eco-Fashion Runway',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Eco-Fashion Runway', votes: 6, isWinner: true },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Milano Vintage Denim', votes: 2 },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Raw Canvas Street', votes: 1 },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Urban Knit 26', votes: 1 },
+        { name: 'Mateo Ruiz', username: 'mruiz_design', projectTitle: 'Concrete Sneakers', votes: 0 }
+      ]
+    },
+    {
+      id: 'hist-street-5',
+      sessionId: 'sess-workers-1',
+      editionNumber: 5,
+      roundTitle: 'Round STREETWEAR & URBAN',
+      entryFee: 10,
+      heldAt: '2026-05-17T16:30:00Z',
+      completedAt: '2026-05-17T17:35:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100,
+      winnerPrize: 80,
+      sponsorReward: 10,
+      platformCommission: 10,
+      winnerName: 'Ernesto V. S.',
+      winnerUsername: 'ernesto',
+      winnerAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Milano Vintage Denim',
+      votesReceived: 5,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Milano Vintage Denim', votes: 5, isWinner: true },
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Velvet Bomber Drop', votes: 3 },
+        { name: 'Lucas Vidal', username: 'lvidal', projectTitle: 'Upcycled Cargo Lab', votes: 2 },
+        { name: 'Elena Costa', username: 'elenacosta', projectTitle: 'Solar Dye Tees', votes: 0 }
+      ]
+    },
+    {
+      id: 'hist-street-4',
+      sessionId: 'sess-workers-1',
+      editionNumber: 4,
+      roundTitle: 'Round STREETWEAR & URBAN',
+      entryFee: 10,
+      heldAt: '2026-05-14T15:00:00Z',
+      completedAt: '2026-05-14T16:08:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100,
+      winnerPrize: 80,
+      sponsorReward: 10,
+      platformCommission: 10,
+      winnerName: 'Clara Domínguez',
+      winnerUsername: 'clara_d',
+      winnerAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Hemp & Denim Capsule',
+      votesReceived: 4,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      isTie: true,
+      coWinners: ['Marcos Inversor'],
+      status: 'empate_repartido',
+      participants: [
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Hemp & Denim Capsule', votes: 4, isWinner: true },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Neon Skate Archive', votes: 4, isWinner: true },
+        { name: 'Valeria Cruz', username: 'valeriacruz', projectTitle: 'Soho Patchwork', votes: 2 },
+        { name: 'Diego Sanz', username: 'diegosanz', projectTitle: 'Mono Street Studio', votes: 0 }
+      ]
+    },
+    {
+      id: 'hist-street-3',
+      sessionId: 'sess-workers-1',
+      editionNumber: 3,
+      roundTitle: 'Round STREETWEAR & URBAN',
+      entryFee: 10,
+      heldAt: '2026-05-10T11:00:00Z',
+      completedAt: '2026-05-10T12:04:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100,
+      winnerPrize: 80,
+      sponsorReward: 10,
+      platformCommission: 10,
+      winnerName: 'Marcos Inversor',
+      winnerUsername: 'marcos_inv',
+      winnerAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Subway Utility Wear',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Subway Utility Wear', votes: 6, isWinner: true },
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Pink District Hoodie', votes: 3 },
+        { name: 'Sofía Mendoza', username: 'sofiam', projectTitle: 'Recycled Nylon Drop', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-street-2',
+      sessionId: 'sess-workers-1',
+      editionNumber: 2,
+      roundTitle: 'Round STREETWEAR & URBAN',
+      entryFee: 10,
+      heldAt: '2026-05-05T17:15:00Z',
+      completedAt: '2026-05-05T18:20:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100,
+      winnerPrize: 80,
+      sponsorReward: 10,
+      platformCommission: 10,
+      winnerName: 'Sophia Loren',
+      winnerUsername: 'sophialoren',
+      winnerAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Roma Street Couture',
+      votesReceived: 7,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Roma Street Couture', votes: 7, isWinner: true },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Urban Selvedge 01', votes: 2 },
+        { name: 'Camila Vega', username: 'camilavega', projectTitle: 'Berlin Raw Fleece', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-street-1',
+      sessionId: 'sess-workers-1',
+      editionNumber: 1,
+      roundTitle: 'Round STREETWEAR & URBAN',
+      entryFee: 10,
+      heldAt: '2026-05-01T14:00:00Z',
+      completedAt: '2026-05-01T15:02:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100,
+      winnerPrize: 80,
+      sponsorReward: 10,
+      platformCommission: 10,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Genesis Streetwear Capsule',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Genesis Streetwear Capsule', votes: 6, isWinner: true },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Organic Tee Atelier', votes: 3 },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Denim Lab Alpha', votes: 1 }
+      ]
+    },
+
+    // 2. Round CASUAL & LIFESTYLE (100€) — sess-entrepreneurs-1
+    {
+      id: 'hist-casual-5',
+      sessionId: 'sess-entrepreneurs-1',
+      editionNumber: 5,
+      roundTitle: 'Round CASUAL & LIFESTYLE',
+      entryFee: 100,
+      heldAt: '2026-05-19T12:00:00Z',
+      completedAt: '2026-05-19T13:05:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000,
+      winnerPrize: 800,
+      sponsorReward: 100,
+      platformCommission: 100,
+      winnerName: 'Marcos Inversor',
+      winnerUsername: 'marcos_inv',
+      winnerAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Neo-Tokyo Techwear Capsule',
+      votesReceived: 5,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Neo-Tokyo Techwear Capsule', votes: 5, isWinner: true },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Ecoluxe Botanical Leather', votes: 3 },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Mediterranean Linen Line', votes: 2 }
+      ]
+    },
+    {
+      id: 'hist-casual-4',
+      sessionId: 'sess-entrepreneurs-1',
+      editionNumber: 4,
+      roundTitle: 'Round CASUAL & LIFESTYLE',
+      entryFee: 100,
+      heldAt: '2026-05-15T17:00:00Z',
+      completedAt: '2026-05-15T18:06:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000,
+      winnerPrize: 800,
+      sponsorReward: 100,
+      platformCommission: 100,
+      winnerName: 'Clara Domínguez',
+      winnerUsername: 'clara_d',
+      winnerAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Ecoluxe Botanical Leather',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Ecoluxe Botanical Leather', votes: 6, isWinner: true },
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Riviera Resort Knit', votes: 2 },
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Linen & Pearl Everyday', votes: 2 }
+      ]
+    },
+    {
+      id: 'hist-casual-3',
+      sessionId: 'sess-entrepreneurs-1',
+      editionNumber: 3,
+      roundTitle: 'Round CASUAL & LIFESTYLE',
+      entryFee: 100,
+      heldAt: '2026-05-11T10:30:00Z',
+      completedAt: '2026-05-11T11:34:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000,
+      winnerPrize: 800,
+      sponsorReward: 100,
+      platformCommission: 100,
+      winnerName: 'Ernesto V. S.',
+      winnerUsername: 'ernesto',
+      winnerAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Nordic Cashmere Essentials',
+      votesReceived: 4,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      isTie: true,
+      coWinners: ['Sophia Loren'],
+      status: 'empate_repartido',
+      participants: [
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Nordic Cashmere Essentials', votes: 4, isWinner: true },
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Amalfi Silk Shirts', votes: 4, isWinner: true },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Modular Travel Suit', votes: 2 }
+      ]
+    },
+    {
+      id: 'hist-casual-2',
+      sessionId: 'sess-entrepreneurs-1',
+      editionNumber: 2,
+      roundTitle: 'Round CASUAL & LIFESTYLE',
+      entryFee: 100,
+      heldAt: '2026-05-06T16:00:00Z',
+      completedAt: '2026-05-06T17:04:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000,
+      winnerPrize: 800,
+      sponsorReward: 100,
+      platformCommission: 100,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Satin Lounge Collection',
+      votesReceived: 7,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Satin Lounge Collection', votes: 7, isWinner: true },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Botanical Bags S26', votes: 2 },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Casual Tailored Denim', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-casual-1',
+      sessionId: 'sess-entrepreneurs-1',
+      editionNumber: 1,
+      roundTitle: 'Round CASUAL & LIFESTYLE',
+      entryFee: 100,
+      heldAt: '2026-04-29T18:00:00Z',
+      completedAt: '2026-04-29T19:03:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000,
+      winnerPrize: 800,
+      sponsorReward: 100,
+      platformCommission: 100,
+      winnerName: 'Sophia Loren',
+      winnerUsername: 'sophialoren',
+      winnerAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Prêt-à-Porter Milano',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Prêt-à-Porter Milano', votes: 6, isWinner: true },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Urban Minimalist Core', votes: 3 },
+        { name: 'Elena Costa', username: 'elenacosta', projectTitle: 'Coastline Linen', votes: 1 }
+      ]
+    },
+
+    // 3. Ronda Glamour ✨ (1.000€) — sess-businessmen-1
+    {
+      id: 'hist-glamour-4',
+      sessionId: 'sess-businessmen-1',
+      editionNumber: 4,
+      roundTitle: 'Ronda Glamour ✨',
+      entryFee: 1000,
+      heldAt: '2026-05-18T20:00:00Z',
+      completedAt: '2026-05-18T21:08:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 10000,
+      winnerPrize: 8000,
+      sponsorReward: 1000,
+      platformCommission: 1000,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Silk & Shadows Runway',
+      votesReceived: 7,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Silk & Shadows Runway', votes: 7, isWinner: true },
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Cannes Velvet Gala', votes: 2 },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Noir Tuxedo Atelier', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-glamour-3',
+      sessionId: 'sess-businessmen-1',
+      editionNumber: 3,
+      roundTitle: 'Ronda Glamour ✨',
+      entryFee: 1000,
+      heldAt: '2026-05-12T19:00:00Z',
+      completedAt: '2026-05-12T20:06:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 10000,
+      winnerPrize: 8000,
+      sponsorReward: 1000,
+      platformCommission: 1000,
+      winnerName: 'Sophia Loren',
+      winnerUsername: 'sophialoren',
+      winnerAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Venezia Red Carpet Gowns',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Venezia Red Carpet Gowns', votes: 6, isWinner: true },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Crystal Clutch Capsule', votes: 3 },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Midnight Satin Edition', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-glamour-2',
+      sessionId: 'sess-businessmen-1',
+      editionNumber: 2,
+      roundTitle: 'Ronda Glamour ✨',
+      entryFee: 1000,
+      heldAt: '2026-05-04T18:30:00Z',
+      completedAt: '2026-05-04T19:35:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 10000,
+      winnerPrize: 8000,
+      sponsorReward: 1000,
+      platformCommission: 1000,
+      winnerName: 'Ernesto V. S.',
+      winnerUsername: 'ernesto',
+      winnerAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Pearl Atelier Eveningwear',
+      votesReceived: 5,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Pearl Atelier Eveningwear', votes: 5, isWinner: true },
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Rose Gold Corsetry', votes: 3 },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Velvet Evening Line', votes: 2 }
+      ]
+    },
+    {
+      id: 'hist-glamour-1',
+      sessionId: 'sess-businessmen-1',
+      editionNumber: 1,
+      roundTitle: 'Ronda Glamour ✨',
+      entryFee: 1000,
+      heldAt: '2026-04-24T20:00:00Z',
+      completedAt: '2026-04-24T21:05:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 10000,
+      winnerPrize: 8000,
+      sponsorReward: 1000,
+      platformCommission: 1000,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Angel Wings Couture Show',
+      votesReceived: 8,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Angel Wings Couture Show', votes: 8, isWinner: true },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Diamond Silk Scarves', votes: 2 }
+      ]
+    },
+
+    // 4. Ronda Elegant & Classic 🤍 (10.000€) — sess-topmodels-1
+    {
+      id: 'hist-elegant-3',
+      sessionId: 'sess-topmodels-1',
+      editionNumber: 3,
+      roundTitle: 'Ronda Elegant & Classic 🤍',
+      entryFee: 10000,
+      heldAt: '2026-05-16T19:00:00Z',
+      completedAt: '2026-05-16T20:10:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100000,
+      winnerPrize: 80000,
+      sponsorReward: 10000,
+      platformCommission: 10000,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Maison Perla Haute Joaillerie',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Maison Perla Haute Joaillerie', votes: 6, isWinner: true },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Savile Row Bespoke Wool', votes: 3 },
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Classic Ivory Tailoring', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-elegant-2',
+      sessionId: 'sess-topmodels-1',
+      editionNumber: 2,
+      roundTitle: 'Ronda Elegant & Classic 🤍',
+      entryFee: 10000,
+      heldAt: '2026-05-03T18:00:00Z',
+      completedAt: '2026-05-03T19:08:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100000,
+      winnerPrize: 80000,
+      sponsorReward: 10000,
+      platformCommission: 10000,
+      winnerName: 'Marcos Inversor',
+      winnerUsername: 'marcos_inv',
+      winnerAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Atelier Florentino Shoes',
+      votesReceived: 5,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Atelier Florentino Shoes', votes: 5, isWinner: true },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Heritage Cashmere Coats', votes: 3 },
+        { name: 'Clara Domínguez', username: 'clara_d', projectTitle: 'Artisan Leather Trunks', votes: 2 }
+      ]
+    },
+    {
+      id: 'hist-elegant-1',
+      sessionId: 'sess-topmodels-1',
+      editionNumber: 1,
+      roundTitle: 'Ronda Elegant & Classic 🤍',
+      entryFee: 10000,
+      heldAt: '2026-04-18T17:00:00Z',
+      completedAt: '2026-04-18T18:05:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 100000,
+      winnerPrize: 80000,
+      sponsorReward: 10000,
+      platformCommission: 10000,
+      winnerName: 'Sophia Loren',
+      winnerUsername: 'sophialoren',
+      winnerAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Roma Timeless Silks',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Roma Timeless Silks', votes: 6, isWinner: true },
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'White Diamond Couture', votes: 4 }
+      ]
+    },
+
+    // 5. Ronda High Fashion 👠 (100k) — sess-investors-1
+    {
+      id: 'hist-high-3',
+      sessionId: 'sess-investors-1',
+      editionNumber: 3,
+      roundTitle: 'Ronda High Fashion 👠 (100k)',
+      entryFee: 100000,
+      heldAt: '2026-05-14T20:00:00Z',
+      completedAt: '2026-05-14T21:12:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000000,
+      winnerPrize: 800000,
+      sponsorReward: 100000,
+      platformCommission: 100000,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Paris Haute Couture Week Pavilion',
+      votesReceived: 7,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Paris Haute Couture Week Pavilion', votes: 7, isWinner: true },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Bio-Silk Smart Textiles Lab', votes: 2 },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Milan Flagship Atelier', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-high-2',
+      sessionId: 'sess-investors-1',
+      editionNumber: 2,
+      roundTitle: 'Ronda High Fashion 👠 (100k)',
+      entryFee: 100000,
+      heldAt: '2026-04-28T19:00:00Z',
+      completedAt: '2026-04-28T20:09:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000000,
+      winnerPrize: 800000,
+      sponsorReward: 100000,
+      platformCommission: 100000,
+      winnerName: 'Ernesto V. S.',
+      winnerUsername: 'ernesto',
+      winnerAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Global Runway Streaming House',
+      votesReceived: 5,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Global Runway Streaming House', votes: 5, isWinner: true },
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Maison Loren Fragrance & Silk', votes: 3 },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Carbon-Zero Luxury Tannery', votes: 2 }
+      ]
+    },
+    {
+      id: 'hist-high-1',
+      sessionId: 'sess-investors-1',
+      editionNumber: 1,
+      roundTitle: 'Ronda High Fashion 👠 (100k)',
+      entryFee: 100000,
+      heldAt: '2026-04-10T18:00:00Z',
+      completedAt: '2026-04-10T19:06:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 1000000,
+      winnerPrize: 800000,
+      sponsorReward: 100000,
+      platformCommission: 100000,
+      winnerName: 'Sophia Loren',
+      winnerUsername: 'sophialoren',
+      winnerAvatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Grand Palais Bridal Couture',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Sophia Loren', username: 'sophialoren', projectTitle: 'Grand Palais Bridal Couture', votes: 6, isWinner: true },
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'New York Couture Gala', votes: 4 }
+      ]
+    },
+
+    // 6. Ronda Elite Millionaires 💎 (1M) — sess-millionaires-1
+    {
+      id: 'hist-elite-2',
+      sessionId: 'sess-millionaires-1',
+      editionNumber: 2,
+      roundTitle: 'Ronda Elite Millionaires 💎 (1M)',
+      entryFee: 1000000,
+      heldAt: '2026-05-08T21:00:00Z',
+      completedAt: '2026-05-08T22:15:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 10000000,
+      winnerPrize: 8000000,
+      sponsorReward: 1000000,
+      platformCommission: 1000000,
+      winnerName: 'Adriana Lima',
+      winnerUsername: 'adrianalima',
+      winnerAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Maison Lumière Global Holding',
+      votesReceived: 7,
+      totalVotesCast: 10,
+      sponsorName: 'Sophia Loren',
+      status: 'completada',
+      participants: [
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Maison Lumière Global Holding', votes: 7, isWinner: true },
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'European Luxury Textile Group', votes: 2 },
+        { name: 'Ernesto V. S.', username: 'ernesto', projectTitle: 'Fashion Finances Flagship Tower', votes: 1 }
+      ]
+    },
+    {
+      id: 'hist-elite-1',
+      sessionId: 'sess-millionaires-1',
+      editionNumber: 1,
+      roundTitle: 'Ronda Elite Millionaires 💎 (1M)',
+      entryFee: 1000000,
+      heldAt: '2026-04-02T20:00:00Z',
+      completedAt: '2026-04-02T21:10:00Z',
+      participantsCount: 10,
+      maxParticipants: 10,
+      totalPool: 10000000,
+      winnerPrize: 8000000,
+      sponsorReward: 1000000,
+      platformCommission: 1000000,
+      winnerName: 'Marcos Inversor',
+      winnerUsername: 'marcos_inv',
+      winnerAvatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200',
+      winningProject: 'Milano-Paris Couture Consortium',
+      votesReceived: 6,
+      totalVotesCast: 10,
+      sponsorName: 'Adriana Lima',
+      status: 'completada',
+      participants: [
+        { name: 'Marcos Inversor', username: 'marcos_inv', projectTitle: 'Milano-Paris Couture Consortium', votes: 6, isWinner: true },
+        { name: 'Adriana Lima', username: 'adrianalima', projectTitle: 'Imperial Diamond Runway', votes: 4 }
+      ]
+    }
+  ];
 }
 
 function getInitialAuditLogs(): AdminAuditLog[] {
@@ -511,7 +1432,105 @@ export function loadAdminDatabase() {
   try {
     if (fs.existsSync(DB_PATH)) {
       const content = fs.readFileSync(DB_PATH, 'utf-8');
-      return JSON.parse(content);
+      const parsed = JSON.parse(content);
+      let modified = false;
+      if (!Array.isArray(parsed.roundHistory) || parsed.roundHistory.length === 0) {
+        parsed.roundHistory = getInitialRoundHistory();
+        modified = true;
+      }
+      if (Array.isArray(parsed.sessions)) {
+        for (const s of parsed.sessions) {
+          if (s.commissionRate !== 0.10) {
+            s.commissionRate = 0.10;
+            modified = true;
+          }
+        }
+      }
+      if (Array.isArray(parsed.roundHistory)) {
+        for (const h of parsed.roundHistory) {
+          const expectedCommission = Number(((Number(h.totalPool) || 0) * 0.10).toFixed(2));
+          if (h.platformCommission !== expectedCommission) {
+            h.platformCommission = expectedCommission;
+            modified = true;
+          }
+        }
+      }
+      if (parsed.config) {
+        if (parsed.config.platformCommissionPercent === 5 || typeof parsed.config.platformCommissionPercent !== 'number') {
+          parsed.config.platformCommissionPercent = 10.0;
+          modified = true;
+        }
+        if (typeof parsed.config.modelsCommissionPercent !== 'number') {
+          parsed.config.modelsCommissionPercent = 10.0;
+          modified = true;
+        }
+        if (typeof parsed.config.winnersCommissionPercent !== 'number') {
+          parsed.config.winnersCommissionPercent = 80.0;
+          modified = true;
+        }
+        if (!Array.isArray(parsed.config.roundEntryFees) || parsed.config.roundEntryFees.length < 6) {
+          const sessionsById = new Map<string, any>(
+            Array.isArray(parsed.sessions) ? parsed.sessions.map((s: any) => [s.id, s]) : []
+          );
+          parsed.config.roundEntryFees = DEFAULT_ROUND_ENTRY_FEES.map((def) => {
+            const matchedSession = sessionsById.get(def.sessionId);
+            return {
+              sessionId: def.sessionId,
+              roundTitle: matchedSession?.title || def.roundTitle,
+              entryFee: typeof matchedSession?.entryFee === 'number' ? matchedSession.entryFee : def.entryFee
+            };
+          });
+          modified = true;
+        }
+      }
+      if (Array.isArray(parsed.users)) {
+        for (const u of parsed.users) {
+          if (
+            (u.id === 'usr-investor-001' || u.username === 'ernesto') &&
+            typeof u.email === 'string' &&
+            u.email.toLowerCase().includes('fashionfinance')
+          ) {
+            u.email = 'ernesto.vs@inversorprivado.es';
+            modified = true;
+          }
+        }
+      }
+      if (!Array.isArray(parsed.castingVotes)) {
+        parsed.castingVotes = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.deletedUsernames)) {
+        parsed.deletedUsernames = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.videos)) {
+        parsed.videos = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.videoModerationHistory)) {
+        parsed.videoModerationHistory = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.chatMessages)) {
+        parsed.chatMessages = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.chatRestrictions)) {
+        parsed.chatRestrictions = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.chatIncidents)) {
+        parsed.chatIncidents = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.chatInterventions)) {
+        parsed.chatInterventions = [];
+        modified = true;
+      }
+      if (modified) {
+        saveAdminDatabase(parsed);
+      }
+      return parsed;
     }
   } catch (err) {
     console.error('Error reading admin_database.json:', err);
@@ -521,12 +1540,209 @@ export function loadAdminDatabase() {
   return initDb;
 }
 
+export function resolveSessionIdByFee(entryFee: number): string {
+  if (entryFee >= 1000000) return 'sess-millionaires-1';
+  if (entryFee >= 100000) return 'sess-investors-1';
+  if (entryFee >= 10000) return 'sess-topmodels-1';
+  if (entryFee >= 1000) return 'sess-businessmen-1';
+  if (entryFee >= 100) return 'sess-entrepreneurs-1';
+  return 'sess-workers-1';
+}
+
+export function recordCompletedRoundHistory(input: {
+  sessionId?: string;
+  roundTitle?: string;
+  entryFee: number;
+  participantsCount?: number;
+  maxParticipants?: number;
+  totalPool?: number;
+  winnerPrize?: number;
+  winnerName: string;
+  winnerUsername?: string;
+  winnerAvatar?: string;
+  winningProject: string;
+  votesReceived?: number;
+  totalVotesCast?: number;
+  sponsorName?: string;
+  isTie?: boolean;
+  coWinners?: string[];
+  participants?: AdminRoundHistoryParticipant[];
+}): AdminRoundHistoryRecord {
+  const db = loadAdminDatabase();
+  const history: AdminRoundHistoryRecord[] = Array.isArray(db.roundHistory) ? db.roundHistory : [];
+  const fee = Number(input.entryFee) || 10;
+  const targetSessionId = input.sessionId && db.sessions?.some((s: AdminSessionRecord) => s.id === input.sessionId)
+    ? input.sessionId
+    : resolveSessionIdByFee(fee);
+  const matchedSession = (db.sessions || []).find((s: AdminSessionRecord) => s.id === targetSessionId);
+
+  const sameSessionEntries = history.filter(h => h.sessionId === targetSessionId);
+  const nextEdition = sameSessionEntries.reduce((max, item) => Math.max(max, item.editionNumber || 0), 0) + 1;
+
+  const pCount = Number(input.participantsCount) || 10;
+  const maxP = Number(input.maxParticipants) || 10;
+  const totalPool = Number(input.totalPool) || fee * pCount;
+  const commissionRate = 0.10;
+  const nowIso = new Date().toISOString();
+
+  const record: AdminRoundHistoryRecord = {
+    id: `hist-${targetSessionId}-${nextEdition}-${Date.now()}`,
+    sessionId: targetSessionId,
+    editionNumber: nextEdition,
+    roundTitle: matchedSession?.title || input.roundTitle || `Ronda ${fee}€`,
+    entryFee: fee,
+    heldAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    completedAt: nowIso,
+    participantsCount: pCount,
+    maxParticipants: maxP,
+    totalPool,
+    winnerPrize: Number(input.winnerPrize) || Number((totalPool * 0.8).toFixed(2)),
+    sponsorReward: Number((totalPool * 0.1).toFixed(2)),
+    platformCommission: Number((totalPool * commissionRate).toFixed(2)),
+    winnerName: input.winnerName || 'Participante Ganador',
+    winnerUsername: input.winnerUsername || (input.winnerName || 'ganador').toLowerCase().replace(/[^a-z0-9_]/g, ''),
+    winnerAvatar: input.winnerAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+    winningProject: input.winningProject || 'Colección Ganadora',
+    votesReceived: Number(input.votesReceived) || 5,
+    totalVotesCast: Number(input.totalVotesCast) || pCount,
+    sponsorName: input.sponsorName || 'Adriana Lima',
+    isTie: Boolean(input.isTie),
+    coWinners: Array.isArray(input.coWinners) ? input.coWinners : [],
+    status: input.isTie ? 'empate_repartido' : 'completada',
+    participants: Array.isArray(input.participants) ? input.participants : []
+  };
+
+  history.unshift(record);
+  db.roundHistory = history;
+  saveAdminDatabase(db);
+  return record;
+}
+
 export function saveAdminDatabase(data: any) {
   try {
     fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
   } catch (err) {
     console.error('Error saving admin_database.json:', err);
   }
+}
+
+function normalizeIdentityText(value?: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeIdentityHandle(value?: string): string {
+  return normalizeIdentityText(value).replace(/^@+/, '').replace(/[^a-z0-9_]/g, '');
+}
+
+/**
+ * Ensures any user who participated in rounds, authored projects, or received
+ * Casting Live votes is present in db.users (unless explicitly deleted by an admin).
+ */
+export function ensureDerivedUsersInDatabase(db: any): boolean {
+  if (!db || typeof db !== 'object') return false;
+  if (!Array.isArray(db.users)) db.users = [];
+  const deletedSet = new Set<string>(
+    (Array.isArray(db.deletedUsernames) ? db.deletedUsernames : []).map((v: any) => normalizeIdentityText(String(v)))
+  );
+
+  const existingHandles = new Set<string>();
+  const existingNames = new Set<string>();
+  for (const u of db.users as AdminUserRecord[]) {
+    const h = normalizeIdentityHandle(u.username);
+    const n = normalizeIdentityText(u.name);
+    if (h) existingHandles.add(h);
+    if (n.length >= 4) existingNames.add(n);
+  }
+
+  let changed = false;
+
+  const maybeAdd = (candidate: {
+    name?: string;
+    username?: string;
+    avatar?: string;
+    role: 'investor' | 'model' | 'visitor';
+    registeredAt?: string;
+    notes?: string;
+  }) => {
+    const cleanName = String(candidate.name || '').trim().slice(0, 120);
+    const handle = normalizeIdentityHandle(candidate.username || cleanName);
+    const normName = normalizeIdentityText(cleanName);
+    if (!handle || handle === 'admin') return;
+    if (deletedSet.has(handle) || (normName && deletedSet.has(normName))) return;
+    if (existingHandles.has(handle) || (normName.length >= 4 && existingNames.has(normName))) return;
+
+    const validRegAt =
+      candidate.registeredAt && !Number.isNaN(new Date(candidate.registeredAt).getTime())
+        ? new Date(candidate.registeredAt).toISOString()
+        : '2026-03-15T12:00:00.000Z';
+
+    const safeAvatar =
+      typeof candidate.avatar === 'string' && /^https?:\/\//i.test(candidate.avatar.trim())
+        ? candidate.avatar.trim().slice(0, 500)
+        : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200';
+
+    const newUser: AdminUserRecord = {
+      id: `usr-derived-${handle}`,
+      name: cleanName || handle,
+      username: handle.slice(0, 64),
+      email: `${handle}@fashionfinances.com`,
+      role: candidate.role,
+      status: 'active',
+      balance: 0,
+      totalEarnings: 0,
+      totalInvested: 0,
+      totalCommissions: 0,
+      avatar: safeAvatar,
+      verified: true,
+      registeredAt: validRegAt,
+      lastLogin: new Date().toISOString(),
+      patrocinadorId: 'model-1',
+      notes: candidate.notes
+    };
+
+    db.users.push(newUser);
+    existingHandles.add(handle);
+    if (normName.length >= 4) existingNames.add(normName);
+    changed = true;
+  };
+
+  // From roundHistory participants
+  const rounds: AdminRoundHistoryRecord[] = Array.isArray(db.roundHistory) ? db.roundHistory : [];
+  for (const r of rounds) {
+    const parts = Array.isArray(r.participants) ? r.participants : [];
+    for (const p of parts) {
+      maybeAdd({
+        name: p.name,
+        username: p.username,
+        role: 'investor',
+        registeredAt: r.heldAt || r.completedAt,
+        notes: `Participante registrado en ${r.roundTitle}.`
+      });
+    }
+  }
+
+  // From castingVotes creators
+  const castingVotes: AdminCastingVoteRecord[] = Array.isArray(db.castingVotes) ? db.castingVotes : [];
+  for (const cv of castingVotes) {
+    maybeAdd({
+      name: cv.targetName,
+      username: cv.targetUsername,
+      avatar: cv.targetAvatar,
+      role: 'model',
+      registeredAt: cv.updatedAt,
+      notes: `Creador/modelo activo en ${cv.channelLabel}.`
+    });
+  }
+
+  if (changed) {
+    saveAdminDatabase(db);
+  }
+  return changed;
 }
 
 export function loadAdminAuditLogs(): AdminAuditLog[] {

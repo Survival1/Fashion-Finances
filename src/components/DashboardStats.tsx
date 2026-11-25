@@ -22,6 +22,12 @@ import {
 } from './FinanceIcons';
 import { computeTotalRankingAndVideoLikes } from '../utils/likesCounter';
 import { useSyncedParticipatedProjects } from '../utils/participatedProjects';
+import type { Patrocinado } from './PatrocinadosView';
+import {
+  computePatrocinadosTotalCommissions,
+  PATROCINADOS_UPDATED_EVENT,
+  readStoredPatrocinados,
+} from '../utils/patrocinadosSync';
 
 interface DashboardStatsProps {
   movements: FinancialMovement[];
@@ -31,6 +37,7 @@ interface DashboardStatsProps {
   totalEarnings: number;
   totalInvested: number;
   totalCommissions: number;
+  patrocinados?: Patrocinado[];
   onSelectModel?: (model: ModelProfile) => void;
   onNavigateToTab?: (tab: any) => void;
   onOpenFriendsModal?: () => void;
@@ -50,6 +57,7 @@ export default function DashboardStats({
   totalEarnings: rawTotalEarnings,
   totalInvested: rawTotalInvested,
   totalCommissions: rawTotalCommissions,
+  patrocinados: propPatrocinados,
   onSelectModel,
   onNavigateToTab,
   onOpenFriendsModal,
@@ -57,30 +65,47 @@ export default function DashboardStats({
   friendsCount: rawFriendsCount = 11,
   followersCount: rawFollowersCount = 8,
   followingCount: rawFollowingCount = 14,
-  referralsOnlineCount: rawReferralsOnlineCount = 7,
+  referralsOnlineCount: rawReferralsOnlineCount = 0,
   isVisitor = false
 }: DashboardStatsProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'charts'>('overview');
   const [highlightedChart, setHighlightedChart] = useState<'projects' | 'withdrawn' | null>(null);
   const [likesSyncTick, setLikesSyncTick] = useState(0);
+  const [patrocinadosSyncTick, setPatrocinadosSyncTick] = useState(0);
 
   useEffect(() => {
     const refreshLikes = () => setLikesSyncTick((t) => t + 1);
+    const refreshPatrocinados = () => setPatrocinadosSyncTick((t) => t + 1);
     window.addEventListener('ranking_likes_updated', refreshLikes);
     window.addEventListener('saved_videos_updated', refreshLikes);
     window.addEventListener('coll_casting_live_videos_updated', refreshLikes);
+    window.addEventListener(PATROCINADOS_UPDATED_EVENT, refreshPatrocinados);
     window.addEventListener('storage', refreshLikes);
+    window.addEventListener('storage', refreshPatrocinados);
     return () => {
       window.removeEventListener('ranking_likes_updated', refreshLikes);
       window.removeEventListener('saved_videos_updated', refreshLikes);
       window.removeEventListener('coll_casting_live_videos_updated', refreshLikes);
+      window.removeEventListener(PATROCINADOS_UPDATED_EVENT, refreshPatrocinados);
       window.removeEventListener('storage', refreshLikes);
+      window.removeEventListener('storage', refreshPatrocinados);
     };
   }, []);
 
   const totalSyncedLikes = React.useMemo(() => {
     return computeTotalRankingAndVideoLikes(models);
   }, [models, likesSyncTick]);
+
+  const syncedPatrocinados = React.useMemo(() => {
+    if (isVisitor) return [];
+    if (Array.isArray(propPatrocinados)) return propPatrocinados;
+    return readStoredPatrocinados();
+  }, [isVisitor, propPatrocinados, patrocinadosSyncTick]);
+
+  const syncedPatrocinadosCommissions = React.useMemo(() => {
+    if (isVisitor) return 0;
+    return computePatrocinadosTotalCommissions(syncedPatrocinados);
+  }, [isVisitor, syncedPatrocinados]);
 
   const {
     effectiveTotalInvested: syncedTotalInvested,
@@ -92,11 +117,19 @@ export default function DashboardStats({
   const balance = isVisitor ? 0 : rawBalance;
   const totalEarnings = isVisitor ? 0 : rawTotalEarnings;
   const totalInvested = isVisitor ? 0 : syncedTotalInvested;
-  const totalCommissions = isVisitor ? 0 : rawTotalCommissions;
+  const totalCommissions = isVisitor
+    ? 0
+    : (Array.isArray(propPatrocinados) || syncedPatrocinados.length > 0
+        ? syncedPatrocinadosCommissions
+        : rawTotalCommissions);
   const friendsCount = isVisitor ? 0 : (rawFriendsCount > 0 ? rawFriendsCount : 11);
   const followersCount = isVisitor ? 0 : (rawFollowersCount > 0 ? rawFollowersCount : 8);
   const followingCount = isVisitor ? 0 : rawFollowingCount;
-  const referralsOnlineCount = isVisitor ? 0 : (rawReferralsOnlineCount > 0 ? rawReferralsOnlineCount : 7);
+  const referralsOnlineCount = isVisitor
+    ? 0
+    : (Array.isArray(propPatrocinados) || syncedPatrocinados.length > 0
+        ? syncedPatrocinados.length
+        : Math.max(0, rawReferralsOnlineCount));
 
   const sponsorModel = isVisitor ? undefined : models.find(m => m.id === patrocinadorId);
 
@@ -475,7 +508,9 @@ export default function DashboardStats({
             {/* Card 4: SPONSOR COMISIONES (10%) (Victoria's Secret Luxury Pink Satin) */}
             <div
               id="card-sponsor-comisiones"
-              className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px]"
+              onClick={() => onNavigateToTab?.('patrocinados')}
+              title="Ver Tu red de patrocinados (sincronizado)"
+              className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px] cursor-pointer"
               style={{
                 background: 'linear-gradient(135deg, #FFFFFF 0%, #FFF5F8 35%, #FDF2F8 68%, #FCE7F3 100%)',
                 boxShadow: '0 10px 25px -5px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 2px rgba(244, 114, 182, 0.18)'
@@ -686,8 +721,8 @@ export default function DashboardStats({
                       REFERIDOS ONLINE
                     </p>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none">
-                    {referralsOnlineCount > 0 ? referralsOnlineCount : 7}
+                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none tabular-nums">
+                    {referralsOnlineCount}
                   </h3>
                 </div>
                 <div className="shrink-0 pl-2">
@@ -1314,13 +1349,22 @@ export default function DashboardStats({
             </div>
 
             {/* 3. Gráfico del Total de Referidos Activos */}
-            <div className="bg-white/85 rounded-2xl p-5 border border-pink-200/80 flex flex-col justify-between space-y-4 shadow-xs">
+            <div
+              onClick={() => onNavigateToTab?.('patrocinados')}
+              title="Ver Tu red de patrocinados (sincronizado)"
+              className="bg-white/85 rounded-2xl p-5 border border-pink-200/80 hover:border-pink-300 flex flex-col justify-between space-y-4 shadow-xs cursor-pointer transition-all"
+            >
               <div>
-                <span className="text-[10px] font-black tracking-widest text-pink-600 uppercase block mb-1">AUDIENCIA AFILIADA</span>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="text-[10px] font-black tracking-widest text-pink-600 uppercase block">AUDIENCIA AFILIADA</span>
+                  <span className="text-[10px] font-mono font-bold text-teal-700 bg-teal-50 border border-teal-200/80 px-2 py-0.5 rounded-md">
+                    {referralsOnlineCount} en tu red
+                  </span>
+                </div>
                 <h4 className="text-xs font-bold text-rose-950 uppercase tracking-wider">
                   Total de Referidos Activos
                 </h4>
-                <p className="text-[11px] text-rose-700/60">Inversores activos que se unieron con tu link en 3 niveles.</p>
+                <p className="text-[11px] text-rose-700/60">Sincronizado con tu red de patrocinados y afiliados.</p>
               </div>
 
               <div className="pt-2">
@@ -1345,43 +1389,50 @@ export default function DashboardStats({
                   <line x1="16" y1="54" x2="224" y2="54" stroke="#fbcfe8" strokeDasharray="3 3" strokeWidth="0.6" />
                   <line x1="16" y1="86" x2="224" y2="86" stroke="#f9a8d4" strokeWidth="1" />
 
-                  {[
-                    { level: 'NIVEL 1', count: 18, x: 48, barH: 48, fill: 'url(#refBar1)' },
-                    { level: 'NIVEL 2', count: 24, x: 120, barH: 64, fill: 'url(#refBar2)' },
-                    { level: 'NIVEL 3', count: 8, x: 192, barH: 24, fill: 'url(#refBar3)' }
-                  ].map((lv, idx) => {
-                    const barW = 34;
-                    const barX = lv.x - barW / 2;
-                    const barY = 86 - lv.barH;
-                    return (
-                      <g key={idx}>
-                        <rect
-                          x={barX}
-                          y={barY}
-                          width={barW}
-                          height={lv.barH}
-                          rx="6"
-                          fill={lv.fill}
-                        />
-                        <text
-                          x={lv.x}
-                          y={barY - 6}
-                          textAnchor="middle"
-                          className="text-[9px] font-bold font-mono fill-rose-950 select-none"
-                        >
-                          {lv.count} act
-                        </text>
-                        <text
-                          x={lv.x}
-                          y="100"
-                          textAnchor="middle"
-                          className="text-[8px] font-bold fill-rose-500 tracking-wider select-none"
-                        >
-                          {lv.level}
-                        </text>
-                      </g>
-                    );
-                  })}
+                  {(() => {
+                    const activeCnt = syncedPatrocinados.filter((p) => p.status === 'active').length;
+                    const modelsCnt = syncedPatrocinados.filter((p) => p.role === 'model').length;
+                    const investorsCnt = syncedPatrocinados.filter((p) => p.role === 'investor').length;
+                    const maxRef = Math.max(activeCnt, modelsCnt, investorsCnt, 1);
+                    return [
+                      { level: 'ACTIVOS', count: activeCnt, x: 48, fill: 'url(#refBar1)' },
+                      { level: 'MODELOS', count: modelsCnt, x: 120, fill: 'url(#refBar2)' },
+                      { level: 'INVERSORES', count: investorsCnt, x: 192, fill: 'url(#refBar3)' }
+                    ].map((lv, idx) => {
+                      const barW = 34;
+                      const barH = lv.count > 0 ? Math.max(12, Math.round((lv.count / maxRef) * 60)) : 4;
+                      const barX = lv.x - barW / 2;
+                      const barY = 86 - barH;
+                      return (
+                        <g key={idx}>
+                          <rect
+                            x={barX}
+                            y={barY}
+                            width={barW}
+                            height={barH}
+                            rx="6"
+                            fill={lv.fill}
+                          />
+                          <text
+                            x={lv.x}
+                            y={barY - 6}
+                            textAnchor="middle"
+                            className="text-[9px] font-bold font-mono fill-rose-950 select-none"
+                          >
+                            {lv.count}
+                          </text>
+                          <text
+                            x={lv.x}
+                            y="100"
+                            textAnchor="middle"
+                            className="text-[8px] font-bold fill-rose-500 tracking-wider select-none"
+                          >
+                            {lv.level}
+                          </text>
+                        </g>
+                      );
+                    });
+                  })()}
                 </svg>
               </div>
             </div>

@@ -53,7 +53,9 @@ export const isAdrianaLimaIdentity = (user?: HiringUserIdentity | null): boolean
   const id = (user.id || '').toLowerCase().trim();
   return (
     name === 'adriana lima' ||
+    name === 'adriana lim' ||
     name.includes('adriana lima') ||
+    name.includes('adriana lim') ||
     username === 'adrianalima' ||
     username === 'adrianalima_w1' ||
     id === 'user-investor' ||

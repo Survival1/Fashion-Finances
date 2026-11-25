@@ -65,7 +65,7 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/90 hover:bg-pink-100 active:scale-95 text-slate-500 hover:text-pink-600 flex items-center justify-center transition cursor-pointer border border-pink-200 shrink-0 shadow-xs"
+            className="custom-bg w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-white via-[#FFF5F9] to-[#FCE7F3] hover:from-[#FFF5F9] hover:to-[#FBCFE8] active:scale-95 text-[#831843] flex items-center justify-center transition cursor-pointer border border-[#f9a8d4] shrink-0 shadow-xs"
             title="Cerrar Reglas"
             aria-label="Cerrar Reglas"
             id="btn-close-reglas-modal"
@@ -79,78 +79,78 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
           <button
             type="button"
             onClick={() => setActiveTab('dinamica')}
-            className={`w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
+            className={`custom-bg w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
               activeTab === 'dinamica'
-                ? 'bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] text-white shadow-md shadow-pink-500/25'
-                : 'text-slate-600 hover:text-pink-600 hover:bg-pink-50/80'
+                ? 'pearl-pink-btn'
+                : 'bg-white hover:bg-gradient-to-r hover:from-white hover:to-[#FCE7F3] text-slate-700 hover:text-[#831843] border border-[#fbcfe8] hover:border-[#f472b6] shadow-2xs'
             }`}
           >
-            <Clock className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'dinamica' ? 'text-white' : 'text-pink-500'}`} />
+            <Clock className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'dinamica' ? 'text-[#be185d]' : 'text-pink-500'}`} />
             <span className="truncate">Dinámica Paso a Paso</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('categorias')}
-            className={`w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
+            className={`custom-bg w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
               activeTab === 'categorias'
-                ? 'bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] text-white shadow-md shadow-pink-500/25'
-                : 'text-slate-600 hover:text-pink-600 hover:bg-pink-50/80'
+                ? 'pearl-pink-btn'
+                : 'bg-white hover:bg-gradient-to-r hover:from-white hover:to-[#FCE7F3] text-slate-700 hover:text-[#831843] border border-[#fbcfe8] hover:border-[#f472b6] shadow-2xs'
             }`}
           >
-            <Layers className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'categorias' ? 'text-white' : 'text-amber-500'}`} />
+            <Layers className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'categorias' ? 'text-[#be185d]' : 'text-amber-500'}`} />
             <span className="truncate">Mesas y Categorías</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('requisitos')}
-            className={`w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
+            className={`custom-bg w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
               activeTab === 'requisitos'
-                ? 'bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] text-white shadow-md shadow-pink-500/25'
-                : 'text-slate-600 hover:text-pink-600 hover:bg-pink-50/80'
+                ? 'pearl-pink-btn'
+                : 'bg-white hover:bg-gradient-to-r hover:from-white hover:to-[#FCE7F3] text-slate-700 hover:text-[#831843] border border-[#fbcfe8] hover:border-[#f472b6] shadow-2xs'
             }`}
           >
-            <FileText className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'requisitos' ? 'text-white' : 'text-rose-500'}`} />
+            <FileText className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'requisitos' ? 'text-[#be185d]' : 'text-rose-500'}`} />
             <span className="truncate">Requisitos del Proyecto</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('etica')}
-            className={`w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
+            className={`custom-bg w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
               activeTab === 'etica'
-                ? 'bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] text-white shadow-md shadow-pink-500/25'
-                : 'text-slate-600 hover:text-pink-600 hover:bg-pink-50/80'
+                ? 'pearl-pink-btn'
+                : 'bg-white hover:bg-gradient-to-r hover:from-white hover:to-[#FCE7F3] text-slate-700 hover:text-[#831843] border border-[#fbcfe8] hover:border-[#f472b6] shadow-2xs'
             }`}
           >
-            <ShieldCheck className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'etica' ? 'text-white' : 'text-pink-500'}`} />
+            <ShieldCheck className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'etica' ? 'text-[#be185d]' : 'text-pink-500'}`} />
             <span className="truncate">Código de Votación</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('ganancias')}
-            className={`w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
+            className={`custom-bg w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
               activeTab === 'ganancias'
-                ? 'bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] text-white shadow-md shadow-pink-500/25'
-                : 'text-slate-600 hover:text-pink-600 hover:bg-pink-50/80'
+                ? 'pearl-pink-btn'
+                : 'bg-white hover:bg-gradient-to-r hover:from-white hover:to-[#FCE7F3] text-slate-700 hover:text-[#831843] border border-[#fbcfe8] hover:border-[#f472b6] shadow-2xs'
             }`}
           >
-            <TrendingUp className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'ganancias' ? 'text-white' : 'text-emerald-500'}`} />
+            <TrendingUp className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'ganancias' ? 'text-[#be185d]' : 'text-emerald-500'}`} />
             <span className="truncate">Ganancias por Rondas</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('distribucion')}
-            className={`w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
+            className={`custom-bg w-full flex items-center justify-center gap-1.5 px-2 sm:px-2.5 py-2.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer text-center ${
               activeTab === 'distribucion'
-                ? 'bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] text-white shadow-md shadow-pink-500/25'
-                : 'text-slate-600 hover:text-pink-600 hover:bg-pink-50/80'
+                ? 'pearl-pink-btn'
+                : 'bg-white hover:bg-gradient-to-r hover:from-white hover:to-[#FCE7F3] text-slate-700 hover:text-[#831843] border border-[#fbcfe8] hover:border-[#f472b6] shadow-2xs'
             }`}
           >
-            <Award className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'distribucion' ? 'text-white' : 'text-amber-500'}`} />
+            <Award className={`w-3.5 h-3.5 shrink-0 ${activeTab === 'distribucion' ? 'text-[#be185d]' : 'text-amber-500'}`} />
             <span className="truncate">Distribución de los Premios</span>
           </button>
         </div>
@@ -621,7 +621,7 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto px-7 py-2.5 rounded-full bg-gradient-to-r from-[#ec4899] via-[#e11d48] to-[#f43f5e] hover:brightness-105 active:scale-95 text-white font-black text-xs uppercase tracking-wider transition-all duration-200 cursor-pointer shadow-md shadow-pink-500/30 border border-white/40"
+            className="pearl-pink-btn custom-bg w-full sm:w-auto px-7 py-2.5 rounded-full active:scale-95 font-black text-xs uppercase tracking-wider transition-all duration-200 cursor-pointer"
             id="btn-confirm-reglas-modal"
           >
             Entendido, volver a las Rondas

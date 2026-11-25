@@ -20,11 +20,19 @@ import {
   HERMES_LOGO_DATA_URL
 } from '../utils/brandLogos';
 import Top1ModelDonationCard from './Top1ModelDonationCard';
+import {
+  resolveProjectVideoUrl,
+  getCachedProjectVideoUrl
+} from '../utils/projectVideoStorage';
 import { 
   Check, 
   X, 
   ChevronLeft, 
   ChevronRight, 
+  ChevronDown,
+  ChevronUp,
+  ArrowRight,
+  ArrowLeft,
   Crown, 
   Trophy, 
   Users, 
@@ -51,8 +59,54 @@ import {
   Star,
   Award,
   Flame,
-  CheckCircle2
+  CheckCircle2,
+  Tag,
+  CreditCard,
+  Camera,
+  Video
 } from 'lucide-react';
+
+const DossierDiamondIcon = ({ className = 'w-5 h-5' }: { className?: string }) => (
+  <img
+    src="/assets/aistudio/diamond_transparent.webp"
+    alt=""
+    aria-hidden="true"
+    className={`${className} object-contain inline-block shrink-0 drop-shadow-xs select-none pointer-events-none`}
+    draggable={false}
+  />
+);
+
+const DossierResolvedVideo = ({ src }: { src: string }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() => getCachedProjectVideoUrl(src));
+
+  useEffect(() => {
+    let active = true;
+    resolveProjectVideoUrl(src).then((url) => {
+      if (active) setResolvedSrc(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  if (!resolvedSrc) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-slate-950 text-slate-400 text-xs">
+        Cargando vídeo...
+      </div>
+    );
+  }
+
+  return (
+    <video
+      src={resolvedSrc}
+      controls
+      playsInline
+      preload="metadata"
+      className="w-full h-full object-contain bg-black"
+    />
+  );
+};
 
 interface Participant {
   userId: string;
@@ -1091,6 +1145,7 @@ export default function SessionResultsPodium({
 
   const [selectedFullProject, setSelectedFullProject] = useState<any | null>(null);
   const [activeModalTab, setActiveModalTab] = useState<'info' | 'financial' | 'team'>('info');
+  const [showDossierAdvancedMedia, setShowDossierAdvancedMedia] = useState(false);
   const [sponsorSliderIndex, setSponsorSliderIndex] = useState(0);
   const [winnerSponsorSlideIndex, setWinnerSponsorSlideIndex] = useState(0);
   const [selectedPodiumSponsorDetail, setSelectedPodiumSponsorDetail] = useState<any | null>(null);
@@ -2940,6 +2995,51 @@ export default function SessionResultsPodium({
           (podiumRootRef.current?.closest('#finanzas-results-in-channel') as HTMLElement | null) ||
           (typeof document !== 'undefined' ? document.getElementById('finanzas-results-in-channel') : null);
 
+        const projectImages: string[] = Array.isArray(selectedFullProject.images)
+          ? selectedFullProject.images.filter(Boolean)
+          : [];
+        const projectVideos: string[] = Array.isArray(selectedFullProject.videos)
+          ? selectedFullProject.videos.filter(Boolean)
+          : [];
+        const totalMediaFiles = Math.max(projectImages.length + projectVideos.length, 2);
+
+        const parsedBudgetItems = (() => {
+          if (typeof selectedFullProject.budgetBreakdown === 'string' && selectedFullProject.budgetBreakdown.trim()) {
+            const lines = selectedFullProject.budgetBreakdown
+              .split('\n')
+              .map((l: string) => l.trim())
+              .filter(Boolean);
+            const items = lines.map((line: string, idx: number) => {
+              const match = line.match(/^(.*?)[:\-]\s*([\d.,]+)\s*€?/);
+              if (match) {
+                const numericVal = Number(match[2].replace(/\./g, '').replace(',', '.'));
+                return {
+                  id: `pb-${idx}`,
+                  item: match[1].trim(),
+                  amount: Number.isFinite(numericVal) ? numericVal : 0
+                };
+              }
+              return { id: `pb-${idx}`, item: line, amount: 0 };
+            });
+            if (items.length > 0) return items;
+          }
+          const baseGoal = Number(selectedFullProject.fundingGoal || selectedFullProject.budget || 5000);
+          return [
+            { id: 'pb-def-1', item: 'Telas Origen Orgánico Certificado', amount: Math.round(baseGoal * 0.6) },
+            { id: 'pb-def-2', item: 'Servicios de Patronaje y Taller', amount: Math.round(baseGoal * 0.24) },
+            { id: 'pb-def-3', item: 'Book Fotográfico y Filmación Dron', amount: Math.round(baseGoal * 0.16) }
+          ];
+        })();
+
+        const totalBudgetItemsSum = parsedBudgetItems.reduce(
+          (acc: number, curr: { amount: number }) => acc + (curr.amount || 0),
+          0
+        );
+        const resolvedFundingGoal =
+          selectedFullProject.fundingGoal ||
+          selectedFullProject.budget ||
+          5000;
+
         const dossierModalNode = (
           <div
             className="absolute inset-0 z-[150] flex flex-col w-full h-full max-h-full p-2 overflow-hidden backdrop-blur-sm bg-slate-950/60 animate-fade-in pointer-events-auto box-border"
@@ -2955,243 +3055,453 @@ export default function SessionResultsPodium({
             onTouchEnd={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            <div className="bg-white border border-pink-200 rounded-2xl w-full h-full max-h-full shadow-2xl relative flex flex-col overflow-hidden animate-scale-up text-left">
+            <div className="bg-white border border-pink-200 rounded-2xl w-full h-full max-h-full shadow-2xl relative flex flex-col overflow-hidden animate-scale-up text-left font-sans">
               
-              {/* Modal Header */}
-              <div className="p-3.5 pr-11 border-b border-pink-100 bg-[#fffbfc] relative shrink-0">
+              {/* Top Close Button + 3-STEP DIAMOND PROGRESS BAR (matching z.png / ProjectForm) */}
+              <div className="px-3.5 pt-3 pb-3 border-b border-stone-200/80 bg-white relative shrink-0">
                 <button 
                   type="button" 
                   onClick={() => setSelectedFullProject(null)}
-                  className="custom-bg absolute top-3 right-3 text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-full w-7 h-7 flex items-center justify-center focus:outline-none transition cursor-pointer"
+                  className="custom-bg absolute top-2.5 right-2.5 z-20 text-slate-500 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-full w-7 h-7 flex items-center justify-center focus:outline-none transition cursor-pointer"
                   title="Cerrar Dossier"
                   id="close-dossier-button"
                 >
                   <X className="w-4 h-4" />
                 </button>
-                
-                <div className="flex items-center gap-1.5 text-[8px] font-black uppercase text-[#be185d] leading-tight">
-                  <FileText className="w-3 h-3 text-pink-500 shrink-0" />
-                  <span className="break-words">DOSSIER DE REGISTRO OFICIAL - PORTAL DE PROYECTOS</span>
+
+                <div className="relative pt-1 pr-6">
+                  {/* Connecting line between the 3 diamond steps */}
+                  <div className="absolute top-6 left-9 right-14 h-0.5 bg-gradient-to-r from-pink-500 via-pink-300 to-pink-200 z-0" />
+
+                  <div className="grid grid-cols-3 gap-1 relative z-10">
+                    {/* Step 1: IDENTIDAD CREATIVA */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveModalTab('info')}
+                      className="flex flex-col items-center gap-1 group cursor-pointer focus:outline-none bg-transparent border-0 p-0"
+                      id="tab-label-info"
+                    >
+                      <div
+                        className={`w-11 h-11 rounded-full flex items-center justify-center p-1.5 transition-all duration-300 ${
+                          activeModalTab === 'info'
+                            ? 'bg-gradient-to-tr from-[#fdf2f8] via-[#fce7f3] to-[#fbcfe8] border-2 border-[#f9a8d4] shadow-md shadow-pink-300/45 scale-105 ring-2 ring-[#fdf2f8]'
+                            : 'bg-white border-2 border-pink-300 hover:border-pink-500 shadow-xs'
+                        }`}
+                      >
+                        <DossierDiamondIcon className="w-7 h-7" />
+                      </div>
+                      <span className="text-[9px] font-bold text-slate-800 bg-pink-100/70 px-1.5 py-0.5 rounded-full font-mono leading-none">
+                        1
+                      </span>
+                      <span
+                        className={`text-[8.5px] font-black uppercase tracking-wider text-center leading-tight transition-colors ${
+                          activeModalTab === 'info' ? 'text-[#db2777]' : 'text-slate-600 group-hover:text-pink-600'
+                        }`}
+                      >
+                        IDENTIDAD CREATIVA
+                      </span>
+                    </button>
+
+                    {/* Step 2: ECONOMÍA Y FONDOS */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveModalTab('financial')}
+                      className="flex flex-col items-center gap-1 group cursor-pointer focus:outline-none bg-transparent border-0 p-0"
+                      id="tab-label-financial"
+                    >
+                      <div
+                        className={`w-11 h-11 rounded-full flex items-center justify-center p-1.5 transition-all duration-300 ${
+                          activeModalTab === 'financial'
+                            ? 'bg-gradient-to-tr from-[#fdf2f8] via-[#fce7f3] to-[#fbcfe8] border-2 border-[#f9a8d4] shadow-md shadow-pink-300/45 scale-105 ring-2 ring-[#fdf2f8]'
+                            : 'bg-white border-2 border-pink-300 hover:border-pink-500 shadow-xs'
+                        }`}
+                      >
+                        <DossierDiamondIcon className="w-7 h-7" />
+                      </div>
+                      <span className="text-[9px] font-bold text-slate-800 bg-pink-100/70 px-1.5 py-0.5 rounded-full font-mono leading-none">
+                        2
+                      </span>
+                      <span
+                        className={`text-[8.5px] font-black uppercase tracking-wider text-center leading-tight transition-colors ${
+                          activeModalTab === 'financial' ? 'text-[#db2777]' : 'text-slate-600 group-hover:text-pink-600'
+                        }`}
+                      >
+                        ECONOMÍA Y FONDOS
+                      </span>
+                    </button>
+
+                    {/* Step 3: EQUIPO HUMANO */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveModalTab('team')}
+                      className="flex flex-col items-center gap-1 group cursor-pointer focus:outline-none bg-transparent border-0 p-0"
+                      id="tab-label-team"
+                    >
+                      <div
+                        className={`w-11 h-11 rounded-full flex items-center justify-center p-1.5 transition-all duration-300 ${
+                          activeModalTab === 'team'
+                            ? 'bg-gradient-to-tr from-[#fdf2f8] via-[#fce7f3] to-[#fbcfe8] border-2 border-[#f9a8d4] shadow-md shadow-pink-300/45 scale-105 ring-2 ring-[#fdf2f8]'
+                            : 'bg-white border-2 border-pink-300 hover:border-pink-500 shadow-xs'
+                        }`}
+                      >
+                        <DossierDiamondIcon className="w-7 h-7" />
+                      </div>
+                      <span className="text-[9px] font-bold text-slate-800 bg-pink-100/70 px-1.5 py-0.5 rounded-full font-mono leading-none">
+                        3
+                      </span>
+                      <span
+                        className={`text-[8.5px] font-black uppercase tracking-wider text-center leading-tight transition-colors ${
+                          activeModalTab === 'team' ? 'text-[#db2777]' : 'text-slate-600 group-hover:text-pink-600'
+                        }`}
+                      >
+                        EQUIPO HUMANO
+                      </span>
+                    </button>
+                  </div>
                 </div>
-                
-                <h3 className="text-base font-serif font-black text-slate-900 mt-1 tracking-wide leading-snug break-words">
-                  {selectedFullProject.title}
-                </h3>
-                <p className="text-[10px] font-semibold text-pink-600 font-mono mt-0.5 break-words">
-                  CATEGORÍA REGISTRADA: {selectedFullProject.category.toUpperCase()}
-                </p>
               </div>
 
-              {/* Modal Navigation Tabs */}
-              <div className="bg-slate-50 border-b border-pink-100 px-2 py-2 grid grid-cols-3 gap-1.5 shrink-0 w-full">
-                <button
-                  type="button"
-                  onClick={() => setActiveModalTab('info')}
-                  className={`custom-bg px-1.5 py-2 rounded-xl text-[9.5px] font-bold transition cursor-pointer flex flex-col items-center justify-center gap-1 text-center leading-tight min-w-0 w-full ${
-                    activeModalTab === 'info' 
-                      ? 'bg-gradient-to-r from-white via-pink-150 to-pink-500 text-slate-950 border border-pink-300 shadow-sm font-black' 
-                      : 'text-slate-600 hover:text-slate-900 bg-white/80 hover:bg-slate-100 border border-slate-200/70'
-                  }`}
-                  id="tab-label-info"
-                >
-                  <Info className="w-3.5 h-3.5 shrink-0" />
-                  <span className="break-words">Paso 1: Información Básica</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveModalTab('financial')}
-                  className={`custom-bg px-1.5 py-2 rounded-xl text-[9.5px] font-bold transition cursor-pointer flex flex-col items-center justify-center gap-1 text-center leading-tight min-w-0 w-full ${
-                    activeModalTab === 'financial' 
-                      ? 'bg-gradient-to-r from-white via-pink-150 to-pink-500 text-slate-950 border border-pink-300 shadow-sm font-black' 
-                      : 'text-slate-600 hover:text-slate-900 bg-white/80 hover:bg-slate-100 border border-slate-200/70'
-                  }`}
-                  id="tab-label-financial"
-                >
-                  <Coins className="w-3.5 h-3.5 shrink-0" />
-                  <span className="break-words">Paso 2: Estructura Financiera</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveModalTab('team')}
-                  className={`custom-bg px-1.5 py-2 rounded-xl text-[9.5px] font-bold transition cursor-pointer flex flex-col items-center justify-center gap-1 text-center leading-tight min-w-0 w-full ${
-                    activeModalTab === 'team' 
-                      ? 'bg-gradient-to-r from-white via-pink-150 to-pink-500 text-slate-950 border border-pink-300 shadow-sm font-black' 
-                      : 'text-slate-600 hover:text-slate-900 bg-white/80 hover:bg-slate-100 border border-slate-200/70'
-                  }`}
-                  id="tab-label-team"
-                >
-                  <Users className="w-3.5 h-3.5 shrink-0" />
-                  <span className="break-words">Paso 3: Equipo Creativo</span>
-                </button>
-              </div>
-
-              {/* Modal Scrollable Content Container */}
+              {/* Modal Scrollable Content Container (identical structure & content to z.png / ProjectForm) */}
               <div
                 id="full-project-dossier-scroll-body"
-                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3.5 space-y-4 podium-results-scrollbar touch-pan-y overscroll-contain"
+                className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 space-y-4 podium-results-scrollbar touch-pan-y overscroll-contain bg-white"
               >
                 
-                {/* TAB 1: INFORMACIÓN BÁSICA */}
+                {/* PASO 1 DE 3: IDENTIDAD CREATIVA DEL PROYECTO */}
                 {activeModalTab === 'info' && (
-                  <div className="space-y-4 animate-fade-in text-slate-700">
-                    <div className="space-y-1.5">
-                      <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                        <span>Resumen de la Propuesta / Estilo</span>
-                      </h4>
-                      <p className="text-xs text-slate-800 leading-relaxed font-semibold bg-pink-50/30 p-3 border border-pink-100/50 rounded-xl italic">
-                        "{selectedFullProject.descriptionShort}"
+                  <div className="space-y-4 animate-fade-in text-left">
+                    <div>
+                      <span className="text-[10px] font-extrabold text-amber-800/90 uppercase tracking-[0.2em] block mb-0.5">
+                        PASO 1 DE 3
+                      </span>
+                      <h3 className="font-serif text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
+                        Identidad Creativa del Proyecto
+                      </h3>
+                      <p className="text-[11px] text-stone-500 leading-relaxed mt-1">
+                        Define los pilares centrales de tu proyecto creativo de indumentaria, modelaje o producción de moda.
                       </p>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider">
-                        DESCRIPCIÓN EXTENDIDA (DOSSIER COMPLETO DE MARCA)
-                      </h4>
-                      <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line bg-slate-50 p-3 rounded-xl border border-slate-100">
-                        {selectedFullProject.descriptionLong}
-                      </p>
-                    </div>
+                    <hr className="border-stone-200" />
 
-                    {/* Contact Info Stack */}
-                    <div className="grid grid-cols-1 gap-2.5">
-                      <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1 min-w-0">
-                        <p className="text-[8.5px] font-black text-slate-400 font-mono uppercase tracking-wider">CORREO ELECTRÓNICO OFICIAL</p>
-                        <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5 leading-normal min-w-0">
-                          <Mail className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                          <a href={`mailto:${selectedFullProject.contactEmail}`} className="hover:underline hover:text-pink-600 break-all">
-                            {selectedFullProject.contactEmail}
-                          </a>
-                        </p>
-                      </div>
-                      <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-1 min-w-0">
-                        <p className="text-[8.5px] font-black text-slate-400 font-mono uppercase tracking-wider">TELÉFONO DE CONTACTO OFICIAL</p>
-                        <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5 leading-normal min-w-0">
-                          <Phone className="w-3.5 h-3.5 text-pink-500 shrink-0" />
-                          <span className="break-all">{selectedFullProject.contactPhone}</span>
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Multimedia Attachments lists */}
-                    {selectedFullProject.videos && selectedFullProject.videos.length > 0 && (
-                      <div className="space-y-2 pt-1">
-                        <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider">
-                          VÍDEO PROMOCIONAL ADJUNTO
-                        </h4>
-                        <div className="aspect-video w-full bg-slate-950 rounded-xl overflow-hidden shadow-md border border-slate-100">
-                          {/* Elegant interactive video element */}
-                          <video 
-                            src={selectedFullProject.videos[0]} 
-                            controls 
-                            muted 
-                            className="w-full h-full object-cover" 
-                          />
+                    {/* 2-Column Grid: Título del Proyecto + Categoría Comercial */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div className="space-y-1.5 min-w-0">
+                        <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                          <DossierDiamondIcon className="w-3.5 h-3.5" />
+                          <span>TÍTULO DEL PROYECTO *</span>
+                        </label>
+                        <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium break-words">
+                          {selectedFullProject.title || 'Proyecto de Alta Costura'}
                         </div>
                       </div>
-                    )}
+
+                      <div className="space-y-1.5 min-w-0">
+                        <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                          <Tag className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                          <span>CATEGORÍA COMERCIAL *</span>
+                        </label>
+                        <div className="relative w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3.5 py-2.5 pr-8 text-xs text-slate-900 font-medium truncate">
+                          <span>{selectedFullProject.category || 'Moda y belleza'}</span>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Lema o Descripción Breve */}
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                        <FileText className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                        <span>LEMA O DESCRIPCIÓN BREVE (MÁX. 120 CARACTERES) *</span>
+                      </label>
+                      <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium leading-relaxed break-words">
+                        {selectedFullProject.descriptionShort || selectedFullProject.title}
+                      </div>
+                    </div>
+
+                    {/* Descripción Detallada o Abstract */}
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                        <Sparkles className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <span>DESCRIPCIÓN DETALLADA O ABSTRACT *</span>
+                      </label>
+                      <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-700 font-medium leading-relaxed whitespace-pre-line min-h-[82px] break-words">
+                        {selectedFullProject.descriptionLong}
+                      </div>
+                    </div>
+
+                    {/* Collapsible Datos de Contacto y Multimedia del Proyecto */}
+                    <div className="border border-pink-200/80 rounded-2xl overflow-hidden bg-pink-50/20">
+                      <button
+                        type="button"
+                        onClick={() => setShowDossierAdvancedMedia((prev) => !prev)}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-pink-100/40 hover:bg-pink-100/60 transition cursor-pointer border-0"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                          <Sparkles className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                          <span className="text-[10px] font-bold text-slate-800 tracking-wide uppercase">
+                            DATOS DE CONTACTO Y MULTIMEDIA DEL PROYECTO
+                          </span>
+                          <span className="text-[9.5px] text-pink-700 font-bold bg-pink-200/60 px-2 py-0.5 rounded-full shrink-0">
+                            {totalMediaFiles} archivos
+                          </span>
+                        </div>
+                        {showDossierAdvancedMedia ? (
+                          <ChevronUp className="w-4 h-4 text-slate-600 shrink-0" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 text-slate-600 shrink-0" />
+                        )}
+                      </button>
+
+                      {showDossierAdvancedMedia && (
+                        <div className="p-3.5 space-y-3.5 bg-white">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1 min-w-0">
+                              <span className="text-[10px] font-bold text-slate-700 uppercase flex items-center gap-1">
+                                <Mail className="w-3 h-3 text-pink-600 shrink-0" />
+                                <span>Correo Electrónico *</span>
+                              </span>
+                              <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3 py-2 text-[11px] text-slate-900 font-medium break-all">
+                                <a href={`mailto:${selectedFullProject.contactEmail}`} className="hover:underline hover:text-pink-600">
+                                  {selectedFullProject.contactEmail || 'contacto@fashionfinances.net'}
+                                </a>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1 min-w-0">
+                              <span className="text-[10px] font-bold text-slate-700 uppercase flex items-center gap-1">
+                                <Phone className="w-3 h-3 text-pink-600 shrink-0" />
+                                <span>Teléfono Móvil *</span>
+                              </span>
+                              <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3 py-2 text-[11px] text-slate-900 font-medium break-all">
+                                {selectedFullProject.contactPhone || '+34 654 321 098'}
+                              </div>
+                            </div>
+                          </div>
+
+                          {(projectImages.length > 0 || projectVideos.length > 0) && (
+                            <div className="space-y-2">
+                              <span className="text-[10px] font-bold text-slate-700 uppercase flex items-center gap-1">
+                                <Camera className="w-3 h-3 text-pink-600 shrink-0" />
+                                <span>Archivos Multimedia y Books</span>
+                              </span>
+
+                              {projectImages.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                  {projectImages.map((imgUrl, idx) => (
+                                    <div
+                                      key={`img-${idx}`}
+                                      className="w-16 h-16 rounded-xl overflow-hidden border border-pink-200 shadow-2xs shrink-0 bg-stone-100"
+                                    >
+                                      <img
+                                        src={imgUrl}
+                                        alt={`Book ${idx + 1}`}
+                                        className="w-full h-full object-cover"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {projectVideos.length > 0 && (
+                                <div className="aspect-video w-full bg-slate-950 rounded-xl overflow-hidden shadow-sm border border-pink-100">
+                                  <DossierResolvedVideo src={projectVideos[0]} />
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Centered Action Button: [ 💎 Siguiente paso → ] */}
+                    <div className="pt-2 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setActiveModalTab('financial')}
+                        className="custom-bg px-7 py-2.5 rounded-full text-white font-bold text-xs bg-gradient-to-r from-[#e11d48] via-[#db2777] to-[#be185d] shadow-lg shadow-pink-600/30 hover:shadow-xl hover:scale-105 active:scale-95 transition-all flex items-center gap-2 border border-pink-300/40 cursor-pointer"
+                      >
+                        <DossierDiamondIcon className="w-4 h-4" />
+                        <span>Siguiente paso</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 )}
 
-                {/* TAB 2: ESTRUCTURA FINANCIERA */}
+                {/* PASO 2 DE 3: ASPECTOS ECONÓMICOS E IMPACTO */}
                 {activeModalTab === 'financial' && (
-                  <div className="space-y-4 animate-fade-in text-slate-700">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="bg-gradient-to-br from-[#fffdfd] to-[#fffbfc] border border-pink-200 p-3 rounded-xl space-y-1 min-w-0">
-                        <span className="text-[8px] font-black text-slate-400 font-mono uppercase tracking-wider block font-sans leading-tight">PRESUPUESTO ESTIMADO</span>
-                        <span className="text-base font-bold font-serif text-slate-900 block mt-0.5 break-words">
-                          {selectedFullProject.budget.toLocaleString()}€
-                        </span>
-                        <p className="text-[9.5px] text-slate-400 leading-snug">Costeo operativo preliminar del desfile.</p>
-                      </div>
-
-                      <div className="bg-gradient-to-br from-[#fffdfd] to-[#fffbfc] border border-pink-200 p-3 rounded-xl space-y-1 min-w-0">
-                        <span className="text-[8px] font-black text-[#be185d] font-mono uppercase tracking-wider block font-sans leading-tight">META DE FINANCIAMIENTO</span>
-                        <span className="text-base font-bold font-serif text-[#be185d] block mt-0.5 break-words">
-                          {selectedFullProject.fundingGoal ? selectedFullProject.fundingGoal.toLocaleString() : (selectedFullProject.budget * 1.3).toLocaleString()}€
-                        </span>
-                        <p className="text-[9.5px] text-slate-500 leading-snug">Mínimo para desarrollo industrial.</p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 bg-[#fffcfc] p-3 border border-pink-100/60 rounded-xl">
-                      <h4 className="text-[9.5px] font-extrabold text-[#be185d] font-sans uppercase tracking-wider flex items-center gap-1.5">
-                        <span>🎯</span> OBJETIVO ESTRATÉGICO GENERAL
-                      </h4>
-                      <p className="text-xs text-slate-700 leading-relaxed font-medium">
-                        {selectedFullProject.objective}
+                  <div className="space-y-4 animate-fade-in text-left">
+                    <div>
+                      <span className="text-[10px] font-extrabold text-amber-800/90 uppercase tracking-[0.2em] block mb-0.5">
+                        PASO 2 DE 3
+                      </span>
+                      <h3 className="font-serif text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
+                        Aspectos Económicos e Impacto
+                      </h3>
+                      <p className="text-[11px] text-stone-500 leading-relaxed mt-1">
+                        El presupuesto se define en base a la mesa de inversión que deseas calificar.
                       </p>
                     </div>
 
+                    <hr className="border-stone-200" />
+
+                    {/* Objetivo de Recaudación */}
                     <div className="space-y-1.5">
-                      <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider">
-                        PLAN DESTINADO DEL USO DE FONDOS OBTENIDOS
-                      </h4>
-                      <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100">
+                      <label className="block text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                        OBJETIVO DE RECAUDACIÓN (EUR) *
+                      </label>
+                      <div className="relative w-full bg-[#fcfbfa] border border-stone-300 rounded-xl pl-7 pr-3.5 py-2.5 text-xs text-slate-900 font-bold font-mono">
+                        <span className="absolute left-3 top-2.5 text-emerald-600 font-bold">€</span>
+                        <span>{Number(resolvedFundingGoal).toLocaleString('es-ES')}</span>
+                      </div>
+                      <span className="text-[9.5px] text-stone-400 block">
+                        Meta total de financiación requerida para el desarrollo del proyecto.
+                      </span>
+                    </div>
+
+                    {/* Uso Detallado de Fondos */}
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                        USO DETALLADO DE FONDOS (DISTRIBUCIÓN) *
+                      </label>
+                      <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 font-medium leading-relaxed break-words">
                         {selectedFullProject.fundUsage}
-                      </p>
+                      </div>
                     </div>
 
+                    {/* Objetivo del Financiamiento */}
                     <div className="space-y-1.5">
-                      <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider">
-                        CRONOGRAMA DE IMPLANTACIÓN Y HITOS CRÍTICOS
-                      </h4>
-                      <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100 whitespace-pre-line">
-                        {selectedFullProject.timeline}
-                      </p>
+                      <label className="block text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                        OBJETIVO DEL FINANCIAMIENTO *
+                      </label>
+                      <div className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-700 font-medium leading-relaxed break-words">
+                        {selectedFullProject.objective}
+                      </div>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider">
-                        DESGLOSE DETALLADO DE GASTOS ASOCIADOS
-                      </h4>
-                      <div className="bg-slate-50 border border-slate-100 rounded-xl p-3 font-mono text-[11px]">
-                        {selectedFullProject.budgetBreakdown ? (
-                          <p className="text-slate-700 whitespace-pre-line leading-relaxed break-words">
-                            {selectedFullProject.budgetBreakdown}
-                          </p>
-                        ) : (
-                          <p className="text-slate-400 italic">No se registró desglose pormenorizado.</p>
+                    {/* Partidas de Gasto Desglosadas */}
+                    <div className="bg-[#faf8f7] rounded-2xl p-3.5 border border-pink-100 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                          <CreditCard className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                          <span>Partidas de Gasto Desglosadas</span>
+                        </span>
+                        <span className="text-[10px] bg-pink-100 text-pink-800 border border-pink-200 px-2.5 py-0.5 rounded-full font-mono font-bold">
+                          Total Sumado: {totalBudgetItemsSum.toLocaleString('es-ES')}€
+                        </span>
+                      </div>
+
+                      <div className="bg-white rounded-xl border border-stone-200 overflow-hidden divide-y divide-stone-100">
+                        {parsedBudgetItems.map((bItem: { id: string; item: string; amount: number }) => (
+                          <div key={bItem.id} className="p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-slate-800 flex-1 break-words">{bItem.item}</span>
+                            {bItem.amount > 0 && (
+                              <span className="font-mono font-bold text-pink-600 bg-pink-50 px-2 py-0.5 rounded border border-pink-100 shrink-0">
+                                {bItem.amount.toLocaleString('es-ES')} €
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Vídeo de Presentación del Proyecto */}
+                    {projectVideos.length > 0 && (
+                      <div className="bg-[#faf8f7] rounded-2xl p-3.5 border border-pink-100 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                            <Video className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                            <span>Vídeo de Presentación del Proyecto</span>
+                          </span>
+                          <span className="text-[10px] bg-pink-100 text-pink-800 border border-pink-200 px-2 py-0.5 rounded-full font-mono font-bold">
+                            {projectVideos.length} {projectVideos.length === 1 ? 'vídeo' : 'vídeos'}
+                          </span>
+                        </div>
+                        <div className="flex justify-center">
+                          <div className="w-full max-w-sm bg-white rounded-xl border border-pink-200/80 overflow-hidden shadow-xs">
+                            <div className="relative bg-slate-950 aspect-video w-full overflow-hidden">
+                              <DossierResolvedVideo src={projectVideos[0]} />
+                              <span className="absolute top-2 left-2 bg-pink-600/90 text-white text-[9px] font-bold px-2 py-0.5 rounded-md shadow-sm pointer-events-none">
+                                Vídeo principal
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Documentación Oficial o Dossier Corporativo */}
+                    <div className="bg-[#faf8f7] rounded-2xl p-3.5 border border-pink-100 space-y-2">
+                      <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                        <UploadCloud className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                        <span>Documentación Oficial o Dossier Corporativo</span>
+                      </span>
+                      <div className="bg-white rounded-xl border border-dashed border-stone-300 p-3.5 text-center space-y-2">
+                        <div className="mx-auto w-9 h-9 bg-pink-50 rounded-full flex items-center justify-center text-pink-600">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <span className="text-[11px] text-slate-700 font-bold block break-all">
+                          {selectedFullProject.documentationName || 'Plan-de-Viabilidad-Sostenible.pdf'}
+                        </span>
+                        {selectedFullProject.documentationUrl && (
+                          <a
+                            href={selectedFullProject.documentationUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 text-[10px] px-3 py-1 rounded-lg font-bold transition"
+                          >
+                            <span>Descargar Dossier PDF</span>
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
                         )}
                       </div>
                     </div>
 
-                    <div className="p-3 bg-pink-50/30 border border-pink-100 rounded-xl flex flex-col items-start gap-2.5 text-xs">
-                      <div className="flex items-start gap-2">
-                        <FileText className="w-4 h-4 text-pink-500 flex-shrink-0 mt-0.5" />
-                        <div className="min-w-0">
-                          <p className="font-extrabold text-slate-800 leading-snug">Dossier de Viabilidad y Auditoría Adjunto</p>
-                          <p className="text-[10px] text-slate-400 font-medium leading-snug">Firma electrónica de pasarela de alta costura validada.</p>
-                        </div>
-                      </div>
-                      {selectedFullProject.documentationName ? (
-                        <a 
-                          href={selectedFullProject.documentationUrl || "#"} 
-                          target="_blank" 
-                          rel="noreferrer" 
-                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[10px] rounded-lg tracking-wide border border-slate-200 transition inline-flex items-center gap-1 uppercase max-w-full"
-                        >
-                          <span className="truncate">📂 Descargar: {selectedFullProject.documentationName}</span>
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                        </a>
-                      ) : (
-                        <span className="text-[10px] text-slate-400 font-mono italic">No se adjuntaron anexos.</span>
-                      )}
+                    {/* Step 2 Navigation Buttons */}
+                    <div className="pt-2 flex flex-wrap justify-between items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveModalTab('info')}
+                        className="custom-bg px-4 py-2 rounded-full border border-stone-300 text-slate-700 font-bold text-[11px] hover:bg-stone-100 transition cursor-pointer flex items-center gap-1.5 bg-white"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Volver al Paso 1</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveModalTab('team')}
+                        className="custom-bg px-5 py-2.5 rounded-full text-white font-bold text-[11px] bg-gradient-to-r from-[#e11d48] via-[#db2777] to-[#be185d] shadow-md shadow-pink-600/30 hover:scale-105 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <DossierDiamondIcon className="w-3.5 h-3.5" />
+                        <span>Siguiente: Equipo Humano</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 )}
 
-                {/* TAB 3: EQUIPO CREATIVO */}
+                {/* PASO 3 DE 3: EQUIPO DETRÁS DEL BACKSTAGE */}
                 {activeModalTab === 'team' && (
-                  <div className="space-y-4 animate-fade-in text-slate-700">
-                    <div className="space-y-1">
-                      <h4 className="text-[9.5px] font-black text-slate-400 font-mono uppercase tracking-wider">
-                        INTEGRANTES DEL PROYECTO GANADOR
-                      </h4>
-                      <p className="text-[11px] text-slate-500 font-medium">Lista de talentos responsables del diseño y la sustentabilidad oficial.</p>
+                  <div className="space-y-4 animate-fade-in text-left">
+                    <div>
+                      <span className="text-[10px] font-extrabold text-amber-800/90 uppercase tracking-[0.2em] block mb-0.5">
+                        PASO 3 DE 3
+                      </span>
+                      <h3 className="font-serif text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
+                        Equipo detrás del Backstage
+                      </h3>
+                      <p className="text-[11px] text-stone-500 leading-relaxed mt-1">
+                        La solvencia de una propuesta recae en su talento humano. Registra los roles clave del proyecto.
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3">
+                    <hr className="border-stone-200" />
+
+                    {/* Team Members List */}
+                    <div className="space-y-2.5">
                       {selectedFullProject.team && selectedFullProject.team.map((member: any, i: number) => {
                         const lower = (member.name || '').toLowerCase();
                         const isErn = lower.includes('ernesto');
@@ -3206,8 +3516,11 @@ export default function SessionResultsPodium({
                         const displayName = isErn ? 'Ernesto V. S.' : member.name;
 
                         return (
-                          <div key={i} className="bg-[#fffcfd]/60 rounded-xl p-3 border border-pink-100/70 space-y-2.5 relative hover:border-pink-200 transition">
-                            <div className="flex items-start gap-2.5">
+                          <div
+                            key={i}
+                            className="bg-[#faf8f7] border border-pink-100 rounded-2xl p-3.5 flex flex-col gap-2 transition"
+                          >
+                            <div className="flex items-center gap-2.5">
                               {avatarUrl ? (
                                 <img
                                   src={avatarUrl}
@@ -3216,48 +3529,65 @@ export default function SessionResultsPodium({
                                   referrerPolicy="no-referrer"
                                 />
                               ) : (
-                                <div className="w-9 h-9 rounded-full bg-pink-100 border border-pink-200 flex items-center justify-center font-serif text-pink-700 font-bold text-xs uppercase shrink-0">
-                                  {displayName.slice(0, 2)}
+                                <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-pink-600 to-rose-400 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
+                                  {displayName.substring(0, 2).toUpperCase()}
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <p className="font-serif font-black text-slate-900 text-sm truncate">{displayName}</p>
-                                <p className="text-[10px] font-bold text-pink-600 font-mono uppercase tracking-tight break-words">{member.role}</p>
+                                <p className="font-bold text-slate-900 text-xs truncate">{displayName}</p>
+                                <p className="text-[10.5px] text-stone-500 break-words">
+                                  <span>Rol: <strong className="text-pink-700">{member.role}</strong></span> • <span>Exp: {member.experience || 'Acreditada'}</span>
+                                </p>
                               </div>
                             </div>
 
-                            <div className="text-xs space-y-1 bg-white/90 p-2.5 rounded-lg border border-slate-100">
-                              <p className="text-slate-500">
-                                <strong className="font-bold text-slate-800">Experiencia:</strong> {member.experience || 'No detallada'}
+                            {(member.bio || true) && (
+                              <p className="text-[11px] text-stone-600 italic leading-relaxed">
+                                "{member.bio || 'Diseñador integral de alta costura.'}"
                               </p>
-                              <p className="text-slate-600 leading-relaxed text-[11px] pt-0.5">
-                                {member.bio || 'Diseñador integral de alta costura.'}
-                              </p>
-                            </div>
+                            )}
 
                             {member.profileLink && member.profileLink !== '#' && (
-                              <div className="pt-0.5">
-                                <a 
-                                  href={member.profileLink} 
-                                  target="_blank" 
-                                  rel="noreferrer" 
-                                  className="text-[10px] font-bold text-pink-600 hover:text-pink-800 items-center gap-1 hover:underline inline-flex"
-                                >
-                                  <span>🔗 Visitar Perfil Profesional (Instagram / Web)</span>
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                </a>
-                              </div>
+                              <a
+                                href={member.profileLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[10px] font-bold text-pink-600 hover:text-pink-800 items-center gap-1 hover:underline inline-flex"
+                              >
+                                <span>Visitar Perfil Profesional</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
                             )}
                           </div>
                         );
                       })}
+                    </div>
+
+                    {/* Legal Truthfulness Verification Callout */}
+                    <div className="p-3.5 bg-amber-500/5 border border-amber-300/80 rounded-2xl flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-pink-600 shrink-0 mt-0.5" />
+                      <div className="text-[10.5px] text-slate-700 leading-relaxed">
+                        Manifiesto bajo juramento que los datos del proyecto y la viabilidad de financiamiento son <strong>100% verídicos y reales</strong> dentro del ecosistema Fashion Finances.
+                      </div>
+                    </div>
+
+                    {/* Step 3 Navigation Button */}
+                    <div className="pt-1 flex justify-start">
+                      <button
+                        type="button"
+                        onClick={() => setActiveModalTab('financial')}
+                        className="custom-bg px-4 py-2 rounded-full border border-stone-300 text-slate-700 font-bold text-[11px] hover:bg-stone-100 transition cursor-pointer flex items-center gap-1.5 bg-white"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Volver al Paso 2</span>
+                      </button>
                     </div>
                   </div>
                 )}
 
               </div>
 
-              {/* Modal Footer */}
+              {/* Modal Footer with Rosa Perla y Blanco button */}
               <div className="p-3 border-t border-pink-100 bg-[#fffbfc] text-center flex flex-col items-center gap-2 shrink-0">
                 <span className="text-[9px] text-slate-400 font-bold font-mono leading-tight">
                   REGISTRADO SECRETAMENTE EN PASARELAS DE ALTA COSTURA
@@ -3265,7 +3595,7 @@ export default function SessionResultsPodium({
                 <button
                   type="button"
                   onClick={() => setSelectedFullProject(null)}
-                  className="custom-bg w-full px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] uppercase tracking-wider rounded-xl transition active:scale-95 cursor-pointer shadow-sm"
+                  className="custom-bg w-full px-4 py-2.5 bg-gradient-to-r from-[#ffffff] via-[#ffe4ec] to-[#ffd1dc] hover:from-[#fff8fa] hover:via-[#ffd8e4] hover:to-[#fbc0d1] text-[#831843] border border-[#f4a8b9] font-black text-[11px] uppercase tracking-wider rounded-xl transition active:scale-95 cursor-pointer shadow-sm"
                 >
                   Volver a Resultados
                 </button>

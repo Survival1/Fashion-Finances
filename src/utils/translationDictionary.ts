@@ -136,7 +136,7 @@ export const EXACT_PHRASES: Record<string, TranslationTuple> = {
     'Hier befinden sich deine auf der Plattform registrierten Modeprojekte. Verwalte dein Portfolio, verfolge offizielle Siege und investiere direkt in aktive Runden.',
   ],
   'proyectos registrados': ['Registered Projects', 'Projets Enregistrés', 'Registrierte Projekte'],
-  'mesas ganadas (80%)': ['Tables Won (80%)', 'Tables Gagnées (80 %)', 'Gewonnene Tische (80 %)'],
+  'rondas ganadas (80%)': ['Rounds Won (80%)', 'Tours Gagnés (80 %)', 'Gewonnene Runden (80 %)'],
   'fondo acumulado ganado': ['Accumulated Funds Won', 'Fonds Cumulés Gagnés', 'Gesammelte Gewinne'],
   'portafolio de proyectos guardados': ['Saved Projects Portfolio', 'Portefeuille de Projets Enregistrés', 'Portfolio gespeicherter Projekte'],
   'guardado en local & sepa': ['Saved Locally & SEPA', 'Enregistré Local & SEPA', 'Lokal & SEPA gespeichert'],

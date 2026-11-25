@@ -139,9 +139,9 @@ export const getFriendsFromStorage = (excludeSelf?: { id?: string; username?: st
   let list: FriendUser[] = DEFAULT_FRIENDS;
   try {
     const raw = localStorage.getItem('coll_friends');
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         list = parsed;
       }
     } else {
@@ -205,3 +205,149 @@ export const saveFriendsToStorage = (friends: FriendUser[]) => {
     window.dispatchEvent(new CustomEvent('sync-friend-requests'));
   }
 };
+
+const normalizeFriendText = (value?: string): string =>
+  (value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const normalizeFriendHandle = (value?: string): string =>
+  normalizeFriendText(value).replace(/^@+/, '').replace(/\s+/g, '');
+
+const getBaseFriendHandle = (handle: string): string => {
+  const stripped = handle.replace(/(_[wm]\d+|\d+)$/i, '');
+  return stripped.length >= 5 ? stripped : handle;
+};
+
+export const isUserInFriendsList = (
+  candidate: { id?: string; username?: string; name?: string },
+  friends: FriendUser[]
+): boolean => {
+  if (!candidate || !Array.isArray(friends) || friends.length === 0) return false;
+
+  const candId = normalizeFriendText(candidate.id);
+  const candUser = normalizeFriendHandle(candidate.username);
+  const candBaseUser = candUser ? getBaseFriendHandle(candUser) : '';
+  const candName = normalizeFriendText(candidate.name);
+
+  return friends.some((friend) => {
+    if (!friend) return false;
+    const fId = normalizeFriendText(friend.id);
+    const fUser = normalizeFriendHandle(friend.username);
+    const fBaseUser = fUser ? getBaseFriendHandle(fUser) : '';
+    const fName = normalizeFriendText(friend.name);
+
+    if (candId && fId && candId === fId) return true;
+    if (candUser && fUser && (candUser === fUser || (candBaseUser && fBaseUser && candBaseUser === fBaseUser))) {
+      return true;
+    }
+    if (candName && fName && candName === fName) return true;
+    return false;
+  });
+};
+
+export interface SocialIdentity {
+  id?: string;
+  username?: string;
+  name?: string;
+}
+
+const isAdrianaIdentity = (identity?: SocialIdentity | null): boolean => {
+  if (!identity) return false;
+  const id = normalizeFriendText(identity.id);
+  const handle = normalizeFriendHandle(identity.username);
+  const baseHandle = handle ? getBaseFriendHandle(handle) : '';
+  const name = normalizeFriendText(identity.name);
+
+  return (
+    id === 'user-investor' ||
+    id === 'topf-1' ||
+    id === 'model-1' ||
+    id === 'friend-1' ||
+    handle === 'adrianalima' ||
+    handle === 'adrianalima_w1' ||
+    baseHandle === 'adrianalima' ||
+    name === 'adriana lima' ||
+    name === 'adriana lim' ||
+    name.includes('adriana lim')
+  );
+};
+
+export const isSameSocialIdentity = (
+  a?: SocialIdentity | null,
+  b?: SocialIdentity | null
+): boolean => {
+  if (!a || !b) return false;
+
+  const aId = normalizeFriendText(a.id);
+  const bId = normalizeFriendText(b.id);
+  if (aId && bId && aId === bId) return true;
+
+  const aUser = normalizeFriendHandle(a.username);
+  const bUser = normalizeFriendHandle(b.username);
+  if (aUser && bUser) {
+    if (aUser === bUser) return true;
+    const aBase = getBaseFriendHandle(aUser);
+    const bBase = getBaseFriendHandle(bUser);
+    if (aBase.length >= 5 && bBase.length >= 5 && aBase === bBase) return true;
+  }
+
+  const aName = normalizeFriendText(a.name);
+  const bName = normalizeFriendText(b.name);
+  if (aName && bName && aName === bName) return true;
+
+  if (isAdrianaIdentity(a) && isAdrianaIdentity(b)) return true;
+
+  return false;
+};
+
+export const isPendingFriendRequestForUser = (
+  req: {
+    id?: string;
+    senderId?: string;
+    name?: string;
+    senderName?: string;
+    username?: string;
+    senderUsername?: string;
+    recipientId?: string;
+    recipientName?: string;
+    recipientUsername?: string;
+  } | null | undefined,
+  currentUser?: SocialIdentity | null
+): boolean => {
+  if (!req) return false;
+
+  // Never allow receiving a friend request from oneself
+  const senderIdentity: SocialIdentity = {
+    id: req.senderId || req.id,
+    name: req.name || req.senderName,
+    username: req.username || req.senderUsername
+  };
+  if (currentUser && isSameSocialIdentity(senderIdentity, currentUser)) {
+    return false;
+  }
+
+  // If the request explicitly specifies a recipient, only show it to that recipient
+  const hasExplicitRecipient = Boolean(
+    req.recipientId || req.recipientName || req.recipientUsername
+  );
+  if (!hasExplicitRecipient) {
+    return true;
+  }
+
+  if (!currentUser) return false;
+
+  return isSameSocialIdentity(
+    {
+      id: req.recipientId,
+      name: req.recipientName,
+      username: req.recipientUsername
+    },
+    currentUser
+  );
+};
+
+

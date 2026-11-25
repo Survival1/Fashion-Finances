@@ -129,29 +129,48 @@ function processTextNode(node: Text, lang: SupportedLanguage): void {
   if (shouldSkipElement(parent)) return;
 
   const currentVal = node.nodeValue ?? '';
-  let original = originalTextMap.get(node);
+  const original = originalTextMap.get(node);
   const lastTranslated = lastTranslatedTextMap.get(node);
 
-  // If React updated this node's text underneath us, treat currentVal as the new source string
-  if (original === undefined || (lastTranslated !== undefined && currentVal !== lastTranslated && currentVal !== original)) {
-    original = currentVal;
-    originalTextMap.set(node, original);
-  }
-
   if (lang === 'es') {
-    if (currentVal !== original) {
-      lastTranslatedTextMap.set(node, original);
-      node.nodeValue = original;
+    // Only restore if this node currently holds a translation we previously wrote
+    if (lastTranslated !== undefined && original !== undefined && currentVal === lastTranslated) {
+      lastTranslatedTextMap.delete(node);
+      if (currentVal !== original) {
+        node.nodeValue = original;
+      }
+    } else {
+      // React rendered or updated this Spanish text directly — keep it as the new source
+      lastTranslatedTextMap.delete(node);
+      if (!shouldSkipText(currentVal.trim())) {
+        originalTextMap.set(node, currentVal);
+      } else {
+        originalTextMap.delete(node);
+      }
     }
     return;
   }
 
-  const next = translateText(original, lang);
+  // Skip pure numbers, currencies, handles, URLs unless previously translated
+  if (lastTranslated === undefined && shouldSkipText(currentVal.trim())) {
+    return;
+  }
+
+  // If React updated this node's text underneath us, treat currentVal as the new source string
+  let source = original;
+  if (source === undefined || (lastTranslated !== undefined && currentVal !== lastTranslated && currentVal !== source)) {
+    source = currentVal;
+    originalTextMap.set(node, source);
+  }
+
+  const next = translateText(source, lang);
   if (currentVal !== next) {
     lastTranslatedTextMap.set(node, next);
     node.nodeValue = next;
-  } else {
+  } else if (next !== source) {
     lastTranslatedTextMap.set(node, next);
+  } else {
+    lastTranslatedTextMap.delete(node);
   }
 }
 
@@ -172,6 +191,20 @@ function processElementAttributes(el: Element, lang: SupportedLanguage): void {
   for (const attr of TRANSLATED_ATTRS) {
     if (!el.hasAttribute(attr)) continue;
     const currentAttr = el.getAttribute(attr) ?? '';
+
+    if (lang === 'es') {
+      if (lastRecord[attr] !== undefined && origRecord[attr] !== undefined && currentAttr === lastRecord[attr]) {
+        delete lastRecord[attr];
+        if (currentAttr !== origRecord[attr]) {
+          el.setAttribute(attr, origRecord[attr]);
+        }
+      } else {
+        delete lastRecord[attr];
+        origRecord[attr] = currentAttr;
+      }
+      continue;
+    }
+
     if (
       origRecord[attr] === undefined ||
       (lastRecord[attr] !== undefined && currentAttr !== lastRecord[attr] && currentAttr !== origRecord[attr])
@@ -180,20 +213,14 @@ function processElementAttributes(el: Element, lang: SupportedLanguage): void {
     }
 
     const source = origRecord[attr];
-    if (lang === 'es') {
-      if (currentAttr !== source) {
-        lastRecord[attr] = source;
-        el.setAttribute(attr, source);
-      }
-      continue;
-    }
-
     const translated = translateText(source, lang);
     if (currentAttr !== translated) {
       lastRecord[attr] = translated;
       el.setAttribute(attr, translated);
-    } else {
+    } else if (translated !== source) {
       lastRecord[attr] = translated;
+    } else {
+      delete lastRecord[attr];
     }
   }
 }

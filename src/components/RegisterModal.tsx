@@ -405,10 +405,10 @@ export default function RegisterModal({
                   <button
                     type="button"
                     onClick={() => setRegGender('female')}
-                    className={`py-2 px-3 rounded-xl border-2 text-xs font-bold text-center transition cursor-pointer ${
+                    className={`pearl-pink-btn custom-bg py-2 px-3 rounded-xl border-2 text-xs font-bold text-center transition cursor-pointer ${
                       regGender === 'female'
-                        ? 'bg-[#d9006c] border-[#d9006c] text-white shadow-xs'
-                        : 'bg-pink-50/60 border-pink-200 text-[#d9006c] hover:bg-pink-100'
+                        ? 'ring-2 ring-[#ec4899]/50 shadow-sm'
+                        : 'opacity-90 hover:opacity-100'
                     }`}
                   >
                     👩 Mujer / Femenino

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProjectData, ProjectTeamMember } from '../types';
 import { 
@@ -25,6 +25,15 @@ import {
 } from 'lucide-react';
 import { generateProjectPDF } from '../utils/pdfGenerator';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
+import {
+  storeProjectVideoFile,
+  resolveProjectVideoUrl,
+  getCachedProjectVideoUrl,
+  saveUserUploadedProjectVideos,
+  getUserUploadedProjectVideos,
+  DEFAULT_SAMPLE_VIDEO_URL,
+  StoredProjectVideoEntry
+} from '../utils/projectVideoStorage';
 
 interface ProjectFormProps {
   userProjects: ProjectData[];
@@ -44,6 +53,38 @@ const DiamondIcon = ({ className = "w-5 h-5", alt = "Diamante" }: { className?: 
     draggable={false}
   />
 );
+
+const ResolvedFormVideo = ({ src }: { src: string }) => {
+  const [resolvedSrc, setResolvedSrc] = useState<string>(() => getCachedProjectVideoUrl(src));
+
+  useEffect(() => {
+    let active = true;
+    resolveProjectVideoUrl(src).then((url) => {
+      if (active) setResolvedSrc(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  if (!resolvedSrc) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-slate-950 text-slate-400 text-xs">
+        Cargando vídeo...
+      </div>
+    );
+  }
+
+  return (
+    <video
+      src={resolvedSrc}
+      controls
+      playsInline
+      preload="metadata"
+      className="w-full h-full object-contain bg-black"
+    />
+  );
+};
 
 export default function ProjectForm({
   userProjects,
@@ -68,15 +109,28 @@ export default function ProjectForm({
   const [imagesList, setImagesList] = useState<string[]>([
     'https://images.unsplash.com/photo-1513956589380-bad6acb9b9d4?auto=format&fit=crop&q=80&w=600'
   ]);
-  const [videosList, setVideosList] = useState<string[]>([
-    'https://assets.mixkit.co/videos/preview/mixkit-fashion-woman-with-silver-glitter-makeup-40483-large.mp4'
-  ]);
+  const [videosList, setVideosList] = useState<string[]>(() => {
+    const saved = getUserUploadedProjectVideos(userId);
+    if (saved.length > 0) {
+      return saved.map((v) => v.key);
+    }
+    return [DEFAULT_SAMPLE_VIDEO_URL];
+  });
   const [hoveredMedia, setHoveredMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(null);
   
   // Input for adding urls dynamically
   const [newImageUrl, setNewImageUrl] = useState('');
   const [newVideoUrl, setNewVideoUrl] = useState('');
-  const [uploadedVideoMeta, setUploadedVideoMeta] = useState<Record<string, { name: string; sizeMB: string }>>({});
+  const [uploadedVideoMeta, setUploadedVideoMeta] = useState<Record<string, { name: string; sizeMB: string }>>(() => {
+    const saved = getUserUploadedProjectVideos(userId);
+    const metaMap: Record<string, { name: string; sizeMB: string }> = {};
+    saved.forEach((v) => {
+      if (v.name || v.sizeMB) {
+        metaMap[v.key] = { name: v.name || 'Vídeo del proyecto', sizeMB: v.sizeMB || 'Vídeo' };
+      }
+    });
+    return metaMap;
+  });
   const [isDraggingVideo, setIsDraggingVideo] = useState(false);
   const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
 
@@ -192,6 +246,18 @@ export default function ProjectForm({
     const validVideoExtensions = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i;
     let rejectedAny = false;
 
+    const persistSyncedVideos = (nextList: string[], nextMeta: Record<string, { name: string; sizeMB: string }>) => {
+      const userEntries: StoredProjectVideoEntry[] = nextList
+        .filter((k) => k !== DEFAULT_SAMPLE_VIDEO_URL)
+        .map((k) => ({
+          key: k,
+          name: nextMeta[k]?.name,
+          sizeMB: nextMeta[k]?.sizeMB,
+          uploadedAt: Date.now()
+        }));
+      saveUserUploadedProjectVideos(userId, userEntries);
+    };
+
     files.forEach((file) => {
       const isVideo = file.type.startsWith('video/') || validVideoExtensions.test(file.name);
       if (!isVideo) {
@@ -199,29 +265,21 @@ export default function ProjectForm({
         return;
       }
 
-      const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-      const registerVideoUrl = (url: string) => {
-        setVideosList((prev) => [url, ...prev.filter((existing) => existing !== url)]);
-        setUploadedVideoMeta((prev) => ({
-          ...prev,
-          [url]: { name: file.name, sizeMB }
-        }));
-      };
-
-      // Use DataURL for <= 8MB so it persists cleanly; ObjectURL for larger HD videos
-      if (file.size <= 8 * 1024 * 1024) {
-        const reader = new FileReader();
-        reader.onload = (event) => {
-          const resultUrl = event.target?.result as string;
-          if (resultUrl) {
-            registerVideoUrl(resultUrl);
-          }
-        };
-        reader.readAsDataURL(file);
-      } else {
-        const objectUrl = URL.createObjectURL(file);
-        registerVideoUrl(objectUrl);
-      }
+      void storeProjectVideoFile(file).then(({ key, name, sizeMB }) => {
+        setUploadedVideoMeta((prevMeta) => {
+          const updatedMeta = {
+            ...prevMeta,
+            [key]: { name, sizeMB }
+          };
+          setVideosList((prevList) => {
+            const withoutSample = prevList.filter((existing) => existing !== DEFAULT_SAMPLE_VIDEO_URL && existing !== key);
+            const nextList = [key, ...withoutSample];
+            persistSyncedVideos(nextList, updatedMeta);
+            return nextList;
+          });
+          return updatedMeta;
+        });
+      });
     });
 
     if (rejectedAny) {
@@ -244,12 +302,42 @@ export default function ProjectForm({
       return;
     }
     setVideoUploadError(null);
-    setVideosList((prev) => [trimmed, ...prev.filter((u) => u !== trimmed)]);
-    setUploadedVideoMeta((prev) => ({
-      ...prev,
+    const updatedMeta = {
+      ...uploadedVideoMeta,
       [trimmed]: { name: 'Vídeo por enlace externo', sizeMB: 'URL' }
-    }));
+    };
+    setUploadedVideoMeta(updatedMeta);
+    setVideosList((prev) => {
+      const withoutSample = prev.filter((u) => u !== DEFAULT_SAMPLE_VIDEO_URL && u !== trimmed);
+      const nextList = [trimmed, ...withoutSample];
+      const userEntries: StoredProjectVideoEntry[] = nextList
+        .filter((k) => k !== DEFAULT_SAMPLE_VIDEO_URL)
+        .map((k) => ({
+          key: k,
+          name: updatedMeta[k]?.name,
+          sizeMB: updatedMeta[k]?.sizeMB,
+          uploadedAt: Date.now()
+        }));
+      saveUserUploadedProjectVideos(userId, userEntries);
+      return nextList;
+    });
     setNewVideoUrl('');
+  };
+
+  const handleRemoveProjectVideo = (indexToRemove: number) => {
+    setVideosList((prev) => {
+      const nextList = prev.filter((_, i) => i !== indexToRemove);
+      const userEntries: StoredProjectVideoEntry[] = nextList
+        .filter((k) => k !== DEFAULT_SAMPLE_VIDEO_URL)
+        .map((k) => ({
+          key: k,
+          name: uploadedVideoMeta[k]?.name,
+          sizeMB: uploadedVideoMeta[k]?.sizeMB,
+          uploadedAt: Date.now()
+        }));
+      saveUserUploadedProjectVideos(userId, userEntries);
+      return nextList;
+    });
   };
 
   const addTeamMember = () => {
@@ -778,14 +866,18 @@ export default function ProjectForm({
                             {videosList.map((url, index) => (
                               <div 
                                 key={index} 
-                                onMouseEnter={() => setHoveredMedia({ url, type: 'video' })}
+                                onMouseEnter={() => {
+                                  void resolveProjectVideoUrl(url).then((resolved) => {
+                                    if (resolved) setHoveredMedia({ url: resolved, type: 'video' });
+                                  });
+                                }}
                                 onMouseLeave={() => setHoveredMedia(null)}
                                 className="relative group w-24 h-24 rounded-2xl overflow-hidden border border-slate-700 bg-slate-950 flex flex-col items-center justify-center shrink-0 p-2 text-white"
                               >
                                 <span className="font-bold text-[10px]">📹 Video</span>
                                 <button
                                   type="button"
-                                  onClick={() => setVideosList(videosList.filter((_, i) => i !== index))}
+                                  onClick={() => handleRemoveProjectVideo(index)}
                                   className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-4 h-4 text-[9px] flex items-center justify-center font-bold"
                                 >
                                   ✕
@@ -1061,38 +1153,32 @@ export default function ProjectForm({
                           return (
                             <div
                               key={`${videoSrc.slice(0, 48)}-${idx}`}
-                              className="w-full max-w-md sm:w-[calc(50%-0.5rem)] bg-white rounded-xl border border-pink-200/80 overflow-hidden shadow-xs flex flex-col"
+                              className="w-full max-w-3xl bg-white rounded-2xl border-2 border-pink-200/90 overflow-hidden shadow-md flex flex-col"
                             >
                               <div className="relative bg-slate-950 aspect-video w-full overflow-hidden">
-                                <video
-                                  src={videoSrc}
-                                  controls
-                                  playsInline
-                                  preload="metadata"
-                                  className="w-full h-full object-contain bg-black"
-                                />
+                                <ResolvedFormVideo src={videoSrc} />
                                 {idx === 0 && (
-                                  <span className="absolute top-2 left-2 bg-pink-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-md shadow-sm pointer-events-none">
+                                  <span className="absolute top-3 left-3 bg-pink-600/95 text-white text-xs font-bold px-3 py-1 rounded-full shadow-md pointer-events-none">
                                     Vídeo principal
                                   </span>
                                 )}
                               </div>
-                              <div className="px-3 py-2 flex items-center justify-between gap-2 bg-white border-t border-stone-100">
+                              <div className="px-4 py-3 flex items-center justify-between gap-3 bg-white border-t border-stone-100">
                                 <div className="min-w-0 flex-1">
-                                  <p className="text-[11px] font-bold text-slate-800 truncate">
+                                  <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">
                                     {meta?.name || `Vídeo del proyecto #${idx + 1}`}
                                   </p>
-                                  <p className="text-[10px] text-stone-400 font-mono">
+                                  <p className="text-[11px] text-stone-400 font-mono">
                                     {meta?.sizeMB ? (meta.sizeMB === 'URL' ? 'Enlace externo' : `${meta.sizeMB} MB · Listo`) : 'Vídeo adjunto'}
                                   </p>
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => setVideosList((prev) => prev.filter((_, i) => i !== idx))}
-                                  className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg border border-rose-200/70 transition cursor-pointer shrink-0"
+                                  onClick={() => handleRemoveProjectVideo(idx)}
+                                  className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200/70 transition cursor-pointer shrink-0"
                                   title="Eliminar vídeo"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
                             </div>

@@ -10,6 +10,7 @@ import { seedInitialData, generateTop100Ranking, RankingModel } from './utils/se
 import { clearAllContestParticipationStorage, isCurrentUserParticipant } from './utils/roundsDatabase';
 import { compressAndResizeImage } from './utils/imageCompressor';
 import { getOrAssignReferenceNumber, generateNextReferenceNumber } from './utils/referenceNumbers';
+import { syncAllAppUsersToServer } from './utils/registeredUsersSync';
 import ModelGrid from './components/ModelGrid';
 import DashboardStats from './components/DashboardStats';
 import SessionSimulator from './components/SessionSimulator';
@@ -20,6 +21,12 @@ import ContactPage from './components/ContactPage';
 import ModelFacebookProfile, { ProfileIntroAndSponsors } from './components/ModelFacebookProfile';
 import HeartRainOverlay from './components/HeartRainOverlay';
 import PatrocinadosView, { Patrocinado } from './components/PatrocinadosView';
+import {
+  computePatrocinadosTotalCommissions,
+  addMonthlyExtraIncome,
+  PATROCINADOS_UPDATED_EVENT,
+  readStoredPatrocinados,
+} from './utils/patrocinadosSync';
 import SavedProjectsManager from './components/SavedProjectsManager';
 import CastingLiveSection from './components/CastingLiveSection';
 import HashtagDetailPage from './components/HashtagDetailPage';
@@ -48,6 +55,10 @@ import {
   applyPageTranslation,
   startPageTranslationObserver,
 } from './utils/pageTranslator';
+import {
+  syncAppChatToServer,
+  getActiveChatRestrictionForUser
+} from './utils/adminContentSync';
 import { 
   Sparkles, 
   Home, 
@@ -87,7 +98,22 @@ import {
   Mail
 } from 'lucide-react';
 import { getFollowedUsersFromStorage, DEFAULT_FOLLOWED_USERS } from './utils/followingService';
-import { getFriendsFromStorage, saveFriendsToStorage, DEFAULT_FRIENDS } from './utils/friendsService';
+import {
+  getFriendsFromStorage,
+  saveFriendsToStorage,
+  DEFAULT_FRIENDS,
+  isPendingFriendRequestForUser,
+  isSameSocialIdentity
+} from './utils/friendsService';
+import {
+  getAllPlatformUsers,
+  searchPlatformUsers,
+  matchesPlatformUserQuery,
+  normalizeUsernameHandle,
+  buildUserFullName
+} from './utils/platformUserSearch';
+import SocialLoginSection from './components/SocialLoginSection';
+import { SocialAuthResult, syncSocialUserToFirestore, signOutFirebase } from './firebase';
 
 const generateNextUserId = (): string => {
   const currentSeqStr = localStorage.getItem('ff_user_id_seq') || '1';
@@ -334,7 +360,7 @@ export default function App() {
             name: (isLegacySeedInvestor && (parsed.name === 'Ernesto vs' || parsed.name === 'Ernesto VS')) ? 'Adriana Lima' : parsed.name,
             avatar: avatarUrl,
             referenceNumber: resolvedRef,
-            balance: typeof parsed.balance === 'number' && !isNaN(parsed.balance) ? parsed.balance : (parsed.role === 'investor' ? 100.00 : 0.00),
+            balance: typeof parsed.balance === 'number' && !isNaN(parsed.balance) ? parsed.balance : (parsed.isNewlyRegistered ? 0.00 : (parsed.role === 'investor' ? 100.00 : 0.00)),
             totalEarnings: typeof parsed.totalEarnings === 'number' && !isNaN(parsed.totalEarnings) ? parsed.totalEarnings : 0.00,
             totalInvested: typeof parsed.totalInvested === 'number' && !isNaN(parsed.totalInvested) ? parsed.totalInvested : 0.00,
             totalCommissions: typeof parsed.totalCommissions === 'number' && !isNaN(parsed.totalCommissions) ? parsed.totalCommissions : 0.00,
@@ -744,6 +770,49 @@ export default function App() {
     localStorage.setItem('coll_patrocinados', JSON.stringify(defaultPatrocinados));
     return defaultPatrocinados;
   });
+
+  const syncedPatrocinadosCommissions = useMemo(
+    () => computePatrocinadosTotalCommissions(patrocinadosList),
+    [patrocinadosList]
+  );
+
+  // Listen to external patrocinados updates (e.g., Casting Live / SessionSimulator 10% sponsor commissions)
+  useEffect(() => {
+    const syncFromStorage = (ev?: Event) => {
+      const customList = (ev as CustomEvent<{ patrocinados?: Patrocinado[] }>)?.detail?.patrocinados;
+      const latest = Array.isArray(customList) ? customList : readStoredPatrocinados();
+      if (!Array.isArray(latest) || latest.length === 0) return;
+      setPatrocinadosList((prev) => {
+        const prevSerialized = JSON.stringify(prev);
+        const nextSerialized = JSON.stringify(latest);
+        return prevSerialized === nextSerialized ? prev : latest;
+      });
+    };
+    window.addEventListener(PATROCINADOS_UPDATED_EVENT, syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener(PATROCINADOS_UPDATED_EVENT, syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
+  }, []);
+
+  // Keep userProfile.totalCommissions synchronized with Tu red de patrocinados (Comisiones Acumuladas)
+  useEffect(() => {
+    if (!userProfile || userProfile.role === 'visitor') return;
+    if (Math.abs((Number(userProfile.totalCommissions) || 0) - syncedPatrocinadosCommissions) <= 0.001) {
+      return;
+    }
+    const nextProfile: UserSessionProfile = {
+      ...userProfile,
+      totalCommissions: syncedPatrocinadosCommissions,
+    };
+    userProfileRef.current = nextProfile;
+    setUserProfile(nextProfile);
+    try {
+      localStorage.setItem('coll_userProfile', JSON.stringify(nextProfile));
+      localStorage.setItem('coll_current_user', JSON.stringify(nextProfile));
+    } catch {}
+  }, [syncedPatrocinadosCommissions, userProfile?.id, userProfile?.role, userProfile?.totalCommissions]);
   const [showNotificationsModal, setShowNotificationsModal] = useState(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(() => {
     try {
@@ -903,9 +972,9 @@ export default function App() {
   const [followersList, setFollowersList] = useState<any[]>(() => {
     try {
       const raw = localStorage.getItem('coll_followers');
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length >= 8) return parsed;
+        if (Array.isArray(parsed)) return parsed;
       }
     } catch (e) {}
     const defaultFollowers = [
@@ -1072,6 +1141,9 @@ export default function App() {
   });
 
   const handleInvestorAcceptFriend = (reqItem: any) => {
+    if (isSameSocialIdentity({ id: reqItem?.senderId || reqItem?.id, name: reqItem?.name, username: reqItem?.username }, userProfile)) {
+      return;
+    }
     const updated = investorPendingRequests.filter(r => r.id !== reqItem.id);
     setInvestorPendingRequests(updated);
     try {
@@ -1083,9 +1155,19 @@ export default function App() {
       username: reqItem.username,
       avatar: reqItem.avatar,
       bio: reqItem.bio,
-      role: 'model'
+      role: 'model',
+      isNew: true
     };
-    setFriendsList(prev => [newFriend, ...prev]);
+    const nextFriends = [
+      newFriend,
+      ...friendsList.filter(
+        f =>
+          f.id !== newFriend.id &&
+          (f.username || '').toLowerCase() !== (newFriend.username || '').toLowerCase()
+      )
+    ];
+    setFriendsList(nextFriends);
+    saveFriendsToStorage(nextFriends);
   };
 
   const handleInvestorRejectFriend = (reqId: string) => {
@@ -1094,6 +1176,7 @@ export default function App() {
     try {
       localStorage.setItem('ff_pending_received_requests', JSON.stringify(updated));
     } catch (_) {}
+    window.dispatchEvent(new CustomEvent('sync-friend-requests'));
   };
 
   const handleInvestorCancelSent = (reqId: string) => {
@@ -1102,7 +1185,18 @@ export default function App() {
     try {
       localStorage.setItem('ff_sent_friend_requests', JSON.stringify(updated));
     } catch (_) {}
+    window.dispatchEvent(new CustomEvent('sync-friend-requests'));
   };
+
+  const visibleInvestorPendingRequests = useMemo(() => {
+    return investorPendingRequests.filter(req => isPendingFriendRequestForUser(req, userProfile));
+  }, [investorPendingRequests, userProfile]);
+
+  const visibleInvestorSentRequests = useMemo(() => {
+    return investorSentRequests.filter(
+      req => !isSameSocialIdentity({ id: req?.id, name: req?.name, username: req?.username }, userProfile)
+    );
+  }, [investorSentRequests, userProfile]);
 
   // Filter social lists to never include the logged-in user
   const displayedFriends = useMemo(() => {
@@ -1187,16 +1281,35 @@ export default function App() {
         setInvestorFriendsSubTab(ce.detail.subTab);
       }
     };
+    const handleFriendRequestsSync = () => {
+      try {
+        const savedPending = localStorage.getItem('ff_pending_received_requests');
+        if (savedPending) {
+          const parsedPending = JSON.parse(savedPending);
+          if (Array.isArray(parsedPending)) setInvestorPendingRequests(parsedPending);
+        }
+        const savedSent = localStorage.getItem('ff_sent_friend_requests');
+        if (savedSent) {
+          const parsedSent = JSON.parse(savedSent);
+          if (Array.isArray(parsedSent)) setInvestorSentRequests(parsedSent);
+        }
+      } catch (_) {}
+    };
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'coll_friends' || e.key === 'ff_accepted_extra_friends') {
         setFriendsList(getFriendsFromStorage());
       }
+      if (e.key === 'ff_pending_received_requests' || e.key === 'ff_sent_friend_requests') {
+        handleFriendRequestsSync();
+      }
     };
     window.addEventListener('sync-friends-list', handleFriendsSync);
+    window.addEventListener('sync-friend-requests', handleFriendRequestsSync);
     window.addEventListener('open-friends-modal-tab', handleOpenTab);
     window.addEventListener('storage', handleStorage);
     return () => {
       window.removeEventListener('sync-friends-list', handleFriendsSync);
+      window.removeEventListener('sync-friend-requests', handleFriendRequestsSync);
       window.removeEventListener('open-friends-modal-tab', handleOpenTab);
       window.removeEventListener('storage', handleStorage);
     };
@@ -1356,10 +1469,17 @@ export default function App() {
         if (rawUser) {
           const parsed = JSON.parse(rawUser);
           if (parsed && parsed.id) {
-            setUserProfile(prev => ({
-              ...(prev || parsed),
-              ...parsed
-            }));
+            setUserProfile(prev => {
+              const merged = {
+                ...(prev || parsed),
+                ...parsed,
+                balance: typeof parsed.balance === 'number' && !isNaN(parsed.balance)
+                  ? parsed.balance
+                  : (Number(prev?.balance) || 0)
+              };
+              userProfileRef.current = merged;
+              return merged;
+            });
           }
         }
         const rawMovements = localStorage.getItem('coll_movements');
@@ -1524,17 +1644,47 @@ export default function App() {
               isOnline: pat.status === 'active'
             };
           } else {
-            targetProfile = {
-              id: `user-${cleanUser}`,
-              name: detail.name || `@${cleanUser}`,
-              username: cleanUser,
-              avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=600',
-              role: 'user',
-              bio: `Perfil de usuario @${cleanUser} en Fashion Finances.`,
-              totalLikes: 85,
-              followersCount: 520,
-              isOnline: true
-            };
+            let matchedReg: any = null;
+            try {
+              const rawReg = localStorage.getItem('coll_registered_users');
+              if (rawReg) {
+                const parsedReg = JSON.parse(rawReg);
+                if (Array.isArray(parsedReg)) {
+                  matchedReg = parsedReg.find((u: any) =>
+                    normalizeUsernameHandle(u?.username) === cleanUser ||
+                    (u?.id && String(u.id).toLowerCase() === cleanUser)
+                  );
+                }
+              }
+            } catch {}
+
+            if (matchedReg) {
+              const fullName = buildUserFullName(matchedReg.name, matchedReg.lastName) || matchedReg.username;
+              targetProfile = {
+                id: matchedReg.id || `user-${cleanUser}`,
+                name: fullName,
+                username: matchedReg.username || cleanUser,
+                avatar: matchedReg.avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=600',
+                role: matchedReg.role || 'investor',
+                bio: matchedReg.bio || `Perfil oficial de ${fullName} en Fashion Finances.`,
+                totalLikes: 0,
+                followersCount: 0,
+                photos: matchedReg.avatar ? [matchedReg.avatar] : [],
+                isOnline: true
+              };
+            } else {
+              targetProfile = {
+                id: `user-${cleanUser}`,
+                name: detail.name || `@${cleanUser}`,
+                username: cleanUser,
+                avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=600',
+                role: 'user',
+                bio: `Perfil de usuario @${cleanUser} en Fashion Finances.`,
+                totalLikes: 85,
+                followersCount: 520,
+                isOnline: true
+              };
+            }
           }
         }
       }
@@ -1606,24 +1756,30 @@ export default function App() {
     nextFollowers = followersList,
     nextFollowing = followingList
   ) => {
-    try {
-      localStorage.setItem('coll_models', JSON.stringify(nextModels));
-      localStorage.setItem('coll_userProfile', JSON.stringify(nextProfile));
-      localStorage.setItem('coll_projects', JSON.stringify(nextProjects));
-      localStorage.setItem('coll_sessions', JSON.stringify(nextSessions));
-      localStorage.setItem('coll_messages', JSON.stringify(nextMessages));
-      localStorage.setItem('coll_movements', JSON.stringify(nextMovements));
-      localStorage.setItem('coll_historyLog', JSON.stringify(nextHistory));
-      localStorage.setItem('coll_friends', JSON.stringify(nextFriends));
-      localStorage.setItem('coll_patrocinados', JSON.stringify(nextPatrocinados));
-      localStorage.setItem('coll_followers', JSON.stringify(nextFollowers));
-      localStorage.setItem('coll_following', JSON.stringify(nextFollowing));
-    } catch (e) {
-      console.error('Failed to save to localStorage due to size limit or browser configuration:', e);
-    }
+    const safeSetItem = (key: string, value: unknown) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch (e) {
+        console.error(`Failed to save ${key} to localStorage due to size limit or browser configuration:`, e);
+      }
+    };
+    // Save lightweight critical state (user balance, movements) first so large arrays never block persistence
+    safeSetItem('coll_userProfile', nextProfile);
+    safeSetItem('coll_current_user', nextProfile);
+    safeSetItem('coll_movements', nextMovements);
+    safeSetItem('coll_sessions', nextSessions);
+    safeSetItem('coll_messages', nextMessages);
+    safeSetItem('coll_historyLog', nextHistory);
+    safeSetItem('coll_friends', nextFriends);
+    safeSetItem('coll_patrocinados', nextPatrocinados);
+    safeSetItem('coll_followers', nextFollowers);
+    safeSetItem('coll_following', nextFollowing);
+    safeSetItem('coll_projects', nextProjects);
+    safeSetItem('coll_models', nextModels);
   };
 
   const handleLogout = () => {
+    void signOutFirebase();
     setUserProfile(null);
     localStorage.removeItem('coll_userProfile');
     setSelectedModelForExpandedView(null);
@@ -1632,10 +1788,52 @@ export default function App() {
     alert('🔒 Has cerrado sesión y has sido redirigido a la página de inicio.');
   };
 
+  const resetSocialAndActivityCountersForNewUser = () => {
+    setFriendsList([]);
+    setFollowersList([]);
+    setFollowingList([]);
+    setPatrocinadosList([]);
+    setInvestorPendingRequests([]);
+    setInvestorSentRequests([]);
+    setMovements([]);
+    movementsRef.current = [];
+    setUnreadNotificationsCount(0);
+
+    try {
+      localStorage.setItem('coll_friends', '[]');
+      localStorage.setItem('ff_accepted_extra_friends', '[]');
+      localStorage.setItem('ff_pending_received_requests', '[]');
+      localStorage.setItem('ff_sent_friend_requests', '[]');
+      localStorage.setItem('coll_followers', '[]');
+      localStorage.setItem('coll_following', '[]');
+      localStorage.setItem('coll_patrocinados', '[]');
+      localStorage.setItem('coll_movements', '[]');
+      localStorage.setItem('coll_notifications', '[]');
+    } catch (_) {}
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('sync-friends-list', { detail: [] }));
+      window.dispatchEvent(new CustomEvent('sync-friend-requests'));
+      window.dispatchEvent(new CustomEvent('sync-followers-list', { detail: [] }));
+      window.dispatchEvent(new CustomEvent('sync-following-list', { detail: [] }));
+      window.dispatchEvent(new Event('movements-updated'));
+    }
+  };
+
   const handleActivateAccountFromWelcomeEmail = () => {
     if (!pendingWelcomeProfile) return;
-    const profile = pendingWelcomeProfile;
+    const profile: UserSessionProfile = {
+      ...pendingWelcomeProfile,
+      balance: 0,
+      totalEarnings: 0,
+      totalInvested: 0,
+      totalCommissions: 0,
+      isNewlyRegistered: true
+    };
     
+    resetSocialAndActivityCountersForNewUser();
+
+    userProfileRef.current = profile;
     setUserProfile(profile);
     setEditAvatar(profile.avatar || '');
     setEditBio(profile.bio || '');
@@ -1666,7 +1864,12 @@ export default function App() {
       pendingWelcomeProjects || [],
       sessions,
       messages,
-      movements
+      [],
+      historyWonLog,
+      [],
+      [],
+      [],
+      []
     );
 
     setShowWelcomeEmailModal(false);
@@ -2252,18 +2455,66 @@ export default function App() {
       movementsRef.current,
       nextHistory
     );
+
+    // Sync completed round to backend archive for Admin round history view
+    try {
+      const allParts = completedSess.participants || [];
+      const topVotes = Math.max(...allParts.map(p => p.votesReceived || 0), 0);
+      const topWinners = allParts.filter(p => (p.votesReceived || 0) === topVotes && topVotes > 0);
+      const primaryWinner = topWinners[0] || allParts[0];
+      const fee = Number(completedSess.entryFee) || 10;
+      const pCount = allParts.length || 10;
+      const totalVotesCast = allParts.reduce((acc, p) => acc + (p.votesReceived || 0), 0) || pCount;
+      fetch('/api/rounds/completed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roundTitle: completedSess.title,
+          entryFee: fee,
+          participantsCount: pCount,
+          maxParticipants: 10,
+          totalPool: fee * pCount,
+          winnerPrize: totalPrize > 0 ? Number(totalPrize.toFixed(2)) : Number((fee * pCount * 0.8).toFixed(2)),
+          winnerName: (primaryWinner?.name || activeProfile.name || 'Ganador').replace(' (Tú)', '').trim(),
+          winnerUsername: (primaryWinner?.name || activeProfile.username || 'ganador').replace(' (Tú)', '').trim().toLowerCase().replace(/[^a-z0-9_]/g, ''),
+          winnerAvatar: primaryWinner?.avatar || activeProfile.avatar,
+          winningProject: (primaryWinner as any)?.projectTitle || currentProjects[0]?.title || 'Proyecto Ganador',
+          votesReceived: topVotes,
+          totalVotesCast,
+          sponsorName: activeProfile.patrocinador || 'Adriana Lima',
+          isTie: topWinners.length > 1,
+          coWinners: topWinners.slice(1).map(w => (w.name || '').replace(' (Tú)', '').trim()),
+          participants: allParts.map(p => ({
+            name: (p.name || 'Participante').replace(' (Tú)', '').trim(),
+            username: (p.name || 'user').replace(' (Tú)', '').trim().toLowerCase().replace(/[^a-z0-9_]/g, ''),
+            projectTitle: (p as any).projectTitle || 'Proyecto de Moda',
+            votes: p.votesReceived || 0,
+            isWinner: (p.votesReceived || 0) === topVotes && topVotes > 0
+          }))
+        })
+      }).catch(() => {});
+    } catch (_) {}
   };
 
   // 1-1 Chat Sender Engine
   const handleSendMessage = (newMsg: ChatMessage) => {
     if (!userProfile) return;
     if (userProfile.role === 'visitor') {
-      alert('⚠️ No puedes enviar mensajes como visitante no registrado. Por favor, crea una cuenta o inicia sesión.');
       return;
+    }
+    if (newMsg.senderId === userProfile.id) {
+      const activeRestriction = getActiveChatRestrictionForUser({
+        id: userProfile.id,
+        username: userProfile.username
+      });
+      if (activeRestriction) {
+        return;
+      }
     }
     setMessages((prevMsgs) => {
       const nextMsgs = [...prevMsgs, newMsg];
       saveStateToLocalStorage(models, userProfile, projects, sessions, nextMsgs, movements);
+      syncAppChatToServer({ messages: nextMsgs, models, currentUser: userProfile }).catch(() => {});
       return nextMsgs;
     });
   };
@@ -2414,39 +2665,109 @@ export default function App() {
       referenceNumber: newPat.referenceNumber || generateNextReferenceNumber(newPatId, newPat.username),
     };
     const nextPatrocinados = [freshPat, ...patrocinadosList];
+    const nextTotalCommissions = computePatrocinadosTotalCommissions(nextPatrocinados);
+    const nextProfile: UserSessionProfile | null = userProfile
+      ? { ...userProfile, totalCommissions: nextTotalCommissions }
+      : null;
     setPatrocinadosList(nextPatrocinados);
-    saveStateToLocalStorage(models, userProfile!, projects, sessions, messages, movements, historyWonLog, friendsList, nextPatrocinados);
+    if (nextProfile) {
+      userProfileRef.current = nextProfile;
+      setUserProfile(nextProfile);
+    }
+    saveStateToLocalStorage(models, nextProfile || userProfile!, projects, sessions, messages, movements, historyWonLog, friendsList, nextPatrocinados);
+    window.dispatchEvent(new CustomEvent(PATROCINADOS_UPDATED_EVENT, { detail: { patrocinados: nextPatrocinados } }));
   };
 
   const handleDeletePatrocinado = (id: string) => {
     const nextPatrocinados = patrocinadosList.filter(p => p.id !== id);
+    const nextTotalCommissions = computePatrocinadosTotalCommissions(nextPatrocinados);
+    const nextProfile: UserSessionProfile | null = userProfile
+      ? { ...userProfile, totalCommissions: nextTotalCommissions }
+      : null;
     setPatrocinadosList(nextPatrocinados);
-    saveStateToLocalStorage(models, userProfile!, projects, sessions, messages, movements, historyWonLog, friendsList, nextPatrocinados);
+    if (nextProfile) {
+      userProfileRef.current = nextProfile;
+      setUserProfile(nextProfile);
+    }
+    saveStateToLocalStorage(models, nextProfile || userProfile!, projects, sessions, messages, movements, historyWonLog, friendsList, nextPatrocinados);
+    window.dispatchEvent(new CustomEvent(PATROCINADOS_UPDATED_EVENT, { detail: { patrocinados: nextPatrocinados } }));
+  };
+
+  const handleRecordPatrocinadoCommission = (patrocinadoId: string, amount: number, patrocinadoName: string) => {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const roundedAmount = Number(amount.toFixed(2));
+    const nextPatrocinados = patrocinadosList.map(p =>
+      p.id === patrocinadoId
+        ? { ...p, earningsGenerated: Number(((Number(p.earningsGenerated) || 0) + roundedAmount).toFixed(2)) }
+        : p
+    );
+    const nextTotalCommissions = computePatrocinadosTotalCommissions(nextPatrocinados);
+    const activeProfile = userProfileRef.current || userProfile;
+    const nextProfile: UserSessionProfile | null = activeProfile
+      ? {
+          ...activeProfile,
+          balance: Number(((Number(activeProfile.balance) || 0) + roundedAmount).toFixed(2)),
+          totalCommissions: nextTotalCommissions,
+        }
+      : null;
+    setPatrocinadosList(nextPatrocinados);
+    if (nextProfile) {
+      userProfileRef.current = nextProfile;
+      setUserProfile(nextProfile);
+    }
+    addMonthlyExtraIncome(roundedAmount);
+    if (activeProfile) {
+      handleAddMovement({
+        id: `mov-pat-comm-${Date.now()}`,
+        userId: activeProfile.id,
+        type: 'commission',
+        amount: roundedAmount,
+        date: new Date().toISOString(),
+        description: `🔗 Comisión de Patrocinador (10%) - ${patrocinadoName}`,
+      });
+    }
+    saveStateToLocalStorage(models, nextProfile || userProfile!, projects, sessions, messages, movements, historyWonLog, friendsList, nextPatrocinados);
+    window.dispatchEvent(new CustomEvent(PATROCINADOS_UPDATED_EVENT, { detail: { patrocinados: nextPatrocinados } }));
   };
 
   // Helper deposit funds simulator
   const handleAddFundsSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userProfile) return;
-    const parsed = parseFloat(addFundsAmount);
+    const activeProfile = userProfileRef.current || userProfile;
+    if (!activeProfile) return;
+    const normalizedAmount = String(addFundsAmount).trim().replace(',', '.');
+    const parsed = parseFloat(normalizedAmount);
     if (isNaN(parsed) || parsed <= 0) return;
 
-    const nextProfile = {
-      ...userProfile,
-      balance: userProfile.balance + parsed
+    const currentBalance = Number(activeProfile.balance) || 0;
+    const nextBalance = Number((currentBalance + parsed).toFixed(2));
+    const nextProfile: UserSessionProfile = {
+      ...activeProfile,
+      balance: nextBalance
     };
 
     userProfileRef.current = nextProfile;
     setUserProfile(nextProfile);
-    
+
+    try {
+      localStorage.setItem('coll_userProfile', JSON.stringify(nextProfile));
+      localStorage.setItem('coll_current_user', JSON.stringify(nextProfile));
+    } catch (err) {
+      console.error('Failed to persist updated Backoffice balance:', err);
+    }
+
     handleAddMovement({
       id: `mov-dep-${Date.now()}`,
-      userId: userProfile.id,
+      userId: activeProfile.id,
       type: 'deposit',
       amount: parsed,
       date: new Date().toISOString(),
       description: `📥 Fondos agregados mediante Backoffice simulado`
     });
+
+    window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: { balance: nextBalance } }));
+    window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { balance: nextBalance } }));
+    window.dispatchEvent(new Event('movements-updated'));
 
     setShowAddFundsModal(false);
     setAddFundsAmount('50');
@@ -2657,7 +2978,7 @@ export default function App() {
       referenceNumber: newReferenceNumber,
       role: regRole,
       patrocinadorId: chosenSponsorId,
-      balance: regRole === 'investor' ? 100.00 : 0.00, // Seed 100€ key to allow instant investment joins!
+      balance: 0.00,
       totalEarnings: 0,
       totalInvested: 0,
       totalCommissions: 0,
@@ -2679,7 +3000,8 @@ export default function App() {
       verified: true,
       bankInfoProvided: false,
       registeredAt: new Date().toISOString(),
-      gender: regRole === 'model' ? regGender : undefined
+      gender: regRole === 'model' ? regGender : undefined,
+      isNewlyRegistered: true
     };
 
     try {
@@ -2688,6 +3010,9 @@ export default function App() {
       const updatedReg = Array.isArray(existingReg) ? [newProfile, ...existingReg.filter((u: any) => u.username !== newProfile.username)] : [newProfile];
       localStorage.setItem('coll_registered_users', JSON.stringify(updatedReg));
     } catch {}
+
+    // Sync newly registered account immediately to Admin backend
+    syncAllAppUsersToServer({ models, currentUser: newProfile }).catch(() => {});
 
     // If new model is created, append them to models array to let them compete!
     let nextModels = models;
@@ -2703,8 +3028,8 @@ export default function App() {
           ? 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=600'
           : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=600',
         bio: 'Nuevo/a modelo en Fashion Finances. ¡Sponsor de afiliación estratégico disponible!',
-        totalLikes: 10,
-        followersCount: 5,
+        totalLikes: 0,
+        followersCount: 0,
         photos: [
           regGender === 'male' 
             ? 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=600'
@@ -2715,8 +3040,8 @@ export default function App() {
         socials: { 
           instagram: regInstagram.startsWith('@') ? regInstagram : `@${regInstagram}`,
           tiktok: regTikTok.startsWith('@') ? regTikTok : `@${regTikTok}`,
-          instagramFollowers: 750,
-          tiktokFollowers: 1250
+          instagramFollowers: 0,
+          tiktokFollowers: 0
         },
         gender: regGender
       };
@@ -2913,7 +3238,7 @@ export default function App() {
       referenceNumber: getOrAssignReferenceNumber(fallbackLoginId, cleanUsername),
       role: 'investor',
       patrocinadorId: models[0]?.id || 'model-1',
-      balance: 100.00,
+      balance: 0.00,
       totalEarnings: 0,
       totalInvested: 0,
       totalCommissions: 0,
@@ -2924,9 +3249,12 @@ export default function App() {
       verified: true,
       bankInfoProvided: false,
       registeredAt: new Date().toISOString(),
-      bio: `Inversor registrado en la red Fashion Finances con usuario de simulación @${cleanUsername}.`
+      bio: `Inversor registrado en la red Fashion Finances con usuario de simulación @${cleanUsername}.`,
+      isNewlyRegistered: true
     };
 
+    resetSocialAndActivityCountersForNewUser();
+    userProfileRef.current = fallbackProfile;
     setUserProfile(fallbackProfile);
     setEditAvatar(fallbackProfile.avatar || '');
     setEditBio(fallbackProfile.bio || '');
@@ -2936,12 +3264,133 @@ export default function App() {
     setEditShareDireccion(fallbackProfile.shareDireccion !== false);
     setEditShareTelefono(fallbackProfile.shareTelefono !== false);
     setEditShareEmail(fallbackProfile.shareEmail !== false);
-    saveStateToLocalStorage(models, fallbackProfile, projects, sessions, messages, movements);
+    saveStateToLocalStorage(models, fallbackProfile, [], sessions, messages, [], historyWonLog, [], [], [], []);
     setActiveTabTab('profile');
     setShowLoginModal(false);
     setLoginUsername('');
     setLoginPassword('');
     alert(`🔑 Sesión iniciada con éxito como Inversor nuevo bajo el usuario @${cleanUsername} (Ref: #${fallbackProfile.referenceNumber})`);
+  };
+
+  const handleSocialAuthSuccess = async ({ user, providerId }: SocialAuthResult) => {
+    resetFinanzasExpositionsOnLogin();
+    const providerLabel = providerId === 'google.com' ? 'Google' : 'Apple';
+    const rawEmail = (user.email || '').trim().toLowerCase();
+    const emailLocalPart = rawEmail ? rawEmail.split('@')[0] : '';
+    const baseUsername = (emailLocalPart || user.displayName || `user_${user.uid.slice(0, 6)}`)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9_]/g, '')
+      .slice(0, 32) || `user_${user.uid.slice(0, 6)}`;
+
+    let matchedProfile: UserSessionProfile | null = null;
+    try {
+      const existingRegRaw = localStorage.getItem('coll_registered_users');
+      if (existingRegRaw) {
+        const existingReg = JSON.parse(existingRegRaw);
+        if (Array.isArray(existingReg)) {
+          matchedProfile =
+            existingReg.find(
+              (u: UserSessionProfile) =>
+                u.id === user.uid ||
+                (rawEmail && u.email?.toLowerCase() === rawEmail) ||
+                u.username?.toLowerCase() === baseUsername
+            ) || null;
+        }
+      }
+    } catch (_) {}
+
+    const resolvedProfile: UserSessionProfile = matchedProfile
+      ? {
+          ...matchedProfile,
+          name: matchedProfile.name || user.displayName || baseUsername,
+          email: matchedProfile.email || user.email || undefined,
+          avatar: matchedProfile.avatar || user.photoURL || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200',
+          referenceNumber: getOrAssignReferenceNumber(
+            matchedProfile.id,
+            matchedProfile.username,
+            matchedProfile.referenceNumber
+          ),
+        }
+      : {
+          id: user.uid,
+          name: user.displayName || baseUsername.charAt(0).toUpperCase() + baseUsername.slice(1),
+          username: baseUsername,
+          email: user.email || undefined,
+          referenceNumber: getOrAssignReferenceNumber(user.uid, baseUsername),
+          role: 'investor',
+          patrocinadorId: models[0]?.id || 'model-1',
+          balance: 0.0,
+          totalEarnings: 0,
+          totalInvested: 0,
+          totalCommissions: 0,
+          avatar:
+            user.photoURL ||
+            'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200',
+          shareDireccion: true,
+          shareTelefono: true,
+          shareEmail: true,
+          verified: true,
+          bankInfoProvided: false,
+          registeredAt: new Date().toISOString(),
+          bio: `Cuenta verificada en Fashion Finances mediante inicio de sesión con ${providerLabel}.`,
+          isNewlyRegistered: true,
+        };
+
+    // Persist social account locally in coll_registered_users for instant re-hydration
+    try {
+      const existingRegRaw = localStorage.getItem('coll_registered_users');
+      const existingReg: UserSessionProfile[] = existingRegRaw ? JSON.parse(existingRegRaw) : [];
+      const nextReg = Array.isArray(existingReg)
+        ? [
+            resolvedProfile,
+            ...existingReg.filter(
+              (u) =>
+                u.id !== resolvedProfile.id &&
+                u.username?.toLowerCase() !== resolvedProfile.username.toLowerCase()
+            ),
+          ]
+        : [resolvedProfile];
+      localStorage.setItem('coll_registered_users', JSON.stringify(nextReg));
+    } catch (_) {}
+
+    // Sync social login user immediately to Admin backend
+    syncAllAppUsersToServer({ models, currentUser: resolvedProfile }).catch(() => {});
+
+    // Sync public + isolated private profile to Firestore in the background
+    syncSocialUserToFirestore(user, providerId, {
+      username: resolvedProfile.username,
+      displayName: resolvedProfile.name,
+      avatar: resolvedProfile.avatar,
+      referenceNumber: resolvedProfile.referenceNumber || '100001',
+    }).catch((err) => {
+      console.error('Error syncing authenticated user profile to Firestore:', err);
+    });
+
+    if (!matchedProfile) {
+      resetSocialAndActivityCountersForNewUser();
+    }
+
+    userProfileRef.current = resolvedProfile;
+    setUserProfile(resolvedProfile);
+    setEditAvatar(resolvedProfile.avatar || '');
+    setEditBio(resolvedProfile.bio || '');
+    setEditDireccion(resolvedProfile.direccion || '');
+    setEditTelefono(resolvedProfile.telefono || '');
+    setEditEmail(resolvedProfile.email || '');
+    setEditShareDireccion(resolvedProfile.shareDireccion !== false);
+    setEditShareTelefono(resolvedProfile.shareTelefono !== false);
+    setEditShareEmail(resolvedProfile.shareEmail !== false);
+    if (!matchedProfile) {
+      saveStateToLocalStorage(models, resolvedProfile, [], sessions, messages, [], historyWonLog, [], [], [], []);
+    } else {
+      saveStateToLocalStorage(models, resolvedProfile, projects, sessions, messages, movements);
+    }
+    setActiveTabTab('profile');
+    setShowLoginModal(false);
+    setLoginUsername('');
+    setLoginPassword('');
   };
 
   const handleUploadPhotoModel = (e: React.FormEvent) => {
@@ -3078,7 +3527,7 @@ export default function App() {
         {/* 🔑 Choose / Search Simulation Username Login Modal for Guest Users */}
         {showLoginModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 animate-fade-in overflow-y-auto">
-            <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-md p-6 sm:p-8 text-slate-900 space-y-5 shadow-2xl transition-all duration-300">
+            <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-md p-6 sm:p-8 text-slate-900 space-y-5 shadow-2xl transition-all duration-300 my-auto max-h-[92vh] overflow-y-auto">
               {showForgotPasswordView ? (
                 <>
                   <div className="flex justify-between items-start">
@@ -3238,6 +3687,8 @@ export default function App() {
                       </button>
                     </div>
                   </form>
+
+                  <SocialLoginSection onAuthSuccess={handleSocialAuthSuccess} />
                 </>
               )}
             </div>
@@ -3308,6 +3759,7 @@ export default function App() {
         sessions={sessions}
         models={models}
         projects={projects}
+        messages={messages}
       />
     );
   }
@@ -3321,6 +3773,8 @@ export default function App() {
           isOpen={showVictoriaSecretRanking}
           initialTab={rankingInitialTab}
           backofficeBalance={userProfile.balance}
+          currentUserAvatar={userProfile.avatar}
+          currentUserName={userProfile.name}
           onSyncBackofficeBalance={(nextBalance, movementDescription, deltaAmount) => {
             if (!userProfile) return;
             const nextProfile = {
@@ -3498,7 +3952,12 @@ export default function App() {
               <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-1 sm:p-1.5 flex items-center justify-between gap-2 sm:gap-3 w-auto">
                 <div className="px-2 sm:px-2.5">
                   <span className="text-[8.5px] sm:text-[9px] text-slate-400 uppercase font-mono block">Backoffice</span>
-                  <strong className="font-mono text-[11px] sm:text-xs text-slate-900 font-bold">{userProfile.balance.toFixed(2)}€</strong>
+                  <strong
+                    data-no-translate="true"
+                    className="font-mono text-[11px] sm:text-xs text-slate-900 font-bold"
+                  >
+                    {`${(Number(userProfile.balance) || 0).toFixed(2)}€`}
+                  </strong>
                 </div>
                 <button
                   onClick={() => setShowAddFundsModal(true)}
@@ -4124,11 +4583,12 @@ export default function App() {
                 balance={userProfile.balance}
                 totalEarnings={userProfile.totalEarnings}
                 totalInvested={userProfile.totalInvested}
-                totalCommissions={userProfile.totalCommissions}
+                totalCommissions={userProfile.role === 'visitor' ? 0 : syncedPatrocinadosCommissions}
+                patrocinados={userProfile.role === 'visitor' ? [] : patrocinadosList}
                 friendsCount={displayedFriends.length}
                 followersCount={displayedFollowers.length}
                 followingCount={displayedFollowing.length}
-                referralsOnlineCount={patrocinadosList.length >= 7 ? patrocinadosList.length : 7}
+                referralsOnlineCount={userProfile.role === 'visitor' ? 0 : patrocinadosList.length}
                 onNavigateToTab={setActiveTabTab}
                 onOpenFriendsModal={() => {
                   setActiveSocialModalInvestor('friends');
@@ -4904,6 +5364,7 @@ export default function App() {
                 currentUser={userProfile}
                 onAddPatrocinado={handleAddPatrocinado}
                 onDeletePatrocinado={handleDeletePatrocinado}
+                onRecordCommission={handleRecordPatrocinadoCommission}
                 onOpenRegisterForm={() => setShowRegisterModal(true)}
                 onSelectModel={(model) => {
                   setSelectedModelForView(model);
@@ -5091,7 +5552,9 @@ export default function App() {
                 <input
                   type="number"
                   required
-                  min={1}
+                  min={0.01}
+                  step="any"
+                  inputMode="decimal"
                   value={addFundsAmount}
                   onChange={(e) => setAddFundsAmount(e.target.value)}
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm font-mono font-bold text-white focus:outline-none focus:border-indigo-500"
@@ -5102,13 +5565,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setShowAddFundsModal(false)}
-                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-semibold transition"
+                  className="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 py-2.5 rounded-xl font-semibold transition cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl font-semibold transition"
+                  className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 rounded-xl font-semibold transition cursor-pointer"
                 >
                   Confirmar Depósito
                 </button>
@@ -5747,7 +6210,7 @@ export default function App() {
       {/* 4. Choose / Search Simulation Username Login Modal */}
       {showLoginModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 animate-fade-in overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-md p-6 sm:p-8 text-slate-900 space-y-5 shadow-2xl transition-all duration-300">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-md p-6 sm:p-8 text-slate-900 space-y-5 shadow-2xl transition-all duration-300 my-auto max-h-[92vh] overflow-y-auto">
             {showForgotPasswordView ? (
               <>
                 <div className="flex justify-between items-start">
@@ -5899,6 +6362,8 @@ export default function App() {
                     </button>
                   </div>
                 </form>
+
+                <SocialLoginSection onAuthSuccess={handleSocialAuthSuccess} />
               </>
             )}
           </div>
@@ -5953,8 +6418,8 @@ export default function App() {
                   <div className="flex-1">
                     <h2 className="text-lg font-black text-slate-900 leading-tight">
                       {activeSocialModalInvestor === 'friends' ? (
-                        investorFriendsSubTab === 'pending' ? `Solicitudes de Amistad · Pendientes de Aceptar (${investorPendingRequests.length})` :
-                        investorFriendsSubTab === 'sent' ? `Solicitudes de Amistad · Enviadas (${investorSentRequests.length})` :
+                        investorFriendsSubTab === 'pending' ? `Solicitudes de Amistad · Pendientes de Aceptar (${visibleInvestorPendingRequests.length})` :
+                        investorFriendsSubTab === 'sent' ? `Solicitudes de Amistad · Enviadas (${visibleInvestorSentRequests.length})` :
                         'Mis Amigos'
                       ) :
                        activeSocialModalInvestor === 'followers' ? `Seguidores en mi Colectivo (${displayedFollowers.length})` : 
@@ -6007,7 +6472,7 @@ export default function App() {
                     <UserPlus2 className="w-4 h-4 shrink-0 text-pink-600" />
                     <span>Pendientes de Aceptar</span>
                     <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/80">
-                      {investorPendingRequests.length}
+                      {visibleInvestorPendingRequests.length}
                     </span>
                   </button>
 
@@ -6026,14 +6491,14 @@ export default function App() {
                     <Send className="w-4 h-4 shrink-0 text-slate-500" />
                     <span className="tracking-wide">SOLICITUDES ENVIADAS</span>
                     <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/80">
-                      {investorSentRequests.length}
+                      {visibleInvestorSentRequests.length}
                     </span>
                   </button>
                 </div>
               )}
 
               {/* 📬 Banner de aviso rápido si hay solicitudes pendientes */}
-              {activeSocialModalInvestor === 'friends' && investorFriendsSubTab === 'friends' && investorPendingRequests.length > 0 && (
+              {activeSocialModalInvestor === 'friends' && investorFriendsSubTab === 'friends' && visibleInvestorPendingRequests.length > 0 && (
                 <div className="bg-gradient-to-r from-pink-50 via-rose-50/70 to-pink-50/40 border border-pink-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-3xs animate-fade-in">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-[#fe2c55] text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0">
@@ -6041,7 +6506,7 @@ export default function App() {
                     </div>
                     <div className="text-left">
                       <p className="text-xs sm:text-sm font-black text-slate-900 m-0">
-                        Tienes {investorPendingRequests.length} solicitudes de amistad pendientes de aceptar
+                        Tienes {visibleInvestorPendingRequests.length} solicitudes de amistad pendientes de aceptar
                       </p>
                       <p className="text-[11px] text-slate-500 font-medium m-0">
                         Otros miembros quieren conectar contigo en Fashion Finances.
@@ -6056,7 +6521,7 @@ export default function App() {
                     }}
                     className="px-4 py-2 bg-[#fe2c55] hover:bg-rose-600 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-sm shrink-0 active:scale-95"
                   >
-                    Ver Solicitudes ({investorPendingRequests.length}) →
+                    Ver Solicitudes ({visibleInvestorPendingRequests.length}) →
                   </button>
                 </div>
               )}
@@ -6069,19 +6534,27 @@ export default function App() {
                   placeholder={
                     activeSocialModalInvestor === 'friends'
                       ? (investorFriendsSubTab === 'pending'
-                          ? 'Buscar entre las solicitudes pendientes de aceptar...'
+                          ? 'Buscar entre solicitudes pendientes por nombre, apellidos o @usuario...'
                           : investorFriendsSubTab === 'sent'
-                          ? 'Buscar entre las solicitudes enviadas...'
-                          : 'Buscar por nombre, usuario o rol de amigo...')
-                      : activeSocialModalInvestor === 'followers'
-                      ? 'Buscar por nombre, usuario o rol de seguidor...'
-                      : 'Buscar por nombre, usuario o rol de seguido...'
+                          ? 'Buscar entre solicitudes enviadas por nombre, apellidos o @usuario...'
+                          : 'Buscar en toda la plataforma por nombre, apellidos o @usuario...')
+                      : 'Buscar en toda la plataforma por nombre, apellidos o @usuario...'
                   }
-                  className="w-full bg-white border border-slate-200 shadow-3xs rounded-2xl px-5 py-3.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-500/10 focus:border-pink-500 text-slate-800 placeholder-slate-400 font-medium transition"
+                  className="w-full bg-white border border-slate-200 shadow-3xs rounded-2xl px-5 pr-11 py-3.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-500/10 focus:border-pink-500 text-slate-800 placeholder-slate-400 font-medium transition"
                   onChange={(e) => {
                     setInvestorSearchQuery(e.target.value);
                   }}
                 />
+                {investorSearchQuery.trim() !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => setInvestorSearchQuery('')}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {/* Friends/Followers Rows Container */}
@@ -6089,14 +6562,10 @@ export default function App() {
                 {(() => {
                   // VISTA 1: SOLICITUDES PENDIENTES DE ACEPTAR
                   if (activeSocialModalInvestor === 'friends' && investorFriendsSubTab === 'pending') {
-                    const q = investorSearchQuery.toLowerCase().trim();
-                    const list = investorPendingRequests.filter(item => {
+                    const q = investorSearchQuery.trim();
+                    const list = visibleInvestorPendingRequests.filter(item => {
                       if (!q) return true;
-                      return (
-                        item.name?.toLowerCase().includes(q) ||
-                        item.username?.toLowerCase().includes(q) ||
-                        item.bio?.toLowerCase().includes(q)
-                      );
+                      return matchesPlatformUserQuery(item, q);
                     });
 
                     if (list.length === 0) {
@@ -6165,14 +6634,10 @@ export default function App() {
 
                   // VISTA 2: SOLICITUDES ENVIADAS PENDIENTES
                   if (activeSocialModalInvestor === 'friends' && investorFriendsSubTab === 'sent') {
-                    const q = investorSearchQuery.toLowerCase().trim();
-                    const list = investorSentRequests.filter(item => {
+                    const q = investorSearchQuery.trim();
+                    const list = visibleInvestorSentRequests.filter(item => {
                       if (!q) return true;
-                      return (
-                        item.name?.toLowerCase().includes(q) ||
-                        item.username?.toLowerCase().includes(q) ||
-                        item.bio?.toLowerCase().includes(q)
-                      );
+                      return matchesPlatformUserQuery(item, q);
                     });
 
                     if (list.length === 0) {
@@ -6230,41 +6695,58 @@ export default function App() {
                     ));
                   }
 
-                  // VISTA 3: MIS AMIGOS / SEGUIDORES / SEGUIDOS
+                  // VISTA 3: MIS AMIGOS / SEGUIDORES / SEGUIDOS (O BÚSQUEDA GLOBAL EN TODA LA PLATAFORMA)
                   const rawList = 
                     activeSocialModalInvestor === 'friends' ? displayedFriends :
                     activeSocialModalInvestor === 'followers' ? displayedFollowers : 
                     displayedFollowing;
 
-                  const q = investorSearchQuery.toLowerCase().trim();
-                  const currentList = rawList.filter(item => {
-                    if (!q) return true;
-                    return (
-                      item.name?.toLowerCase().includes(q) ||
-                      item.username?.toLowerCase().includes(q) ||
-                      item.bio?.toLowerCase().includes(q)
-                    );
-                  });
+                  const q = investorSearchQuery.trim();
+                  const isGlobalSearch = q.length > 0;
+                  const globalPool = isGlobalSearch
+                    ? getAllPlatformUsers({
+                        models,
+                        extraLists: [displayedFriends, displayedFollowers, displayedFollowing]
+                      })
+                    : rawList;
+
+                  const currentList: any[] = isGlobalSearch
+                    ? searchPlatformUsers(globalPool, q)
+                    : rawList;
 
                   if (currentList.length === 0) {
                     return (
                       <div className="p-12 text-center text-slate-400 font-medium">
-                        {investorSearchQuery ? 'No se encontraron resultados para tu búsqueda.' : 'No hay perfiles en esta lista todavía.'}
+                        {investorSearchQuery ? 'No se encontraron usuarios en la plataforma para tu búsqueda.' : 'No hay perfiles en esta lista todavía.'}
                       </div>
                     );
                   }
 
-                  return currentList.map(item => (
-                    <div key={item.id || item.username} className="social-investor-item-row flex flex-col sm:flex-row sm:items-center justify-between p-5 gap-4 hover:bg-slate-50/50 transition text-left">
+                  return (
+                    <>
+                      {isGlobalSearch && (
+                        <div className="px-5 py-2.5 bg-pink-50/70 text-[11px] font-bold text-pink-700 flex items-center justify-between">
+                          <span>Resultados en toda la plataforma ({currentList.length})</span>
+                          <span className="font-medium text-pink-600/80">Nombre, apellidos o @usuario</span>
+                        </div>
+                      )}
+                      {currentList.map(item => {
+                    const isAlreadyFollowed = followingList.some(
+                      f =>
+                        (f.id && item.id && f.id === item.id) ||
+                        (f.username && item.username && normalizeUsernameHandle(f.username) === normalizeUsernameHandle(item.username))
+                    );
+                    return (
+                    <div key={`${item.id || ''}-${item.username}`} className="social-investor-item-row flex flex-col sm:flex-row sm:items-center justify-between p-5 gap-4 hover:bg-slate-50/50 transition text-left">
                       <div className="flex items-center gap-4 min-w-0">
                         <img
                           src={item.avatar}
-                          alt={item.name}
+                          alt={item.fullName || item.name}
                           className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-slate-150 shrink-0 bg-slate-50"
                         />
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="text-sm sm:text-base font-black text-slate-900 truncate leading-tight">{item.name}</h4>
+                            <h4 className="text-sm sm:text-base font-black text-slate-900 truncate leading-tight">{item.fullName || item.name}</h4>
                             {item.isNew && (
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-[#ffeef2] text-[#fe2c55] border border-pink-200 tracking-wide shrink-0">
                                 ✨ NUEVO AMIGO
@@ -6274,23 +6756,33 @@ export default function App() {
                               {item.role === 'model' ? 'Modelo' : 'Inversor'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-slate-400 font-semibold font-mono">@{item.username}</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSocialModalInvestor(null);
+                              window.dispatchEvent(new CustomEvent('open-user-profile', { detail: { username: item.username, name: item.fullName || item.name, model: item.rawModel } }));
+                            }}
+                            className="text-[11px] text-slate-400 hover:text-pink-600 hover:underline font-semibold font-mono cursor-pointer inline-flex items-center gap-0.5"
+                          >
+                            <span>@{item.username}</span>
+                            <span className="text-[9px]">↗</span>
+                          </button>
                           <p className="text-xs text-slate-500 font-medium mt-1 leading-snug line-clamp-2 pr-4">{item.bio || 'Mecanismo de afiliación activo.'}</p>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap gap-2 shrink-0 self-end sm:self-auto">
-                        {activeSocialModalInvestor === 'following' && item.role === 'model' && (
+                        {activeSocialModalInvestor === 'following' && (
                           <button
                             type="button"
                             onClick={() => {
-                              const originalModel = models.find(m => m.username === item.username);
+                              const originalModel = item.rawModel || models.find(m => m.username === item.username);
                               if (originalModel) {
                                 handleToggleFollow(originalModel);
                               } else {
                                 const fallbackModel: ModelProfile = {
                                   id: item.id || '',
-                                  name: item.name,
+                                  name: item.fullName || item.name,
                                   username: item.username,
                                   avatar: item.avatar,
                                   bio: item.bio || '',
@@ -6304,9 +6796,13 @@ export default function App() {
                                 handleToggleFollow(fallbackModel);
                               }
                             }}
-                            className="px-3.5 py-2 rounded-xl text-xs font-bold border border-rose-100 text-rose-600 bg-rose-50/10 hover:bg-rose-50 cursor-pointer transition duration-150"
+                            className={
+                              isAlreadyFollowed
+                                ? 'px-3.5 py-2 rounded-xl text-xs font-bold border border-rose-100 text-rose-600 bg-rose-50/10 hover:bg-rose-50 cursor-pointer transition duration-150'
+                                : 'px-3.5 py-2 rounded-xl text-xs font-bold border border-pink-500 text-white bg-[#fe2c55] hover:bg-rose-600 cursor-pointer transition duration-150'
+                            }
                           >
-                            Dejar de seguir
+                            {isAlreadyFollowed ? 'Dejar de seguir' : 'Seguir'}
                           </button>
                         )}
                         
@@ -6394,17 +6890,28 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => {
-                              alert(`Interacción social completada con éxito. Se ha enviado un saludo virtual a ${item.name}.`);
                               setActiveSocialModalInvestor(null);
+                              window.dispatchEvent(
+                                new CustomEvent('open-user-profile', {
+                                  detail: {
+                                    username: item.username,
+                                    name: item.fullName || item.name,
+                                    model: item.rawModel
+                                  }
+                                })
+                              );
                             }}
                             className="px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 hover:bg-slate-50 text-slate-700 bg-white transition cursor-pointer"
                           >
-                            Saludar
+                            Ver perfil
                           </button>
                         )}
                       </div>
                     </div>
-                  ));
+                    );
+                  })}
+                    </>
+                  );
                 })()}
               </div>
             </div>

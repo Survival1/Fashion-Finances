@@ -8,6 +8,7 @@ import ParticipantsGatheringModal from './ParticipantsGatheringModal';
 import ReglasParticipacionModal from './ReglasParticipacionModal';
 import ComisionesModal from './ComisionesModal';
 import rondasDiamondWhite from '../assets/images/rondas_diamond_white.webp';
+import { creditSponsorCommissionToPatrocinados } from '../utils/patrocinadosSync';
 import { 
   TRABAJADORES_USERS, 
   FINANZAS_USERS, 
@@ -1468,16 +1469,18 @@ export default function SessionSimulator({
     localStorage.setItem('finanzas_user_participating', 'true');
     localStorage.setItem('finanzas_user_role', 'Usuario Inversor');
 
+    const userSlotIndex = 6; // Posición #7 de 10 para entrar en directo y ver completarse hasta 10/10
     const userParticipant = {
       id: activeProfile?.id || 'user-adriana',
       name: activeProfile?.name || 'Adriana Lima',
       username: activeProfile?.username || 'adrianalima',
       avatar: activeProfile?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
-      role: 'Usuario Inversor',
+      role: `Usuario Inversor (Tú • Puesto #${userSlotIndex + 1})`,
       projectId: activeProject.id || 'proj-eco-fashion',
       projectTitle: activeProject.title || 'Eco-Fashion Runway',
       projectCategory: activeProject.category || 'Sostenibilidad o impacto ambiental',
-      projectBudget: activeProject.budget || 1000
+      projectBudget: activeProject.budget || 1000,
+      isSelf: true
     };
 
     const fee = sessObj.entryFee || 10;
@@ -1508,55 +1511,71 @@ export default function SessionSimulator({
       userParticipant
     ];
 
-    let zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+    const buildParticipantsWithUserAtSlot = (baseList: any[]) => {
+      const peers = baseList.filter(
+        p => p.id !== userParticipant.id && !p.isSelf && p.name?.toLowerCase() !== userParticipant.name.toLowerCase()
+      ).slice(0, 9);
+      const arranged = [...peers];
+      arranged.splice(userSlotIndex, 0, userParticipant);
+      return arranged.slice(0, 10);
+    };
+
+    let zTenParticipants = buildParticipantsWithUserAtSlot(TRABAJADORES_PARTICIPANTS_LIST);
     let targetTitle = 'Round STREETWEAR & URBAN';
     let targetBrand = 'Estilo moderno, sneakers, denim y cultura street.';
     let targetCategory = 'Round STREETWEAR & URBAN';
     let targetId = 'sess-trabajadores-1';
-    let targetPresenter = { id: 'trab-1', name: 'Lucas Torres', username: 'lucas_torres_street', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=650', role: 'Diseñador Streetwear' };
+    let targetRoundRef: string | undefined = 'REF: 2';
+    let targetPresenter = TRABAJADORES_PARTICIPANTS_LIST[0];
 
     if (fee === 10 || sessObj.id === 'sess-workers' || (sessObj.title && (sessObj.title.toLowerCase().includes('trabajad') || sessObj.title.toLowerCase().includes('streetwear')))) {
       targetId = 'sess-trabajadores-1';
       targetTitle = 'Round STREETWEAR & URBAN';
       targetBrand = 'Estilo moderno, sneakers, denim y cultura street.';
       targetCategory = 'Round STREETWEAR & URBAN';
-      targetPresenter = EMPRENDEDORES_PARTICIPANTS_LIST[0]; // Alessia Vance (captura image.png)
-      zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+      targetRoundRef = 'REF: 2';
+      zTenParticipants = buildParticipantsWithUserAtSlot(TRABAJADORES_PARTICIPANTS_LIST);
+      targetPresenter = zTenParticipants[0];
     } else if (fee === 100 || sessObj.id === 'sess-entrepreneurs' || (sessObj.title && (sessObj.title.toLowerCase().includes('emprend') || sessObj.title.toLowerCase().includes('bronce') || sessObj.title.toLowerCase().includes('casual')))) {
       targetId = 'sess-emprendedores-1';
       targetTitle = 'Round CASUAL & LIFESTYLE';
       targetBrand = 'Estilo ropa cotidiana, lifestyle, marcas comerciales y e-commerce.';
       targetCategory = 'Round CASUAL & LIFESTYLE';
-      targetPresenter = { id: 'f-1', name: 'Alessia Vance', username: 'alessia_vance_w1', avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=650', role: 'Modelo Directora' };
-      zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+      targetRoundRef = undefined;
+      zTenParticipants = buildParticipantsWithUserAtSlot(FINANZAS_USERS);
+      targetPresenter = zTenParticipants[0];
     } else if (fee === 1000 || sessObj.id === 'sess-businessmen' || (sessObj.title && (sessObj.title.toLowerCase().includes('empresar') || sessObj.title.toLowerCase().includes('acero') || sessObj.title.toLowerCase().includes('glamour')))) {
       targetId = 'sess-empresarios-1';
       targetTitle = 'Round Glamour ✨';
       targetBrand = 'vestidos, belleza, eventos, alfombra roja y looks impactantes.';
       targetCategory = 'Round Glamour ✨';
-      targetPresenter = { id: 'f-4', name: 'Sienna Cole', username: 'sienna_cole', avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=650', role: 'Modelo Patrocinada' };
-      zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+      targetRoundRef = undefined;
+      zTenParticipants = buildParticipantsWithUserAtSlot(EMPRESARIOS_USERS);
+      targetPresenter = zTenParticipants[0];
     } else if (fee === 10000 || sessObj.id === 'sess-topmodels' || (sessObj.title && (sessObj.title.toLowerCase().includes('model') || sessObj.title.toLowerCase().includes('oro') || sessObj.title.toLowerCase().includes('classic') || sessObj.title.toLowerCase().includes('elegant')))) {
       targetId = 'sess-topmodels-1';
       targetTitle = 'Round Elegant & Classic 🤍';
       targetBrand = 'sofisticado, clásico, atemporal y refinado.';
       targetCategory = 'Round Elegant & Classic 🤍';
-      targetPresenter = { id: 'tm-1', name: 'Kendall Jenner', username: 'kendall_jenner_vip', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650', role: 'Top Model Internacional' };
-      zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+      targetRoundRef = undefined;
+      zTenParticipants = buildParticipantsWithUserAtSlot(TOPMODELS_USERS);
+      targetPresenter = zTenParticipants[0];
     } else if (fee === 100000 || sessObj.id === 'sess-investors' || (sessObj.title && (sessObj.title.toLowerCase().includes('invers') || sessObj.title.toLowerCase().includes('rosa') || sessObj.title.toLowerCase().includes('fashion')))) {
       targetId = 'sess-inversores-1';
       targetTitle = 'Round High Fashion 👠';
       targetBrand = 'alta moda, diseñadores, pasarela y tendencias.';
       targetCategory = 'Round High Fashion 👠';
-      targetPresenter = { id: 'f-5', name: 'Liam Cooper', username: 'liam_c_invest', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=650', role: 'Socio Inversor' };
-      zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+      targetRoundRef = undefined;
+      zTenParticipants = buildParticipantsWithUserAtSlot(INVERSORES_USERS);
+      targetPresenter = zTenParticipants[0];
     } else if (fee >= 1000000 || sessObj.id === 'sess-millionaires' || (sessObj.title && (sessObj.title.toLowerCase().includes('millonar') || sessObj.title.toLowerCase().includes('platino')))) {
       targetId = 'sess-millonarios-1';
       targetTitle = 'Round of Millionaires 💎';
       targetBrand = 'exclusividad, inversores de élite, lujo y alta costura.';
       targetCategory = 'Round of Millionaires 💎';
-      targetPresenter = { id: 'f-6', name: 'Elena Rostova', username: 'elena_r_finanzas', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=650', role: 'Gestora de Cuentas' };
-      zTenParticipants = EMPRENDEDORES_PARTICIPANTS_LIST;
+      targetRoundRef = undefined;
+      zTenParticipants = buildParticipantsWithUserAtSlot(MILLONARIOS_USERS);
+      targetPresenter = zTenParticipants[0];
     }
 
     const currentChannelSession = {
@@ -1565,50 +1584,23 @@ export default function SessionSimulator({
       brand: targetBrand,
       category: targetCategory,
       entryFee: fee,
+      reference: targetRoundRef,
       presenter: targetPresenter,
       participants: zTenParticipants,
       status: 'active' as const
     };
 
-    const firstPresenterName = zTenParticipants?.[0]?.name || 'Alessia Vance';
+    const firstPresenterName = zTenParticipants?.[0]?.name || 'Lucas Torres';
     const namesList = (zTenParticipants || []).slice(0, 10).map((p, idx) => {
-      const isSelf = idx === 9 || p.id === userParticipant.id;
-      const displayName = isSelf ? `${userProfile?.name || 'Adriana Lima'} (Tú)` : p.name;
+      const isSelf = idx === userSlotIndex || p.id === userParticipant.id;
+      const displayName = isSelf ? `${activeProfile?.name || 'Adriana Lima'} (Tú)` : p.name;
       return `${idx === 9 ? 'y número 10' : `número ${idx + 1}`}: ${displayName}`;
     }).join(', ');
 
     // Voice announcement of session opening with all 10 participants names and first turn
     const voiceSpeechText = `¡Atención a todos los miembros de la sala! Damos la bienvenida a los diez participantes de la ${targetTitle}. Los diez emprendedores que forman esta mesa de inversión son: ${namesList}. Damos comienzo a los turnos de exposición. Turno número 1 de 10: En exposición ${firstPresenterName}, disponiendo de cinco minutos de tiempo en directo para defender su proyecto. ¡Adelante ${firstPresenterName}, tu tiempo comienza ahora!`;
-    
-    // Play celebratory AudioContext chime notes
-    try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume();
-      }
-      const playChimeNote = (freq: number, duration: number, delay: number) => {
-        setTimeout(() => {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-          gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
-          osc.start();
-          osc.stop(audioCtx.currentTime + duration);
-        }, delay);
-      };
 
-      playChimeNote(523.25, 0.4, 0);   // C5
-      playChimeNote(659.25, 0.5, 140); // E5
-      playChimeNote(783.99, 0.6, 280); // G5
-      playChimeNote(1046.50, 0.7, 420); // C6
-    } catch (e) {
-      console.log("AudioContext chime not supported or blocked:", e);
-    }
-
-    // Cancel any previous speech synthesis - voice must only start after 10 participants are gathered
+    // Cancel any previous speech synthesis - round starts only after all 10 participants are gathered
     if ('speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -1626,8 +1618,8 @@ export default function SessionSimulator({
         brand: 'Estilo moderno, sneakers, denim y cultura street.',
         category: 'Round STREETWEAR & URBAN',
         entryFee: 10,
-        presenter: EMPRENDEDORES_PARTICIPANTS_LIST[0],
-        participants: fee === 10 ? [...EMPRENDEDORES_PARTICIPANTS_LIST.slice(0, 9), userParticipant] : EMPRENDEDORES_PARTICIPANTS_LIST.slice(0, 10),
+        presenter: fee === 10 ? zTenParticipants[0] : TRABAJADORES_PARTICIPANTS_LIST[0],
+        participants: fee === 10 ? zTenParticipants : TRABAJADORES_PARTICIPANTS_LIST.slice(0, 10),
         status: 'active' as const
       },
       {
@@ -1636,8 +1628,8 @@ export default function SessionSimulator({
         brand: 'Estilo ropa cotidiana, lifestyle, marcas comerciales y e-commerce.',
         category: 'Round CASUAL & LIFESTYLE',
         entryFee: 100,
-        presenter: FINANZAS_USERS[0],
-        participants: fee === 100 ? [...FINANZAS_USERS.slice(0, 9), userParticipant] : FINANZAS_USERS.slice(0, 10),
+        presenter: fee === 100 ? zTenParticipants[0] : FINANZAS_USERS[0],
+        participants: fee === 100 ? zTenParticipants : FINANZAS_USERS.slice(0, 10),
         status: 'active' as const
       },
       {
@@ -1646,8 +1638,8 @@ export default function SessionSimulator({
         brand: 'vestidos, belleza, eventos, alfombra roja y looks impactantes.',
         category: 'Round Glamour ✨',
         entryFee: 1000,
-        presenter: EMPRESARIOS_USERS[0],
-        participants: fee === 1000 ? [...EMPRESARIOS_USERS.slice(0, 9), userParticipant] : EMPRESARIOS_USERS.slice(0, 10),
+        presenter: fee === 1000 ? zTenParticipants[0] : EMPRESARIOS_USERS[0],
+        participants: fee === 1000 ? zTenParticipants : EMPRESARIOS_USERS.slice(0, 10),
         status: 'active' as const
       },
       {
@@ -1656,8 +1648,8 @@ export default function SessionSimulator({
         brand: 'sofisticado, clásico, atemporal y refinado.',
         category: 'Round Elegant & Classic 🤍',
         entryFee: 10000,
-        presenter: TOPMODELS_USERS[0],
-        participants: fee === 10000 ? [...TOPMODELS_USERS.slice(0, 9), userParticipant] : TOPMODELS_USERS.slice(0, 10),
+        presenter: fee === 10000 ? zTenParticipants[0] : TOPMODELS_USERS[0],
+        participants: fee === 10000 ? zTenParticipants : TOPMODELS_USERS.slice(0, 10),
         status: 'active' as const
       },
       {
@@ -1666,8 +1658,8 @@ export default function SessionSimulator({
         brand: 'alta moda, diseñadores, pasarela y tendencias.',
         category: 'Round High Fashion 👠',
         entryFee: 100000,
-        presenter: INVERSORES_USERS[0],
-        participants: fee === 100000 ? [...INVERSORES_USERS.slice(0, 9), userParticipant] : INVERSORES_USERS.slice(0, 10),
+        presenter: fee === 100000 ? zTenParticipants[0] : INVERSORES_USERS[0],
+        participants: fee === 100000 ? zTenParticipants : INVERSORES_USERS.slice(0, 10),
         status: 'active' as const
       },
       {
@@ -1676,8 +1668,8 @@ export default function SessionSimulator({
         brand: 'exclusividad, inversores de élite, lujo y alta costura.',
         category: 'Round of Millionaires 💎',
         entryFee: 1000000,
-        presenter: MILLONARIOS_USERS[0],
-        participants: fee >= 1000000 ? [...MILLONARIOS_USERS.slice(0, 9), userParticipant] : MILLONARIOS_USERS.slice(0, 10),
+        presenter: fee >= 1000000 ? zTenParticipants[0] : MILLONARIOS_USERS[0],
+        participants: fee >= 1000000 ? zTenParticipants : MILLONARIOS_USERS.slice(0, 10),
         status: 'active' as const
       }
     ];
@@ -1692,34 +1684,51 @@ export default function SessionSimulator({
     localStorage.setItem('open_finanzas_sessions_list_v15', listStr);
     localStorage.setItem('open_finanzas_sessions_list_v3', listStr);
     localStorage.setItem('finanzas_target_session_id', targetId);
-    localStorage.setItem('user_paid_session_sess-trabajadores-1', 'true');
-    localStorage.setItem('user_paid_session_sess-workers', 'true');
     localStorage.setItem(`user_paid_session_${targetId}`, 'true');
+    if (fee === 10) {
+      localStorage.setItem('user_paid_session_sess-trabajadores-1', 'true');
+      localStorage.setItem('user_paid_session_sess-workers', 'true');
+    }
     localStorage.setItem('user_paid_finanzas_session', 'true');
     localStorage.setItem('finanzas_active_session_fee', String(fee));
     localStorage.setItem('finanzas_target_session_name', targetTitle);
-    localStorage.setItem('finanzas_active_session_index', '0');
-    localStorage.setItem('finanzas_scenario', 'present');
+    const targetSessionIdx = Math.max(0, allSessionsList.findIndex(s => s.id === targetId));
+    localStorage.setItem('finanzas_active_session_index', String(targetSessionIdx));
+    localStorage.setItem('finanzas_scenario', 'not_present');
     localStorage.setItem('finanzas_is_voting_phase_active', 'false');
     localStorage.setItem('finanzas_voting_phase_timer', '600');
-    localStorage.setItem(`finanzas_active_session_start_${targetId}`, String(Date.now()));
     localStorage.setItem('finanzas_user_participating', 'true');
     localStorage.setItem('casting_live_default_category_filter', 'Finanzas');
     localStorage.setItem('finanzas_force_show_participants_panel', 'true');
-    localStorage.setItem('finanzas_selected_presenter_id', 'f-1');
-    localStorage.setItem('finanzas_user_role', 'Usuario Inversor (10º Participante)');
+    localStorage.setItem('finanzas_selected_presenter_id', targetPresenter.id);
+    localStorage.setItem('finanzas_user_role', `Usuario Inversor (Puesto #${userSlotIndex + 1})`);
     localStorage.setItem('finanzas_user_project_id', activeProject.id || 'proj-1');
     localStorage.setItem('finanzas_user_project_title', activeProject.title || 'Eco-Fashion Runway');
-    localStorage.setItem('finanzas_user_slot_index', '9');
+    localStorage.setItem('finanzas_user_slot_index', String(userSlotIndex));
 
-    // Notify other components of storage update
-    window.dispatchEvent(new Event('storage'));
-    window.dispatchEvent(new CustomEvent('nav_to_casting_live'));
-
-    // Redirigir de inmediato a la Ronda en vivo
-    setShowGatheringModal(false);
     if (onNavigateToTab) {
+      // Redirigir directamente a la Sala de Espera en Directo dentro del canal y lanzar la ronda al llegar a 10/10
+      localStorage.setItem('finanzas_open_waiting_room_on_nav', 'true');
+      localStorage.setItem(
+        'finanzas_pending_waiting_room_data',
+        JSON.stringify({
+          sessionId: targetId,
+          title: targetTitle,
+          entryFee: fee,
+          roundRef: targetRoundRef,
+          participants: zTenParticipants,
+          userSlotIndex,
+          projectId: activeProject.id || 'proj-1',
+          projectTitle: activeProject.title || 'Eco-Fashion Runway'
+        })
+      );
+      setShowGatheringModal(false);
+      window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new CustomEvent('nav_to_casting_live'));
       onNavigateToTab('casting_live');
+    } else {
+      // Fallback cuando el simulador se usa de forma independiente
+      setShowGatheringModal(true);
     }
   };
 
@@ -1736,6 +1745,7 @@ export default function SessionSimulator({
       participants: participantsToSave
     };
 
+    localStorage.setItem('open_finanzas_sessions_list_v44', JSON.stringify([sessionWithParticipants]));
     localStorage.setItem('open_finanzas_sessions_list_v43', JSON.stringify([sessionWithParticipants]));
     localStorage.setItem('open_finanzas_sessions_list_v37', JSON.stringify([sessionWithParticipants]));
     localStorage.setItem('open_finanzas_sessions_list_v35', JSON.stringify([sessionWithParticipants]));
@@ -1744,6 +1754,7 @@ export default function SessionSimulator({
     localStorage.setItem('open_finanzas_sessions_list_v15', JSON.stringify([sessionWithParticipants]));
     localStorage.setItem('open_finanzas_sessions_list_v3', JSON.stringify([sessionWithParticipants]));
     localStorage.setItem('finanzas_target_session_id', gatheringSessionData.id);
+    localStorage.setItem(`user_paid_session_${gatheringSessionData.id}`, 'true');
     localStorage.setItem('finanzas_active_session_fee', String(gatheringSessionData.entryFee));
     localStorage.setItem('finanzas_target_session_name', gatheringSessionData.title);
     localStorage.setItem('finanzas_scenario', 'present');
@@ -1755,6 +1766,7 @@ export default function SessionSimulator({
     localStorage.setItem('finanzas_user_slot_index', '6');
     localStorage.setItem('casting_live_default_category_filter', 'Finanzas');
     window.dispatchEvent(new Event('storage'));
+    window.dispatchEvent(new CustomEvent('nav_to_casting_live'));
 
     if (onNavigateToTab) {
       onNavigateToTab('casting_live');
@@ -2373,6 +2385,15 @@ export default function SessionSimulator({
         userSponsorCommissionTotal += commissionSharePerWinnerSponsor;
         const winnerSlug = cleanWinName.replace(/[^a-z0-9]+/g, '-') || 'winner';
         const commRounded = Number(commissionSharePerWinnerSponsor.toFixed(2));
+        creditSponsorCommissionToPatrocinados({
+          winnerId: matchedPatrocinado?.id || win.userId,
+          winnerName: (win.name || '').replace(' (Tú)', '').trim(),
+          winnerUsername: matchedPatrocinado?.username,
+          winnerAvatar: matchedPatrocinado?.avatar || win.avatar,
+          winnerRole: matchedPatrocinado?.role || 'model',
+          amount: commRounded,
+          sponsorId: userProfile.id,
+        });
         pushAppNotification({
           id: `notif-sponsor-comm-${roundInstanceKey}-${winnerSlug}`,
           category: 'comisiones',
@@ -4462,6 +4483,7 @@ export default function SessionSimulator({
       <ParticipantsGatheringModal
         isOpen={showGatheringModal}
         sessionTitle={gatheringSessionData?.title || 'Round STREETWEAR & URBAN'}
+        roundRef={(gatheringSessionData as any)?.reference}
         entryFee={gatheringSessionData?.entryFee || 10}
         participantsList={gatheringSessionData?.participants as any}
         currentUserProfile={userProfile}

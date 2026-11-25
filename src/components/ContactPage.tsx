@@ -48,29 +48,14 @@ const DEPARTMENTS = [
   'Facturación y Retiros',
 ];
 
-const PinkFacetedDiamond = ({ className = 'w-8 h-8' }: { className?: string }) => (
-  <svg
-    viewBox="0 0 64 56"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
+const ContactDiamondIcon = ({ className = 'w-9 h-8' }: { className?: string }) => (
+  <img
+    src="/assets/contact-diamond.webp"
+    alt=""
     aria-hidden="true"
-  >
-    <path
-      d="M14 4H50L61 20L32 52L3 20L14 4Z"
-      stroke="#e11d74"
-      strokeWidth="3.2"
-      strokeLinejoin="round"
-    />
-    <path d="M3 20H61" stroke="#e11d74" strokeWidth="2.8" strokeLinecap="round" />
-    <path
-      d="M14 4L21 20L32 52L43 20L50 4"
-      stroke="#e11d74"
-      strokeWidth="2.6"
-      strokeLinejoin="round"
-    />
-    <path d="M21 20L32 4L43 20" stroke="#e11d74" strokeWidth="2.6" strokeLinejoin="round" />
-  </svg>
+    draggable={false}
+    className={`object-contain select-none pointer-events-none drop-shadow-[0_2px_4px_rgba(30,58,138,0.16)] ${className}`}
+  />
 );
 
 export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
@@ -344,7 +329,7 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
 
                 <div className="flex items-center gap-3 shrink-0 pt-1">
                   <div className="hidden sm:block w-24 h-[1.5px] bg-gradient-to-r from-transparent via-[#d4a853]/70 to-[#d4a853]" />
-                  <PinkFacetedDiamond className="w-8 h-7 sm:w-9 sm:h-8" />
+                  <ContactDiamondIcon className="w-9 h-8 sm:w-11 sm:h-9" />
                 </div>
               </div>
 
@@ -546,7 +531,7 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
         {/* Center Diamond + Gold Lines Divider */}
         <div className="mt-6 flex items-center justify-center gap-4">
           <div className="h-[1px] flex-1 max-w-[220px] bg-gradient-to-r from-transparent to-[#d4a853]/75" />
-          <PinkFacetedDiamond className="w-6 h-5 shrink-0" />
+          <ContactDiamondIcon className="w-7 h-6 sm:w-8 sm:h-7 shrink-0" />
           <div className="h-[1px] flex-1 max-w-[220px] bg-gradient-to-l from-transparent to-[#d4a853]/75" />
         </div>
 

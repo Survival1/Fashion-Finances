@@ -12,6 +12,7 @@ import ParticipantsGatheringModal from './ParticipantsGatheringModal';
 import { TikTokFinanzasFeed } from './TikTokFinanzasFeed';
 import { RoundDatabaseModal } from './RoundDatabaseModal';
 import { SoundTrackSheetModal, SoundVideoReference } from './SoundTrackSheetModal';
+import VideoShareModal, { ShareableVideoInfo } from './VideoShareModal';
 import { 
   getRoundReference, 
   celebrateRoundDatabase, 
@@ -35,6 +36,14 @@ import {
   FollowedUser
 } from '../utils/followingService';
 import { getSynchronizedBioAndWebsite } from '../utils/creatorSync';
+import { creditSponsorCommissionToPatrocinados } from '../utils/patrocinadosSync';
+import {
+  buildLiveChannelVoteEntry,
+  upsertSyncedCastingVotes,
+  fetchSyncedCastingVotesFromServer,
+  CASTING_VOTES_SYNC_EVENT,
+  SyncedCastingVoteEntry
+} from '../utils/castingVotesSync';
 import { 
   Sparkles, 
   Database,
@@ -3170,7 +3179,102 @@ export default function CastingLiveSection({
 
   useEffect(() => {
     const checkCategory = () => {
+      const shouldOpenWaitingRoom = localStorage.getItem('finanzas_open_waiting_room_on_nav') === 'true';
       const cached = localStorage.getItem('casting_live_default_category_filter');
+      if (shouldOpenWaitingRoom) {
+        localStorage.removeItem('finanzas_open_waiting_room_on_nav');
+        const pendingRaw = localStorage.getItem('finanzas_pending_waiting_room_data');
+        const fallbackFeeStr = localStorage.getItem('finanzas_active_session_fee');
+        localStorage.removeItem('finanzas_pending_waiting_room_data');
+        localStorage.removeItem('casting_live_default_category_filter');
+        localStorage.removeItem('finanzas_active_session_fee');
+
+        let pendingData: any = null;
+        if (pendingRaw) {
+          try {
+            pendingData = JSON.parse(pendingRaw);
+          } catch (e) {}
+        }
+
+        const targetSessionId = pendingData?.sessionId || localStorage.getItem('finanzas_target_session_id') || 'sess-trabajadores-1';
+        const targetFee = Number(pendingData?.entryFee ?? fallbackFeeStr ?? 10) || 10;
+        const targetTitle = pendingData?.title || localStorage.getItem('finanzas_target_session_name') || 'Round STREETWEAR & URBAN';
+        const targetSlot = typeof pendingData?.userSlotIndex === 'number' ? pendingData.userSlotIndex : 6;
+        const targetParticipants = Array.isArray(pendingData?.participants) && pendingData.participants.length > 0
+          ? pendingData.participants
+          : (targetFee === 10 ? TRABAJADORES_USERS : FINANZAS_USERS);
+
+        setSelectedCategoryFilter('Finanzas');
+        setSelectedLiveCategory('Finanzas');
+        setShowTikTokShop(false);
+        setSelectedInvestorStore(null);
+        setActiveVideoIndex(0);
+        setSearchTerm('');
+        setActiveSubTab('para-ti');
+        setShowProjectDetailsInPopup(false);
+        setShowFinanzasInscriptionInChannel(false);
+        setDetailProjectUser(null);
+        setFullscreenFinanzasUser(null);
+        setActiveFinanzasPopupUser(null);
+        setShowFinanzasPayModal(false);
+        setShowFinanzasResults(false);
+        setShowFinanzasRecount(false);
+        setShowVotingProjectsModal(false);
+
+        const savedSessions = localStorage.getItem('open_finanzas_sessions_list_v44') || localStorage.getItem('open_finanzas_sessions_list_v43');
+        let resolvedIdx = -1;
+        if (savedSessions) {
+          try {
+            const parsed = JSON.parse(savedSessions);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              const filtered = parsed.filter((sess: any) => sess.id !== 'sess-streetwear-ref-2');
+              if (filtered.length > 0) {
+                setOpenFinanzasSessions(filtered);
+                resolvedIdx = filtered.findIndex((s: any) => s.id === targetSessionId);
+                if (resolvedIdx === -1) {
+                  resolvedIdx = filtered.findIndex((s: any) => s.entryFee === targetFee);
+                }
+              }
+            }
+          } catch (e) {}
+        }
+        if (resolvedIdx === -1) {
+          resolvedIdx = DEFAULT_FINANZAS_TABLE_SESSIONS.findIndex(s => s.id === targetSessionId || s.entryFee === targetFee);
+        }
+        if (resolvedIdx !== -1) {
+          setActiveFinanzasSessionIndex(resolvedIdx);
+        }
+
+        if (pendingData?.projectId) {
+          setSelectedInscriptionProjectId(pendingData.projectId);
+        }
+
+        setIsFinanzasUserParticipatingState(true);
+        setUserPaidSessions(prev => ({
+          ...prev,
+          [targetSessionId]: true,
+          ...(targetFee === 10 ? { 'sess-trabajadores-1': true, 'sess-workers': true } : {})
+        }));
+        setUserParticipantSlotIndex(targetSlot);
+        setSelectedArrivalSlot(targetSlot);
+        setIsVotingPhaseActive(false);
+        setFinanzasTimerActive({});
+        setFinanzasScenario('not_present');
+
+        if ('speechSynthesis' in window) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch (e) {}
+        }
+
+        setGatheringSessionTitle(targetTitle);
+        setGatheringSessionFee(targetFee);
+        setGatheringSessionRef(pendingData?.roundRef || (targetFee === 10 ? 'REF: 2' : `REF: ${Math.max(1, resolvedIdx + 1)}`));
+        setGatheringParticipantsList(targetParticipants);
+        setShowParticipantsGatheringModal(true);
+        return;
+      }
+
       if (cached) {
         setSelectedCategoryFilter(cached as any);
         setSelectedLiveCategory(cached as any);
@@ -4595,14 +4699,16 @@ export default function CastingLiveSection({
 
     if (!hasUser) {
       const savedSlotIndex = userParticipantSlotIndex !== null ? userParticipantSlotIndex : 6;
+      const savedProjectId = localStorage.getItem('finanzas_user_project_id') || selectedInscriptionProjectId || 'proj-eco-fashion';
+      const savedProjectTitle = localStorage.getItem('finanzas_user_project_title') || 'Eco-Fashion Runway';
       const userParticipantObj = {
         id: myId,
         name: `${myName} (Tú)`,
         username: myUsername,
         avatar: myAvatar,
         role: `Usuario Inversor (Tú • Puesto #${savedSlotIndex + 1})`,
-        projectId: 'proj-eco-fashion',
-        projectTitle: 'Eco-Fashion Runway',
+        projectId: savedProjectId,
+        projectTitle: savedProjectTitle,
         isSelf: true
       };
       const copy = [...sessionParticipants.filter((p: any) => !p.name?.includes('Adriana')).slice(0, 9)];
@@ -4610,9 +4716,15 @@ export default function CastingLiveSection({
       sessionParticipants = copy.slice(0, 10);
     }
 
+    const actualUserSlot = sessionParticipants.findIndex((p: any) =>
+      p.id === myId || p.id === 'user-adriana' || p.name?.includes('Adriana') || p.role?.includes('(Tú)') || p.isSelf
+    );
+    const resolvedUserSlot = actualUserSlot !== -1 ? actualUserSlot : (userParticipantSlotIndex ?? 6);
+
     const enrolledId = (targetSessionId && targetSessionId !== 'sess-streetwear-ref-2') ? targetSessionId : (activeSess?.id || 'sess-trabajadores-1');
     setJoinedPresenterIds(sessionParticipants.map((p: any) => p.id));
     setIsFinanzasUserParticipatingState(true);
+    setUserParticipantSlotIndex(resolvedUserSlot);
     setUserPaidSessions(prev => ({
       ...prev,
       [enrolledId]: true
@@ -4621,9 +4733,10 @@ export default function CastingLiveSection({
       localStorage.setItem(`user_paid_session_${enrolledId}`, 'true');
       localStorage.setItem('finanzas_target_session_id', enrolledId);
       localStorage.setItem('finanzas_user_participating', 'true');
-      localStorage.setItem('finanzas_user_slot_index', String(userParticipantSlotIndex ?? 9));
+      localStorage.setItem('finanzas_user_slot_index', String(resolvedUserSlot));
     } catch (e) {}
     setForceShowParticipantsPanel(true);
+    setIsBottomParticipantsHovered(true);
 
     const firstPresenter = sessionParticipants[0] || TRABAJADORES_USERS[0];
     
@@ -4663,7 +4776,9 @@ export default function CastingLiveSection({
       setOpenFinanzasSessions(prev => {
         const updated = prev.map(s => s.id === activeSess.id ? { ...s, status: 'active' as const, participants: sessionParticipants } : s);
         try {
-          localStorage.setItem('open_finanzas_sessions_list_v43', JSON.stringify(updated));
+          const serialized = JSON.stringify(updated);
+          localStorage.setItem('open_finanzas_sessions_list_v44', serialized);
+          localStorage.setItem('open_finanzas_sessions_list_v43', serialized);
         } catch (e) {}
         return updated;
       });
@@ -7090,6 +7205,15 @@ export default function CastingLiveSection({
         }
         const winnerDisplayName = (w.name || '').replace(' (Tú)', '').trim();
         const winnerSlug = normalizeIdentity(winnerDisplayName).replace(/[^a-z0-9]+/g, '-') || 'winner';
+        creditSponsorCommissionToPatrocinados({
+          winnerId: matchedPatrocinado?.id || w.userId,
+          winnerName: winnerDisplayName,
+          winnerUsername: matchedPatrocinado?.username || matchedWinnerModel?.username,
+          winnerAvatar: matchedPatrocinado?.avatar || matchedWinnerModel?.avatar || w.avatar,
+          winnerRole: matchedPatrocinado?.role || 'model',
+          amount: sponsorPerWinner,
+          sponsorId: myId,
+        });
         pushAppNotification({
           id: `notif-sponsor-comm-${roundKey}-${winnerSlug}`,
           category: 'comisiones',
@@ -8282,8 +8406,27 @@ export default function CastingLiveSection({
   const [heroSoundSheetVideo, setHeroSoundSheetVideo] = useState<SoundVideoReference | null>(null);
   const [isHeroRightActionsVisible, setIsHeroRightActionsVisible] = useState<boolean>(true);
   const [isHeroFollowed, setIsHeroFollowed] = useState<boolean>(false);
+  const activeHeroChannelRef = useRef<{
+    id: string;
+    username?: string;
+    name?: string;
+    avatar?: string;
+    categoryLabel?: string;
+    title?: string;
+    likes?: number;
+  }>({
+    id: 'live-adriana',
+    username: 'adrianalima',
+    name: 'Adriana Lima',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+    categoryLabel: 'Canal Todos en Directo',
+    title: "🌟 Pasarela Internacional Victoria's Secret & Alta Costura 2026",
+    likes: 1200
+  });
   const [heroLikesCount, setHeroLikesCount] = useState<number>(() => {
     try {
+      const savedCount = Number(localStorage.getItem('ff_hero_live_likes_count') || '0');
+      if (savedCount > 0) return savedCount;
       return localStorage.getItem('coll_hero_video_liked') === 'true' ? 1201 : 1200;
     } catch (_) {
       return 1200;
@@ -8354,11 +8497,14 @@ export default function CastingLiveSection({
   const handleHeroEmojiReaction = (emoji: string, e?: React.MouseEvent) => {
     if (!isHeroLiked) {
       setIsHeroLiked(true);
-      setHeroLikesCount(prev => prev + 1);
+      const nextCount = heroLikesCount + 1;
+      setHeroLikesCount(nextCount);
       try {
         localStorage.setItem('coll_hero_video_liked', 'true');
+        localStorage.setItem('ff_hero_live_likes_count', String(nextCount));
       } catch (_) {}
       syncCastingLiveExtraLikeDelta(1);
+      upsertSyncedCastingVotes([buildLiveChannelVoteEntry(activeHeroChannelRef.current, nextCount)]);
     }
     window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
       detail: { 
@@ -8441,28 +8587,39 @@ export default function CastingLiveSection({
     });
   };
 
+  const [videoShareModalData, setVideoShareModalData] = useState<{
+    target: string;
+    video: ShareableVideoInfo;
+    onConfirmShare?: (platform: 'instagram' | 'facebook' | 'tiktok' | 'whatsapp' | 'copy') => void;
+  } | null>(null);
+
   // 🔗 Helper para compartir
-  const handleHeroShare = () => {
-    setHeroSharesCount(prev => prev + 1);
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(window.location.href).catch(() => {});
-    }
-    try {
-      const sharedItem = {
-        id: `hero-share-${Date.now()}`,
-        title: 'Directo en Alta Definición',
-        sharedAt: new Date().toISOString()
-      };
-      localStorage.setItem('project_shared_full_video', JSON.stringify(sharedItem));
-      const raw = localStorage.getItem('profile_shared_bookmarks');
-      let list = raw ? JSON.parse(raw) : [];
-      list = [sharedItem, ...list];
-      localStorage.setItem('profile_shared_bookmarks', JSON.stringify(list));
-      window.dispatchEvent(new CustomEvent('channel-video-shared', { detail: sharedItem }));
-    } catch (_) {}
-    setToastNotification({
-      message: '🔗 ¡Enlace del directo copiado al portapapeles!',
-      title: 'Compartir'
+  const handleHeroShare = (channelOverride?: { id?: string; name?: string; username?: string; title?: string; videoUrl?: string; avatar?: string }) => {
+    const targetVideo: ShareableVideoInfo = {
+      id: channelOverride?.id || `hero-live`,
+      title: channelOverride?.title || 'Directo en Alta Definición',
+      username: channelOverride?.username || 'adrianalima',
+      name: channelOverride?.name || 'Fashion Finances Live',
+      videoUrl: channelOverride?.videoUrl,
+      thumbnail: channelOverride?.avatar,
+    };
+    setVideoShareModalData({
+      target: 'hero',
+      video: targetVideo,
+      onConfirmShare: (platform) => {
+        setHeroSharesCount(prev => prev + 1);
+        const platformNames: Record<string, string> = {
+          instagram: 'Instagram',
+          facebook: 'Facebook',
+          tiktok: 'TikTok',
+          whatsapp: 'WhatsApp',
+          copy: 'el portapapeles',
+        };
+        setToastNotification({
+          message: `Vídeo compartido en ${platformNames[platform] || platform}`,
+          title: 'Compartir'
+        });
+      }
     });
   };
 
@@ -8619,8 +8776,72 @@ export default function CastingLiveSection({
   };
   const [fashionViewMode, setFashionViewMode] = useState<'screens' | 'grid'>('screens');
   const [hoveredFashionVolumeId, setHoveredFashionVolumeId] = useState<string | null>(null);
-  const [fashionLikedChannelsMap, setFashionLikedChannelsMap] = useState<Record<string, boolean>>({});
-  const [fashionLikesMap, setFashionLikesMap] = useState<Record<string, number>>({});
+  const [fashionLikedChannelsMap, setFashionLikedChannelsMap] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('ff_live_channels_liked_map');
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {};
+  });
+  const [fashionLikesMap, setFashionLikesMap] = useState<Record<string, number>>(() => {
+    try {
+      const raw = localStorage.getItem('ff_live_channels_likes_map');
+      if (raw) return JSON.parse(raw);
+    } catch (_) {}
+    return {};
+  });
+
+  // Synchronize Canales en vivo votes with Registro de Votos
+  useEffect(() => {
+    try {
+      localStorage.setItem('ff_hero_live_likes_count', String(heroLikesCount));
+    } catch (_) {}
+    upsertSyncedCastingVotes([buildLiveChannelVoteEntry(activeHeroChannelRef.current, heroLikesCount)]);
+  }, [heroLikesCount]);
+
+  useEffect(() => {
+    const applySyncedLiveEntries = (entries: SyncedCastingVoteEntry[]) => {
+      if (!Array.isArray(entries) || entries.length === 0) return;
+      const heroId = activeHeroChannelRef.current?.id || 'live-adriana';
+      for (const item of entries) {
+        if (item.source !== 'live' || !item.id.startsWith('live-')) continue;
+        const chId = item.id.slice('live-'.length);
+        if (chId === heroId) {
+          setHeroLikesCount((prev) => (prev !== item.votesObtained ? item.votesObtained : prev));
+        } else {
+          setFashionLikesMap((prev) => {
+            if (prev[chId] === item.votesObtained) return prev;
+            return { ...prev, [chId]: item.votesObtained };
+          });
+        }
+      }
+    };
+
+    fetchSyncedCastingVotesFromServer().then(applySyncedLiveEntries).catch(() => {});
+
+    const onSyncEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (Array.isArray(detail)) applySyncedLiveEntries(detail);
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === 'ff_hero_live_likes_count' && ev.newValue) {
+        const parsed = Number(ev.newValue);
+        if (Number.isFinite(parsed) && parsed >= 0) setHeroLikesCount(parsed);
+      }
+      if (ev.key === 'ff_live_channels_likes_map' && ev.newValue) {
+        try {
+          const parsed = JSON.parse(ev.newValue);
+          if (parsed && typeof parsed === 'object') setFashionLikesMap(parsed);
+        } catch (_) {}
+      }
+    };
+    window.addEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
   const [fashionSavedMap, setFashionSavedMap] = useState<Record<string, boolean>>({});
   const [fashionCommentsOpenId, setFashionCommentsOpenId] = useState<string | null>(null);
   const [fashionCommentsMap, setFashionCommentsMap] = useState<Record<string, Array<{ id: string; user: string; text: string; time: string; avatar: string }>>>({});
@@ -12504,6 +12725,10 @@ export default function CastingLiveSection({
   // Handle scroll trigger keys (ArrowUp, ArrowDown)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || (activeEl as HTMLElement).isContentEditable)) {
+        return;
+      }
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSlideDirection('up');
@@ -29391,6 +29616,7 @@ try {
       || (isUserRetransmitting && liveStreamChannels.find(c => c.isUserStream && (c.category === liveChannelsCategoryFilter || liveChannelsCategoryFilter === 'todos')))
       || filteredLiveChannels[0] 
       || liveStreamChannels[0];
+    activeHeroChannelRef.current = heroChannel;
 
     const isRetransmissionActive = Boolean(
       (isUserRetransmitting || isUserLiveStreamingWithCamera) && (
@@ -30608,12 +30834,15 @@ try {
                     onClick={(e) => {
                       e.stopPropagation();
                       const nextLiked = !isHeroLiked;
+                      const nextCount = nextLiked ? heroLikesCount + 1 : Math.max(1200, heroLikesCount - 1);
                       setIsHeroLiked(nextLiked);
-                      setHeroLikesCount(prev => (nextLiked ? prev + 1 : Math.max(1200, prev - 1)));
+                      setHeroLikesCount(nextCount);
                       try {
                         localStorage.setItem('coll_hero_video_liked', String(nextLiked));
+                        localStorage.setItem('ff_hero_live_likes_count', String(nextCount));
                       } catch (_) {}
                       syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
+                      upsertSyncedCastingVotes([buildLiveChannelVoteEntry(heroChannel, nextCount)]);
                       if (nextLiked) {
                         window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
                           detail: { emoji: '❤️', icon: '❤️', pureEmoji: true, x: e.clientX, y: e.clientY }
@@ -30666,7 +30895,14 @@ try {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleHeroShare();
+                      handleHeroShare({
+                        id: heroChannel.id,
+                        name: heroChannel.name,
+                        username: heroChannel.username,
+                        title: heroChannel.title,
+                        videoUrl: heroChannel.videoUrl,
+                        avatar: heroChannel.avatar,
+                      });
                     }}
                     className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/70 hover:scale-105 active:scale-90 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-xl transition-all duration-200 cursor-pointer"
                     title="Compartir directo"
@@ -30730,6 +30966,17 @@ try {
                 </div>
               </div>
             </div>
+
+            {/* 🔗 VENTANA COMPARTIR DENTRO DE LA PANTALLA DEL TELÉFONO */}
+            <VideoShareModal
+              embedded={true}
+              isOpen={videoShareModalData?.target === 'hero'}
+              video={videoShareModalData?.video || null}
+              onClose={() => setVideoShareModalData(null)}
+              onShared={(platform) => {
+                videoShareModalData?.onConfirmShare?.(platform);
+              }}
+            />
 
             {/* 💬 COMENTARIOS INTERACTIVOS DEL CANAL (Idéntico a captura z.png) */}
             {isHeroCommentsOpen && (
@@ -31385,12 +31632,20 @@ try {
                           <button
                             type="button"
                             onClick={() => {
-                              setFashionLikedChannelsMap(prev => ({ ...prev, [channel.id]: !isLiked }));
-                              setFashionLikesMap(prev => ({
-                                ...prev,
-                                [channel.id]: (prev[channel.id] ?? channel.likes) + (isLiked ? -1 : 1)
-                              }));
-                              syncCastingLiveExtraLikeDelta(isLiked ? -1 : 1);
+                              const nextLiked = !isLiked;
+                              const nextLikesCount = Math.max(0, (fashionLikesMap[channel.id] ?? channel.likes) + (nextLiked ? 1 : -1));
+                              setFashionLikedChannelsMap(prev => {
+                                const updated = { ...prev, [channel.id]: nextLiked };
+                                try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
+                                return updated;
+                              });
+                              setFashionLikesMap(prev => {
+                                const updated = { ...prev, [channel.id]: nextLikesCount };
+                                try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
+                                return updated;
+                              });
+                              syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
+                              upsertSyncedCastingVotes([buildLiveChannelVoteEntry(channel, nextLikesCount)]);
                             }}
                             className="flex flex-col items-center gap-0.5 group/like cursor-pointer transition active:scale-90"
                           >
@@ -31427,11 +31682,32 @@ try {
                           {/* Botón Compartir */}
                           <button
                             type="button"
-                            onClick={() => {
-                              if (navigator.clipboard) {
-                                navigator.clipboard.writeText(window.location.href);
-                                alert(`¡Enlace del directo de ${channel.name} copiado al portapapeles!`);
-                              }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setVideoShareModalData({
+                                target: `grid-${channel.id}`,
+                                video: {
+                                  id: channel.id,
+                                  title: channel.title || `Directo de ${channel.name}`,
+                                  username: channel.username,
+                                  name: channel.name,
+                                  videoUrl: (channel as any).videoUrl,
+                                  thumbnail: channel.avatar,
+                                },
+                                onConfirmShare: (platform) => {
+                                  const platformNames: Record<string, string> = {
+                                    instagram: 'Instagram',
+                                    facebook: 'Facebook',
+                                    tiktok: 'TikTok',
+                                    whatsapp: 'WhatsApp',
+                                    copy: 'el portapapeles',
+                                  };
+                                  setToastNotification({
+                                    message: `Vídeo de ${channel.name} compartido en ${platformNames[platform] || platform}`,
+                                    title: 'Compartir'
+                                  });
+                                }
+                              });
                             }}
                             className="flex flex-col items-center gap-0.5 cursor-pointer transition active:scale-90"
                           >
@@ -31457,6 +31733,16 @@ try {
                             <span className="text-[10px] font-black text-white drop-shadow-md">Guardar</span>
                           </button>
                         </div>
+
+                        <VideoShareModal
+                          embedded={true}
+                          isOpen={videoShareModalData?.target === `grid-${channel.id}`}
+                          video={videoShareModalData?.video || null}
+                          onClose={() => setVideoShareModalData(null)}
+                          onShared={(platform) => {
+                            videoShareModalData?.onConfirmShare?.(platform);
+                          }}
+                        />
 
                         {/* BOTTOM OVERLAY: Creator info, description, tags, music ticker */}
                         <div className="absolute bottom-3 inset-x-3.5 z-20 space-y-1.5 pointer-events-auto">
@@ -32007,12 +32293,20 @@ try {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setFashionLikedChannelsMap(prev => ({ ...prev, [expandedChannel.id]: !isExpandedLiked }));
-                          setFashionLikesMap(prev => ({
-                            ...prev,
-                            [expandedChannel.id]: (prev[expandedChannel.id] ?? expandedChannel.likes) + (isExpandedLiked ? -1 : 1)
-                          }));
-                          syncCastingLiveExtraLikeDelta(isExpandedLiked ? -1 : 1);
+                          const nextLiked = !isExpandedLiked;
+                          const nextLikesCount = Math.max(0, (fashionLikesMap[expandedChannel.id] ?? expandedChannel.likes) + (nextLiked ? 1 : -1));
+                          setFashionLikedChannelsMap(prev => {
+                            const updated = { ...prev, [expandedChannel.id]: nextLiked };
+                            try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
+                            return updated;
+                          });
+                          setFashionLikesMap(prev => {
+                            const updated = { ...prev, [expandedChannel.id]: nextLikesCount };
+                            try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
+                            return updated;
+                          });
+                          syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
+                          upsertSyncedCastingVotes([buildLiveChannelVoteEntry(expandedChannel, nextLikesCount)]);
                         }}
                         className={`px-4 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 border transition active:scale-95 cursor-pointer ${
                           isExpandedLiked
@@ -40443,46 +40737,34 @@ try {
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          const sharedItem = {
-                            id: activeVideo.id || `shared-${Date.now()}`,
-                            title: activeVideo.title || `Vídeo de @${activeVideo.username || 'modelo'}`,
-                            description: activeVideo.description || 'Vídeo entero de pasarela compartido desde el canal en directo.',
-                            videoUrl: activeVideo.videoUrl || activeVideo.url || 'https://assets.mixkit.co/videos/preview/mixkit-fashion-model-in-neon-light-40018-large.mp4',
-                            poster: activeVideo.thumbnail || activeVideo.poster,
-                            thumbnail: activeVideo.thumbnail || activeVideo.poster,
-                            avatar: activeVideo.avatar,
-                            username: activeVideo.username || 'modelo',
-                            name: activeVideo.name || activeVideo.username,
-                            shares: (activeVideo.shares || 48) + 1,
-                            sharedAt: new Date().toISOString(),
-                            category: selectedLiveCategory || 'Fashion'
-                          };
-                          try {
-                            localStorage.setItem('shared_full_video_image_png', JSON.stringify(sharedItem));
-                            localStorage.setItem('project_shared_full_video', JSON.stringify(sharedItem));
-
-                            const storedMediaRaw = localStorage.getItem('custom_project_media');
-                            const storedMedia = storedMediaRaw ? JSON.parse(storedMediaRaw) : {};
-                            const newMediaItem = {
-                              id: `shared-video-${Date.now()}`,
-                              type: 'video',
-                              url: sharedItem.videoUrl,
-                              title: sharedItem.title
-                            };
-                            storedMedia['default'] = [newMediaItem, ...(storedMedia['default'] || []).filter((m: any) => m.url !== newMediaItem.url)];
-                            localStorage.setItem('custom_project_media', JSON.stringify(storedMedia));
-                          } catch (_) {}
-
-                          setSharedFullVideoOnImagePage(sharedItem);
-                          window.dispatchEvent(new CustomEvent('video-shared-to-image-page', { detail: sharedItem }));
-                          window.dispatchEvent(new CustomEvent('channel-video-shared', { detail: sharedItem }));
-                          if (activeVideo) {
-                            (activeVideo as any).shares = ((activeVideo as any).shares || 48) + 1;
-                          }
-
-                          // 🎯 Redirigir y compartir el vídeo entero en la página de la captura image.png
-                          setShowVotingProjectsModal(true);
-                          setVotingProjectSlideIndex(0);
+                          setVideoShareModalData({
+                            target: 'short',
+                            video: {
+                              id: activeVideo.id || `shared-${Date.now()}`,
+                              title: activeVideo.title || `Vídeo de @${activeVideo.username || 'modelo'}`,
+                              description: activeVideo.description || 'Vídeo de pasarela',
+                              videoUrl: activeVideo.videoUrl || activeVideo.url || 'https://assets.mixkit.co/videos/preview/mixkit-fashion-model-in-neon-light-40018-large.mp4',
+                              thumbnail: activeVideo.thumbnail || activeVideo.poster,
+                              username: activeVideo.username || 'modelo',
+                              name: activeVideo.name || activeVideo.username,
+                            },
+                            onConfirmShare: (platform) => {
+                              if (activeVideo) {
+                                (activeVideo as any).shares = ((activeVideo as any).shares || 48) + 1;
+                              }
+                              const platformNames: Record<string, string> = {
+                                instagram: 'Instagram',
+                                facebook: 'Facebook',
+                                tiktok: 'TikTok',
+                                whatsapp: 'WhatsApp',
+                                copy: 'el portapapeles',
+                              };
+                              setToastNotification({
+                                message: `Vídeo compartido en ${platformNames[platform] || platform}`,
+                                title: 'Compartir'
+                              });
+                            }
+                          });
                         }}
                         className="w-8.5 h-8.5 rounded-full border border-rose-100 flex items-center justify-center shadow-md transition hover:scale-105 active:scale-90 cursor-pointer share-trigger-btn bg-[#fff1f3] hover:bg-white text-slate-900"
                         title="Compartir enlace de vídeo"
@@ -40515,6 +40797,17 @@ try {
                 </div>
               </div>
               )}
+
+              {/* 🔗 Ventana Compartir Vídeo dentro de la pantalla del teléfono */}
+              <VideoShareModal
+                embedded={true}
+                isOpen={videoShareModalData?.target === 'short'}
+                video={videoShareModalData?.video || null}
+                onClose={() => setVideoShareModalData(null)}
+                onShared={(platform) => {
+                  videoShareModalData?.onConfirmShare?.(platform);
+                }}
+              />
 
               {/* Floating volume bar removed per user request */}
 

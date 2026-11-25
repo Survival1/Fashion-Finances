@@ -19,7 +19,21 @@ import {
   LuxuryWatchGift, 
   playLuxuryWatchSoundEffect 
 } from './LuxuryWatchAnimation';
-import { getFriendsFromStorage, saveFriendsToStorage, FriendUser } from '../utils/friendsService';
+import {
+  getFriendsFromStorage,
+  saveFriendsToStorage,
+  isUserInFriendsList,
+  isPendingFriendRequestForUser,
+  isSameSocialIdentity,
+  FriendUser
+} from '../utils/friendsService';
+import {
+  getAllPlatformUsers,
+  searchPlatformUsers,
+  matchesPlatformUserQuery,
+  normalizeUsernameHandle,
+  PlatformDirectoryUser
+} from '../utils/platformUserSearch';
 import { pushAppNotification, removeAppNotificationsByPrefix } from './NotificationCenterModal';
 import {
   getFollowedUsersFromStorage,
@@ -29,6 +43,7 @@ import {
   FollowedUser
 } from '../utils/followingService';
 import CorporateHiringPortalModal from './CorporateHiringPortalModal';
+import VideoShareModal, { ShareableVideoInfo } from './VideoShareModal';
 import {
   doesOfferTargetUser,
   getHiringOffersFromStorage,
@@ -103,7 +118,11 @@ import {
   MessageCircle,
   Music,
   Video,
-  LogOut
+  LogOut,
+  UploadCloud,
+  Gem,
+  Info,
+  AtSign
 } from 'lucide-react';
 import { 
   BOUTIQUE_STORES_INFO, 
@@ -121,6 +140,12 @@ import {
 import { SoundTrackSheetModal, SoundVideoReference } from './SoundTrackSheetModal';
 import FoundingModelBadge from './FoundingModelBadge';
 import { FounderPosition } from '../types/founders';
+import {
+  CASTING_VOTES_SYNC_EVENT,
+  fetchSyncedCastingVotesFromServer,
+  getAccumulatedLikesForUser,
+  SyncedCastingVoteEntry
+} from '../utils/castingVotesSync';
 
 interface FBComment {
   id: string;
@@ -501,6 +526,47 @@ export function ProfileIntroAndSponsors({
     return [];
   });
 
+  const [currentFriends, setCurrentFriends] = useState<FriendUser[]>(() => {
+    return getFriendsFromStorage(userProfile);
+  });
+
+  useEffect(() => {
+    const syncFriendsAndRequests = () => {
+      setCurrentFriends(getFriendsFromStorage(userProfile));
+      try {
+        const saved = localStorage.getItem('ff_sent_friend_requests');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            setRequestedFriendIds(parsed.map((item: any) => item.username || item.id));
+          }
+        } else {
+          setRequestedFriendIds([]);
+        }
+      } catch (_) {}
+    };
+
+    const handleStorageChange = (e: StorageEvent) => {
+      if (
+        e.key === 'coll_friends' ||
+        e.key === 'ff_accepted_extra_friends' ||
+        e.key === 'ff_sent_friend_requests'
+      ) {
+        syncFriendsAndRequests();
+      }
+    };
+
+    syncFriendsAndRequests();
+    window.addEventListener('sync-friends-list', syncFriendsAndRequests);
+    window.addEventListener('sync-friend-requests', syncFriendsAndRequests);
+    window.addEventListener('storage', handleStorageChange);
+    return () => {
+      window.removeEventListener('sync-friends-list', syncFriendsAndRequests);
+      window.removeEventListener('sync-friend-requests', syncFriendsAndRequests);
+      window.removeEventListener('storage', handleStorageChange);
+    };
+  }, [userProfile]);
+
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const INITIAL_SUGGESTIONS_COUNT = 3;
   const [suggestionsLimit, setSuggestionsLimit] = useState<number>(INITIAL_SUGGESTIONS_COUNT);
@@ -536,6 +602,15 @@ export function ProfileIntroAndSponsors({
     const senderKey = sender.username.toLowerCase().replace(/^@+/, '').trim();
     const targetUsername = (acc.username || acc.name || 'creator').replace(/^@+/, '').trim();
     const targetKey = targetUsername.toLowerCase();
+    if (
+      isSameSocialIdentity(sender, {
+        id: acc.id,
+        name: acc.name,
+        username: targetUsername
+      })
+    ) {
+      return;
+    }
     const friendRequestId = `req-${senderKey}-to-${targetKey}`;
     const notifId = `notif-friend-req-${senderKey}-to-${targetKey}`;
 
@@ -699,9 +774,10 @@ export function ProfileIntroAndSponsors({
       }
       if (loggedName && accName && accName === loggedName) return false;
       if (dismissedSuggestionIds.includes(acc.username)) return false;
+      if (isUserInFriendsList(acc, currentFriends)) return false;
       return true;
     });
-  }, [userProfile, dismissedSuggestionIds, allModels]);
+  }, [userProfile, dismissedSuggestionIds, allModels, currentFriends]);
 
   const visibleFriendSuggestions = React.useMemo(() => {
     return allFriendSuggestions.slice(0, suggestionsLimit);
@@ -1279,9 +1355,6 @@ export function ProfileIntroAndSponsors({
                         <CheckCircle2 className="w-3 h-3 text-amber-500 fill-amber-100 shrink-0" />
                       )}
                     </div>
-                    <p className="text-[10px] text-slate-400 font-mono truncate">
-                      @{model.username || 'modelo'}
-                    </p>
                   </div>
                 </div>
 
@@ -1414,6 +1487,85 @@ export default function ModelFacebookProfile({
   // Find current model's profile info
   const currentModel = models.find(m => m.id === userProfile.id);
 
+  // Detect whether the currently displayed profile belongs to a model (including seeded model accounts)
+  const isModelProfile = useMemo(() => {
+    if (userProfile.role === 'model') return true;
+    if (currentModel) return true;
+    const cleanHandle = (v?: string) =>
+      (v || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/^@+/, '')
+        .replace(/[^a-z0-9_]/g, '')
+        .replace(/(_w\d+|_m\d+)$/, '')
+        .trim();
+    const cleanName = (v?: string) =>
+      (v || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const targetHandle = cleanHandle(userProfile.username);
+    const targetName = cleanName(userProfile.name);
+    return models.some((m) => {
+      const mHandle = cleanHandle(m.username);
+      const mName = cleanName(m.name);
+      return (
+        (targetHandle.length >= 4 && mHandle === targetHandle) ||
+        (targetName.length >= 4 && mName === targetName)
+      );
+    });
+  }, [userProfile.role, userProfile.username, userProfile.name, currentModel, models]);
+
+  // Synchronized likes accumulated in Para Ti (Fashion Feed) + Canales en Vivo (LIVE)
+  const [castingLikesSummary, setCastingLikesSummary] = useState<{
+    paraTiLikes: number;
+    liveLikes: number;
+    totalLikes: number;
+  }>(() => getAccumulatedLikesForUser({ username: userProfile.username, name: userProfile.name }));
+
+  useEffect(() => {
+    const identity = { username: userProfile.username, name: userProfile.name };
+    const refreshLocal = (entries?: SyncedCastingVoteEntry[]) => {
+      setCastingLikesSummary(getAccumulatedLikesForUser(identity, entries));
+    };
+
+    refreshLocal();
+    fetchSyncedCastingVotesFromServer()
+      .then((entries) => refreshLocal(entries))
+      .catch(() => {});
+
+    const onSyncEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      refreshLocal(Array.isArray(detail) ? detail : undefined);
+    };
+    const onStorageChange = (ev: StorageEvent) => {
+      if (
+        !ev.key ||
+        ev.key === 'ff_synced_casting_votes_v1' ||
+        ev.key === 'coll_casting_live_likes_map' ||
+        ev.key === 'coll_hero_video_liked' ||
+        ev.key === 'ff_hero_live_likes_count' ||
+        ev.key === 'ff_live_channels_likes_map' ||
+        ev.key === 'coll_casting_live_videos' ||
+        ev.key === 'last_published_video'
+      ) {
+        refreshLocal();
+      }
+    };
+
+    window.addEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+    window.addEventListener('ranking_likes_updated', onSyncEvent);
+    window.addEventListener('storage', onStorageChange);
+    return () => {
+      window.removeEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+      window.removeEventListener('ranking_likes_updated', onSyncEvent);
+      window.removeEventListener('storage', onStorageChange);
+    };
+  }, [userProfile.username, userProfile.name]);
+
   // Check if profile is verified by uploading a video in the ranking video drawer
   const checkIsProfileVerified = useCallback(() => {
     try {
@@ -1482,72 +1634,12 @@ export default function ModelFacebookProfile({
   const [userDirectorySearchQuery, setUserDirectorySearchQuery] = useState<string>('');
   const [socialToastMessage, setSocialToastMessage] = useState<string | null>(null);
 
-  const searchableDirectoryUsers = useMemo(() => {
-    const map = new Map<string, {
-      id: string;
-      name: string;
-      username: string;
-      avatar: string;
-      roleLabel: string;
-      isVerified?: boolean;
-      isOnline?: boolean;
-      rawModel?: ModelProfile;
-    }>();
-
-    const baseModels = (models && models.length > 0) ? models : generateInitialModels();
-    for (const m of baseModels) {
-      const uname = (m.username || m.name.toLowerCase().replace(/[^a-z0-9]/g, '_')).toLowerCase().replace(/^@/, '');
-      if (!uname || map.has(uname)) continue;
-      map.set(uname, {
-        id: m.id,
-        name: m.name,
-        username: m.username || uname,
-        avatar: m.avatar || m.photos?.[0] || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=260',
-        roleLabel: m.role === 'investor' ? 'Inversor' : ((m as any).specialty || (m as any).category || 'Modelo'),
-        isVerified: Boolean(m.verified || (m.totalLikes || 0) > 50000),
-        isOnline: m.isOnline !== false,
-        rawModel: m
-      });
-    }
-
-    for (const sug of DEFAULT_FRIEND_SUGGESTIONS) {
-      const uname = (sug.username || '').toLowerCase().replace(/^@/, '');
-      if (!uname || map.has(uname)) continue;
-      map.set(uname, {
-        id: sug.id,
-        name: sug.name,
-        username: sug.username,
-        avatar: sug.avatar,
-        roleLabel: sug.category || 'Creador',
-        isVerified: Boolean(sug.isVerified),
-        isOnline: true
-      });
-    }
-
-    try {
-      const rawPat = localStorage.getItem('coll_patrocinados');
-      if (rawPat) {
-        const parsedPat = JSON.parse(rawPat);
-        if (Array.isArray(parsedPat)) {
-          for (const pat of parsedPat) {
-            const uname = (pat.username || '').toLowerCase().replace(/^@/, '');
-            if (!uname || map.has(uname)) continue;
-            map.set(uname, {
-              id: pat.id || `pat-${uname}`,
-              name: pat.name || uname,
-              username: pat.username || uname,
-              avatar: pat.avatar || 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&q=80&w=260',
-              roleLabel: pat.role === 'investor' ? 'Inversor' : 'Modelo',
-              isVerified: true,
-              isOnline: pat.status === 'active'
-            });
-          }
-        }
-      }
-    } catch {}
-
-    return Array.from(map.values());
-  }, [models]);
+  const searchableDirectoryUsers = useMemo<PlatformDirectoryUser[]>(() => {
+    return getAllPlatformUsers({
+      models,
+      extraLists: [DEFAULT_FRIEND_SUGGESTIONS]
+    });
+  }, [models, userDirectorySearchQuery, socialSearchQuery]);
 
   const showSocialToast = (msg: string) => {
     setSocialToastMessage(msg);
@@ -1610,38 +1702,11 @@ export default function ModelFacebookProfile({
   });
 
   const visiblePendingReceivedRequests = useMemo(() => {
-    const ownUsername = (userProfile.username || '').toLowerCase().replace(/^@+/, '').trim();
-    const ownBase = ownUsername.replace(/_[wm]\d+$/i, '');
-    const ownId = (userProfile.id || '').trim();
-    const ownIsAdriana = isAdrianaLimaIdentity(userProfile);
-
-    return pendingReceivedRequests.filter(req => {
-      const reqSenderU = (req.username || '').toLowerCase().replace(/^@+/, '').trim();
-      if (ownUsername && reqSenderU && reqSenderU === ownUsername) return false;
-
-      if (!req.recipientId && !req.recipientName && !req.recipientUsername) {
-        return true;
-      }
-      if (ownId && req.recipientId && req.recipientId === ownId) return true;
-      const targetU = (req.recipientUsername || '').toLowerCase().replace(/^@+/, '').trim();
-      if (ownUsername && targetU) {
-        if (ownUsername === targetU) return true;
-        const targetBase = targetU.replace(/_[wm]\d+$/i, '');
-        if (ownBase.length >= 5 && targetBase.length >= 5 && ownBase === targetBase) return true;
-      }
-      if (
-        ownIsAdriana &&
-        isAdrianaLimaIdentity({
-          id: req.recipientId,
-          name: req.recipientName,
-          username: req.recipientUsername
-        })
-      ) {
-        return true;
-      }
-      return false;
-    });
-  }, [pendingReceivedRequests, userProfile]);
+    const activeIdentity = realLoggedInUser || userProfile;
+    return pendingReceivedRequests.filter(req =>
+      isPendingFriendRequestForUser(req, activeIdentity)
+    );
+  }, [pendingReceivedRequests, realLoggedInUser, userProfile]);
 
   // ↗️ Solicitudes de amistad enviadas pendientes de respuesta
   const [sentRequestsList, setSentRequestsList] = useState<Array<{
@@ -1785,9 +1850,10 @@ export default function ModelFacebookProfile({
   });
 
   useEffect(() => {
-    const handleSyncFriends = (e: any) => {
+    const handleSyncFriends = () => {
       setSyncedFriendsList(getFriendsFromStorage(userProfile));
     };
+    handleSyncFriends();
     window.addEventListener('sync-friends-list', handleSyncFriends);
     window.addEventListener('sync-friend-requests', handleSyncFriends);
     return () => {
@@ -1800,7 +1866,60 @@ export default function ModelFacebookProfile({
     return syncedFriendsList;
   }, [syncedFriendsList]);
 
+  const readStoredFollowers = (): any[] | null => {
+    try {
+      const raw = localStorage.getItem('coll_followers');
+      if (raw !== null) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return null;
+  };
+
+  const [storedFollowersOverride, setStoredFollowersOverride] = useState<any[] | null>(() => readStoredFollowers());
+
+  useEffect(() => {
+    const handleSyncFollowers = (e?: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (Array.isArray(detail)) {
+        setStoredFollowersOverride(detail);
+      } else {
+        setStoredFollowersOverride(readStoredFollowers());
+      }
+    };
+    const handleStorageFollowers = (e: StorageEvent) => {
+      if (e.key === 'coll_followers') {
+        setStoredFollowersOverride(readStoredFollowers());
+      }
+    };
+    handleSyncFollowers();
+    window.addEventListener('sync-followers-list', handleSyncFollowers);
+    window.addEventListener('storage', handleStorageFollowers);
+    return () => {
+      window.removeEventListener('sync-followers-list', handleSyncFollowers);
+      window.removeEventListener('storage', handleStorageFollowers);
+    };
+  }, [userProfile?.id]);
+
   const socialFollowersList = useMemo(() => {
+    if (storedFollowersOverride !== null) {
+      const seen = new Set<string>();
+      const list: any[] = [];
+      for (const item of storedFollowersOverride) {
+        if (!item || isSelfContact(item)) continue;
+        const key = (item.username || item.id || '').toLowerCase();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        list.push(item);
+      }
+      return list;
+    }
+
+    if (userProfile?.isNewlyRegistered) {
+      return [];
+    }
+
     const candidateFollowers = [
       { id: 'user-investor', name: 'Ernesto vs', username: 'ernestovs', avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200', bio: 'Fintech enthusiast, angel investor in green luxury fashion' },
       { id: 'fol-sophia', name: 'Sophia Loren', username: 'sophialoren_w3', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=150', bio: 'Promotora oficial de marcas sustentables y nuevos talentos colectivos' },
@@ -1824,14 +1943,14 @@ export default function ModelFacebookProfile({
       list.push(item);
     }
     return list.slice(0, 8);
-  }, [models, isSelfContact]);
+  }, [storedFollowersOverride, userProfile?.isNewlyRegistered, models, isSelfContact]);
 
   const [syncedFollowingList, setSyncedFollowingList] = useState<FollowedUser[]>(() => {
     return getFollowedUsersFromStorage();
   });
 
   useEffect(() => {
-    const handleSyncFollowing = (e: any) => {
+    const handleSyncFollowing = (e?: any) => {
       const detail = e?.detail;
       if (Array.isArray(detail)) {
         setSyncedFollowingList(detail);
@@ -1844,13 +1963,14 @@ export default function ModelFacebookProfile({
         setSyncedFollowingList(getFollowedUsersFromStorage());
       }
     };
+    handleSyncFollowing();
     window.addEventListener('sync-following-list', handleSyncFollowing);
     window.addEventListener('storage', handleStorageFollowing);
     return () => {
       window.removeEventListener('sync-following-list', handleSyncFollowing);
       window.removeEventListener('storage', handleStorageFollowing);
     };
-  }, []);
+  }, [userProfile?.id]);
 
   const socialFollowingList = useMemo(() => {
     const seen = new Set<string>();
@@ -3400,11 +3520,20 @@ export default function ModelFacebookProfile({
     localStorage.setItem(`saved_videos_${userProfile.id}`, JSON.stringify(next));
   };
 
+  const [shareModalVideo, setShareModalVideo] = useState<ShareableVideoInfo | null>(null);
+
   const handleShareSavedVideo = (videoId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    setCopiedVideoId(videoId);
-    setTimeout(() => setCopiedVideoId(null), 2000);
-    navigator.clipboard?.writeText?.(window.location.href);
+    const target = savedVideos.find((v: any) => v.id === videoId);
+    setShareModalVideo({
+      id: videoId,
+      title: target?.title || target?.description || `Vídeo de @${target?.username || userProfile.username}`,
+      description: target?.description,
+      username: target?.username || userProfile.username,
+      name: target?.name || userProfile.name,
+      videoUrl: target?.videoUrl,
+      thumbnail: target?.thumbnail || target?.avatar,
+    });
   };
 
   const triggerGiftExplosion = (videoId: string, e?: React.MouseEvent) => {
@@ -7112,6 +7241,15 @@ export default function ModelFacebookProfile({
                           .replace(/^@+/, '')
                           .trim();
                         const recipientKey = recipientUsername.toLowerCase();
+                        if (
+                          isSameSocialIdentity(sender, {
+                            id: userProfile.id,
+                            name: userProfile.name,
+                            username: recipientUsername
+                          })
+                        ) {
+                          return;
+                        }
                         const friendRequestId = `req-${senderKey}-to-${recipientKey}`;
                         const notifId = `notif-friend-req-${senderKey}-to-${recipientKey}`;
 
@@ -7301,12 +7439,20 @@ export default function ModelFacebookProfile({
                         </div>
                       </div>
 
-                      <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Likes Totales</span>
+                      <div
+                        className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center"
+                        title="Likes acumulados en Para Ti y Canales en Vivo"
+                      >
+                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Likes Acumulados</span>
                         <div className="flex items-center justify-center gap-1 mt-0.5">
                           <Heart className="w-3.5 h-3.5 text-[#ff2d85] fill-[#ff2d85]" />
-                          <strong className="text-slate-800 text-sm font-mono">{currentModel?.totalLikes ?? 0}</strong>
+                          <strong className="text-slate-800 text-sm font-mono">
+                            {castingLikesSummary.totalLikes.toLocaleString('es-ES')}
+                          </strong>
                         </div>
+                        <span className="text-[9px] text-slate-400 font-mono block mt-0.5">
+                          Para Ti: {castingLikesSummary.paraTiLikes.toLocaleString('es-ES')} · Live: {castingLikesSummary.liveLikes.toLocaleString('es-ES')}
+                        </span>
                       </div>
 
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
@@ -7326,10 +7472,28 @@ export default function ModelFacebookProfile({
                         <strong className="text-indigo-600 text-sm font-mono block mt-0.5">{userProfile.balance.toFixed(2)}€</strong>
                       </div>
 
-                      <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
-                        <span className="text-[10px] text-slate-400 font-bold uppercase block">Inversión Total</span>
-                        <strong className="text-emerald-600 text-sm font-mono block mt-0.5">{userProfile.totalInvested.toFixed(2)}€</strong>
-                      </div>
+                      {isModelProfile ? (
+                        <div
+                          className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center"
+                          title="Likes acumulados en Para Ti y Canales en Vivo"
+                        >
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block">Likes Acumulados</span>
+                          <div className="flex items-center justify-center gap-1 mt-0.5">
+                            <Heart className="w-3.5 h-3.5 text-[#ff2d85] fill-[#ff2d85]" />
+                            <strong className="text-slate-800 text-sm font-mono">
+                              {castingLikesSummary.totalLikes.toLocaleString('es-ES')}
+                            </strong>
+                          </div>
+                          <span className="text-[9px] text-slate-400 font-mono block mt-0.5">
+                            Para Ti: {castingLikesSummary.paraTiLikes.toLocaleString('es-ES')} · Live: {castingLikesSummary.liveLikes.toLocaleString('es-ES')}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block">Inversión Total</span>
+                          <strong className="text-emerald-600 text-sm font-mono block mt-0.5">{userProfile.totalInvested.toFixed(2)}€</strong>
+                        </div>
+                      )}
 
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Ganancias Totales</span>
@@ -9357,7 +9521,7 @@ export default function ModelFacebookProfile({
                 type="text"
                 value={userDirectorySearchQuery}
                 onChange={(e) => setUserDirectorySearchQuery(e.target.value)}
-                placeholder="Buscar usuario por nombre, @usuario o categoría..."
+                placeholder="Buscar en toda la plataforma por nombre, apellidos o @usuario..."
                 className="w-full bg-white border border-pink-300 rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm text-slate-800 placeholder-pink-400 font-medium focus:outline-none focus:ring-2 focus:ring-pink-400/30 focus:border-pink-500 transition shadow-2xs"
               />
               {userDirectorySearchQuery.trim() !== '' && (
@@ -9373,12 +9537,10 @@ export default function ModelFacebookProfile({
             </div>
 
             {userDirectorySearchQuery.trim() !== '' && (() => {
-              const q = userDirectorySearchQuery.toLowerCase().trim().replace(/^@/, '');
-              const filteredUsers = searchableDirectoryUsers.filter((u) =>
-                u.name.toLowerCase().includes(q) ||
-                u.username.toLowerCase().includes(q) ||
-                u.roleLabel.toLowerCase().includes(q)
-              ).slice(0, 12);
+              const filteredUsers = searchPlatformUsers<PlatformDirectoryUser>(
+                searchableDirectoryUsers,
+                userDirectorySearchQuery
+              ).slice(0, 20);
 
               return (
                 <div className="bg-white/95 border border-pink-200 rounded-xl divide-y divide-pink-100 overflow-hidden shadow-2xs max-h-72 overflow-y-auto">
@@ -10373,6 +10535,29 @@ export default function ModelFacebookProfile({
                                   </p>
                                 </div>
                               )}
+
+                              {/* 🔗 VENTANA COMPARTIR VÍDEO DENTRO DE LA PANTALLA DEL TELÉFONO */}
+                              <VideoShareModal
+                                embedded={true}
+                                isOpen={Boolean(shareModalVideo && shareModalVideo.id === vid.id)}
+                                video={shareModalVideo}
+                                onClose={() => setShareModalVideo(null)}
+                                onShared={() => {
+                                  const sharedId = shareModalVideo?.id;
+                                  if (!sharedId) return;
+                                  setCopiedVideoId(sharedId);
+                                  setTimeout(() => setCopiedVideoId(null), 2000);
+                                  setSavedVideos((prev: any[]) => {
+                                    const next = prev.map((v: any) =>
+                                      v.id === sharedId ? { ...v, shares: (v.shares || 12) + 1 } : v
+                                    );
+                                    try {
+                                      localStorage.setItem(`saved_videos_${userProfile.id}`, JSON.stringify(next));
+                                    } catch (_) {}
+                                    return next;
+                                  });
+                                }}
+                              />
 
                               {/* 🌐 SHARE COPIED TOAST OVERLAY */}
                               {copiedVideoId === vid.id && (
@@ -12217,20 +12402,28 @@ export default function ModelFacebookProfile({
                   placeholder={
                     activeSocialModal === 'friends'
                       ? (friendsSubTab === 'pending'
-                          ? 'Buscar entre las solicitudes pendientes de aceptar...'
+                          ? 'Buscar entre solicitudes pendientes por nombre, apellidos o @usuario...'
                           : friendsSubTab === 'sent'
-                          ? 'Buscar entre las solicitudes enviadas...'
-                          : 'Buscar por nombre, usuario o rol de amigo...')
-                      : activeSocialModal === 'followers'
-                      ? 'Buscar por nombre, usuario o rol de seguidor...'
-                      : 'Buscar por nombre, usuario o rol de seguido...'
+                          ? 'Buscar entre solicitudes enviadas por nombre, apellidos o @usuario...'
+                          : 'Buscar en toda la plataforma por nombre, apellidos o @usuario...')
+                      : 'Buscar en toda la plataforma por nombre, apellidos o @usuario...'
                   }
-                  className="w-full bg-white border border-slate-200 shadow-3xs rounded-2xl px-5 py-3.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-500/10 focus:border-pink-500 text-slate-800 placeholder-slate-400 font-medium transition"
+                  className="w-full bg-white border border-slate-200 shadow-3xs rounded-2xl px-5 pr-11 py-3.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-500/10 focus:border-pink-500 text-slate-800 placeholder-slate-400 font-medium transition"
                   onChange={(e) => {
                     const val = e.target.value;
                     setSocialSearchQuery(val);
                   }}
                 />
+                {socialSearchQuery.trim() !== '' && (
+                  <button
+                    type="button"
+                    onClick={() => setSocialSearchQuery('')}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {/* Friends/Followers/Requests Rows Container */}
@@ -12238,14 +12431,10 @@ export default function ModelFacebookProfile({
                 {(() => {
                   // VISTA 1: SOLICITUDES PENDIENTES DE ACEPTAR
                   if (activeSocialModal === 'friends' && friendsSubTab === 'pending') {
-                    const q = socialSearchQuery.toLowerCase().trim();
+                    const q = socialSearchQuery.trim();
                     const list = visiblePendingReceivedRequests.filter(item => {
                       if (!q) return true;
-                      return (
-                        item.name?.toLowerCase().includes(q) ||
-                        item.username?.toLowerCase().includes(q) ||
-                        item.bio?.toLowerCase().includes(q)
-                      );
+                      return matchesPlatformUserQuery(item, q);
                     });
 
                     if (list.length === 0) {
@@ -12347,14 +12536,10 @@ export default function ModelFacebookProfile({
 
                   // VISTA 2: SOLICITUDES ENVIADAS PENDIENTES
                   if (activeSocialModal === 'friends' && friendsSubTab === 'sent') {
-                    const q = socialSearchQuery.toLowerCase().trim();
+                    const q = socialSearchQuery.trim();
                     const list = sentRequestsList.filter(item => {
                       if (!q) return true;
-                      return (
-                        item.name?.toLowerCase().includes(q) ||
-                        item.username?.toLowerCase().includes(q) ||
-                        item.bio?.toLowerCase().includes(q)
-                      );
+                      return matchesPlatformUserQuery(item, q);
                     });
 
                     if (list.length === 0) {
@@ -12445,21 +12630,29 @@ export default function ModelFacebookProfile({
                     ));
                   }
 
-                  // VISTA 3: MIS AMIGOS / SEGUIDORES / SEGUIDOS (VISTA HABITUAL)
+                  // VISTA 3: MIS AMIGOS / SEGUIDORES / SEGUIDOS (O BÚSQUEDA GLOBAL EN TODA LA PLATAFORMA)
                   const rawList = 
                     activeSocialModal === 'friends' ? socialFriendsList :
                     activeSocialModal === 'followers' ? socialFollowersList : 
                     socialFollowingList;
 
-                  const q = socialSearchQuery.toLowerCase().trim();
-                  const currentList = rawList.filter(item => {
-                    if (!q) return true;
-                    return (
-                      item.name?.toLowerCase().includes(q) ||
-                      item.username?.toLowerCase().includes(q) ||
-                      item.bio?.toLowerCase().includes(q)
-                    );
-                  });
+                  const q = socialSearchQuery.trim();
+                  const isGlobalSearch = q.length > 0;
+                  const globalPool = isGlobalSearch
+                    ? getAllPlatformUsers({
+                        models,
+                        extraLists: [
+                          DEFAULT_FRIEND_SUGGESTIONS,
+                          socialFriendsList,
+                          socialFollowersList,
+                          socialFollowingList
+                        ]
+                      })
+                    : rawList;
+
+                  const currentList: any[] = isGlobalSearch
+                    ? searchPlatformUsers(globalPool, q)
+                    : rawList;
 
                   const getModelStatus = (item: any) => {
                     const modelRef = models.find(m => m.id === item.id || m.username === item.username);
@@ -12469,23 +12662,36 @@ export default function ModelFacebookProfile({
                         isCastingLive: !!modelRef.isCastingLive
                       };
                     }
-                    const isOnline = item.id === 'user-investor' || item.username?.includes('w1') || item.username?.includes('w4') || item.username?.includes('m1');
-                    const isCastingLive = item.id === 'fol-sophia' || item.username?.includes('w3') || item.username?.includes('m2');
+                    const isOnline = Boolean(item.isOnline) || item.id === 'user-investor' || item.username?.includes('w1') || item.username?.includes('w4') || item.username?.includes('m1');
+                    const isCastingLive = Boolean(item.isCastingLive) || item.id === 'fol-sophia' || item.username?.includes('w3') || item.username?.includes('m2');
                     return { isOnline, isCastingLive };
                   };
 
                   if (currentList.length === 0) {
                     return (
                       <div className="p-12 text-center text-slate-400 font-medium">
-                        {socialSearchQuery ? 'No se encontraron resultados para tu búsqueda.' : 'No hay perfiles en esta lista todavía.'}
+                        {socialSearchQuery ? 'No se encontraron usuarios en la plataforma para tu búsqueda.' : 'No hay perfiles en esta lista todavía.'}
                       </div>
                     );
                   }
 
-                  return currentList.map(item => {
+                  return (
+                    <>
+                      {isGlobalSearch && (
+                        <div className="px-5 py-2.5 bg-pink-50/70 text-[11px] font-bold text-pink-700 flex items-center justify-between">
+                          <span>Resultados en toda la plataforma ({currentList.length})</span>
+                          <span className="font-medium text-pink-600/80">Nombre, apellidos o @usuario</span>
+                        </div>
+                      )}
+                      {currentList.map(item => {
                     const { isOnline, isCastingLive } = getModelStatus(item);
+                    const isAlreadyFollowed = socialFollowingList.some(
+                      f =>
+                        (f.id && item.id && f.id === item.id) ||
+                        (f.username && item.username && normalizeUsernameHandle(f.username) === normalizeUsernameHandle(item.username))
+                    );
                     return (
-                      <div key={item.id} className="social-item-row flex flex-col sm:flex-row sm:items-center justify-between p-5 gap-4 hover:bg-slate-50/50 transition text-left">
+                      <div key={`${item.id}-${item.username}`} className="social-item-row flex flex-col sm:flex-row sm:items-center justify-between p-5 gap-4 hover:bg-slate-50/50 transition text-left">
                         <div className="flex items-center gap-4 min-w-0">
                           <img
                             src={item.avatar}
@@ -12494,7 +12700,7 @@ export default function ModelFacebookProfile({
                           />
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h4 className="text-xs sm:text-sm font-black text-slate-900 truncate leading-tight">{item.name}</h4>
+                              <h4 className="text-xs sm:text-sm font-black text-slate-900 truncate leading-tight">{item.fullName || item.name}</h4>
                               
                               {/* Newly accepted friend badge */}
                               {item.isNew && (
@@ -12528,7 +12734,7 @@ export default function ModelFacebookProfile({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  window.dispatchEvent(new CustomEvent('open-user-profile', { detail: { username: item.username, model: item } }));
+                                  window.dispatchEvent(new CustomEvent('open-user-profile', { detail: { username: item.username, name: item.fullName || item.name, model: item.rawModel || item } }));
                                 }}
                                 className="text-[11px] text-slate-500 hover:text-pink-600 hover:underline font-semibold font-mono cursor-pointer inline-flex items-center gap-0.5"
                                 title={`Ver perfil de @${item.username}`}
@@ -12543,23 +12749,38 @@ export default function ModelFacebookProfile({
 
                         <div className="flex items-center gap-2.5 shrink-0 self-end sm:self-auto">
                           {activeSocialModal === 'following' ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const res = toggleFollowUserInStorage({
-                                  id: item.id,
-                                  name: item.name,
-                                  username: item.username,
-                                  avatar: item.avatar,
-                                  bio: item.bio,
-                                  role: item.role,
-                                });
-                                setSyncedFollowingList(res.nextList);
-                              }}
-                              className="custom-bg px-4 py-2 border border-rose-200 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl text-xs font-bold transition cursor-pointer text-center"
-                            >
-                              Dejar de seguir
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const res = toggleFollowUserInStorage({
+                                    id: item.id,
+                                    name: item.fullName || item.name,
+                                    username: item.username,
+                                    avatar: item.avatar,
+                                    bio: item.bio,
+                                    role: item.role,
+                                  });
+                                  setSyncedFollowingList(res.nextList);
+                                }}
+                                className={
+                                  isAlreadyFollowed
+                                    ? 'custom-bg px-4 py-2 border border-rose-200 text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl text-xs font-bold transition cursor-pointer text-center'
+                                    : 'px-4 py-2 border border-pink-500 text-white bg-[#ff2d85] hover:bg-pink-600 rounded-xl text-xs font-bold transition cursor-pointer text-center shadow-2xs'
+                                }
+                              >
+                                {isAlreadyFollowed ? 'Dejar de seguir' : 'Seguir'}
+                              </button>
+                              {isGlobalSearch && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewFriendProfile(item)}
+                                  className="px-4 py-2 border border-slate-200 text-slate-900 bg-white hover:bg-slate-50 rounded-xl text-xs font-black uppercase tracking-wider transition cursor-pointer text-center"
+                                >
+                                  VER PERFIL
+                                </button>
+                              )}
+                            </>
                           ) : (
                             <>
                               <button
@@ -12597,7 +12818,9 @@ export default function ModelFacebookProfile({
                         </div>
                       </div>
                     );
-                  });
+                  })}
+                    </>
+                  );
                 })()}
               </div>
             </div>
@@ -12860,28 +13083,34 @@ export default function ModelFacebookProfile({
                 </div>
                 
                 {activeSettingsTab === 'profile' && (
-                  <div className="space-y-4 animate-fade-in text-xs">
-                    <div className="border-b border-slate-100 pb-3">
-                      <div className="w-full flex items-center justify-center gap-2 pt-1 mb-8 sm:mb-10 text-center">
-                        <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-rose-500 shrink-0" />
-                        <h3 className="text-base sm:text-lg md:text-xl font-black text-rose-600 tracking-tight font-sans">
+                  <div className="space-y-5 animate-fade-in">
+                    {/* Cabecera Elegante en Rosa */}
+                    <div className="border-b-[1.5px] border-[#ec176f]/75 pb-4">
+                      <div className="w-full flex items-center justify-center gap-3.5 sm:gap-4 pt-1 mb-6 sm:mb-8">
+                        <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-[#ec176f] shrink-0 stroke-[1.8]" />
+                        <span className="h-10 sm:h-12 w-[1.5px] bg-[#ec176f]/65 shrink-0" aria-hidden="true" />
+                        <h3 className="text-lg sm:text-2xl font-extrabold text-[#ec176f] tracking-tight leading-snug text-center max-w-lg text-balance">
                           Completa todo tu perfil para activar tu cuenta de modelo.
                         </h3>
                       </div>
-                      <h4 className="text-sm font-black text-slate-850">Editar Perfil</h4>
-                      <p className="text-[10px] text-slate-400 mt-0.5">Actualiza tus detalles públicos y de contacto.</p>
+                      <h4 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
+                        Editar Perfil
+                      </h4>
+                      <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                        Actualiza tus detalles públicos y de contacto.
+                      </p>
                     </div>
 
-                    <div className="space-y-3">
-                      {/* Imagen de Perfil con Uploader */}
-                      <div className="flex items-center gap-4 p-3 bg-slate-50 border border-slate-100 rounded-2xl mb-4">
-                        <div className="relative group shrink-0">
+                    <div className="space-y-5 pt-1">
+                      {/* Tarjeta de Foto de Perfil con borde rosa y botón pill */}
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 p-4 sm:p-5 bg-[#fff8fb] border border-[#f26da3] rounded-[22px]">
+                        <div className="relative group shrink-0 self-start sm:self-center">
                           <img
                             src={editingAvatar || undefined}
                             alt="Avatar de Edición"
-                            className="w-16 h-16 rounded-full object-cover border-2 border-white shadow-md bg-slate-200"
+                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-2 ring-[#ec176f] border-2 border-white shadow-sm bg-slate-100"
                           />
-                          <label className="absolute inset-0 bg-black/40 hover:bg-black/50 rounded-full flex items-center justify-center text-white text-[9px] font-bold cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity">
+                          <label className="absolute inset-0 bg-black/45 hover:bg-black/55 rounded-full flex items-center justify-center text-white text-[10px] font-bold cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity">
                             <span>Cambiar</span>
                             <input
                               type="file"
@@ -12901,12 +13130,16 @@ export default function ModelFacebookProfile({
                             />
                           </label>
                         </div>
-                        <div className="space-y-1">
-                          <span className="block text-xs font-bold text-slate-800">Foto de Perfil</span>
-                          <span className="block text-[9px] text-slate-400 leading-tight">Sube una foto JPG, PNG o GIF. El tamaño se ajustará automáticamente.</span>
-                          
-                          <label className="inline-flex items-center gap-1 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-lg text-[10px] font-bold border border-slate-200 cursor-pointer shadow-3xs transition active:scale-95 mt-1 select-none">
-                            <Upload className="w-3 h-3 text-indigo-500" />
+                        <div className="space-y-1.5 min-w-0">
+                          <span className="block text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                            Foto de Perfil
+                          </span>
+                          <span className="block text-xs sm:text-[13px] text-slate-500 leading-snug">
+                            Sube una foto JPG, PNG o GIF. El tamaño se ajustará automáticamente.
+                          </span>
+
+                          <label className="inline-flex items-center gap-2 bg-[#ec176f] hover:bg-[#d61262] text-white px-5 py-2 rounded-full text-xs sm:text-sm font-semibold cursor-pointer shadow-sm hover:shadow transition-all active:scale-95 mt-2 select-none whitespace-nowrap">
+                            <UploadCloud className="w-4 h-4 text-white shrink-0" />
                             <span>Seleccionar archivo</span>
                             <input
                               type="file"
@@ -12928,75 +13161,112 @@ export default function ModelFacebookProfile({
                         </div>
                       </div>
 
+                      {/* NOMBRE COMPLETO */}
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-550 uppercase mb-1">Nombre Completo:</label>
-                        <input
-                          type="text"
-                          value={editingName}
-                          onChange={(e) => setEditingName(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-xs focus:outline-none focus:border-indigo-500 font-medium text-slate-850"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-550 uppercase mb-1">Nombre de Usuario (Slug):</label>
-                        <div className="relative">
-                          <span className="absolute left-4 top-2 text-slate-400 font-mono">@</span>
+                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
+                          <span>Nombre Completo:</span>
+                          <span className="text-[#ec176f]">*</span>
+                        </label>
+                        <div className="relative flex items-center">
+                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
+                            <User className="w-[18px] h-[18px] stroke-[2]" />
+                          </span>
                           <input
                             type="text"
-                            value={editingUsername}
-                            onChange={(e) => setEditingUsername(e.target.value)}
-                            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-4 py-2 text-xs focus:outline-none focus:border-indigo-500 font-mono text-indigo-700"
+                            value={editingName}
+                            onChange={(e) => setEditingName(e.target.value)}
+                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
                           />
                         </div>
                       </div>
 
+                      {/* NOMBRE DE USUARIO (SLUG) */}
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-550 uppercase mb-1">Firma de moda / Agencia:</label>
-                        <input
-                          type="text"
-                          value={editingFashionAgency}
-                          onChange={(e) => setEditingFashionAgency(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 text-xs focus:outline-none focus:border-indigo-500 font-medium text-slate-850"
-                          placeholder="Por ejemplo: Ford Models, Victoria's Secret, Elite, etc."
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-550 uppercase mb-1">Biografía del Perfil:</label>
-                        <textarea
-                          rows={4}
-                          value={editingBio}
-                          onChange={(e) => setEditingBio(e.target.value)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs focus:outline-none focus:border-indigo-500 font-medium text-slate-800 leading-relaxed"
-                          placeholder="Escribe tu biografía comercial para patrocinadores..."
-                        />
-                      </div>
-
-                      {/* 🔗 Contenedor para poner el link de la página web que tenga el usuario (sincronizado con z.png) */}
-                      <div>
-                        <label className="block text-[10px] font-bold text-slate-550 uppercase mb-1">
-                          Página Web / Link Oficial (Enlace en Bio):
+                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
+                          <span>Nombre de Usuario (Slug):</span>
+                          <span className="text-[#ec176f]">*</span>
                         </label>
                         <div className="relative flex items-center">
-                          <span className="absolute left-3.5 text-[#ff2d85] pointer-events-none">
-                            <Link className="w-3.5 h-3.5 text-[#ff2d85]" />
+                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
+                            <AtSign className="w-[18px] h-[18px] stroke-[2.2]" />
+                          </span>
+                          <input
+                            type="text"
+                            value={editingUsername}
+                            onChange={(e) => setEditingUsername(e.target.value)}
+                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
+                          />
+                        </div>
+                      </div>
+
+                      {/* FIRMA DE MODA / AGENCIA */}
+                      <div>
+                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
+                          <span>Firma de moda / Agencia:</span>
+                          <span className="text-[#ec176f]">*</span>
+                        </label>
+                        <div className="relative flex items-center">
+                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
+                            <Gem className="w-[18px] h-[18px] stroke-[2]" />
+                          </span>
+                          <input
+                            type="text"
+                            value={editingFashionAgency}
+                            onChange={(e) => setEditingFashionAgency(e.target.value)}
+                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
+                            placeholder="Por ejemplo: Ford Models, Victoria's Secret, Elite, etc."
+                          />
+                        </div>
+                      </div>
+
+                      {/* BIOGRAFÍA DEL PERFIL */}
+                      <div>
+                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
+                          <span>Biografía del Perfil:</span>
+                          <span className="text-[#ec176f]">*</span>
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-4 top-3.5 text-[#ec176f] pointer-events-none">
+                            <FileText className="w-[18px] h-[18px] stroke-[2]" />
+                          </span>
+                          <textarea
+                            rows={4}
+                            value={editingBio}
+                            onChange={(e) => setEditingBio(e.target.value)}
+                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-2xl pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 leading-relaxed transition-colors"
+                            placeholder="Escribe tu biografía comercial para patrocinadores..."
+                          />
+                        </div>
+                      </div>
+
+                      {/* PÁGINA WEB / LINK OFICIAL (ENLACE EN BIO) */}
+                      <div>
+                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
+                          <span>Página Web / Link Oficial (Enlace en Bio):</span>
+                          <span className="text-[#ec176f]">*</span>
+                        </label>
+                        <div className="relative flex items-center">
+                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
+                            <Link className="w-[18px] h-[18px] stroke-[2.2]" />
                           </span>
                           <input
                             type="text"
                             value={editingWebsite}
                             onChange={(e) => setEditingWebsite(e.target.value)}
-                            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs focus:outline-none focus:border-rose-500 font-medium text-slate-850"
+                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
                             placeholder="adrianalima.com/runway-vip... o https://tuweb.com"
                           />
                         </div>
-                        <span className="text-[9.5px] text-slate-400 font-medium mt-1 block">
-                          Este link aparecerá automáticamente con el icono de enlace debajo de tu biografía y sincronizado en todo el portal.
-                        </span>
+                        <div className="flex items-start gap-2.5 mt-2.5">
+                          <Info className="w-5 h-5 text-[#ec176f] shrink-0 mt-0.5 stroke-[2]" />
+                          <span className="text-xs sm:text-[13px] text-slate-600 font-normal leading-snug">
+                            Este link aparecerá automáticamente con el icono de enlace debajo de tu biografía y sincronizado en todo el portal.
+                          </span>
+                        </div>
                       </div>
 
                       {/* Botón Guardar Cambios centrado encima del contenedor de redes sociales */}
-                      <div className="flex justify-center items-center pt-3 pb-2 my-3 border-b border-slate-100 w-full">
+                      <div className="flex justify-center items-center pt-4 pb-3 my-3 border-b border-pink-100 w-full">
                         <button
                           type="button"
                           onClick={() => {
@@ -13057,11 +13327,10 @@ export default function ModelFacebookProfile({
                             }, 3500);
                             showSocialToast("✅ ¡Cambios guardados con éxito!");
                           }}
-                          style={{ backgroundColor: '#ffffff', color: '#ff2d85' }}
-                          className="custom-bg px-8 py-3 bg-white hover:bg-pink-50/70 active:bg-pink-100/60 text-[#ff2d85] font-black text-xs sm:text-sm uppercase tracking-wider rounded-2xl transition-all cursor-pointer shadow-sm hover:shadow-md border border-pink-200 hover:border-pink-400 active:scale-95 flex items-center justify-center gap-2.5 select-none"
+                          className="px-8 py-3 bg-[#ec176f] hover:bg-[#d61262] active:bg-[#be0e56] text-white font-bold text-xs sm:text-sm uppercase tracking-wider rounded-full transition-all cursor-pointer shadow-sm hover:shadow-md active:scale-95 flex items-center justify-center gap-2.5 select-none whitespace-nowrap"
                         >
-                          <Check className="w-5 h-5 stroke-[3] text-[#ff2d85]" style={{ color: '#ff2d85' }} />
-                          <span className="text-[#ff2d85]" style={{ color: '#ff2d85' }}>Guardar cambios</span>
+                          <Check className="w-5 h-5 stroke-[2.8] text-white" />
+                          <span>Guardar cambios</span>
                         </button>
                       </div>
 
@@ -13084,28 +13353,6 @@ export default function ModelFacebookProfile({
 
                           {/* 2. Capa Interactiva de Entradas y Botones superpuestos con precisión milimétrica */}
                           <div className="absolute inset-0 w-full h-full">
-                            
-                            {/* --- CONTENEDOR 1 SUPERIOR: REDES SOCIALES OFICIALES DEL MODELO CON FONDO BLANCO --- */}
-                            <div 
-                              style={{ top: '3.6%', left: '4.2%', width: '91.6%', height: '13%' }}
-                              className="absolute bg-white rounded-full px-4 sm:px-6 flex items-center justify-between shadow-xs border border-pink-200/90 z-10 select-none"
-                            >
-                              <div className="flex items-center gap-2 sm:gap-3">
-                                <div className="w-1 h-4 sm:h-5 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-600 rounded-full" />
-                                <span className="text-[clamp(11px,1.5vw,18px)] font-serif font-black tracking-wide">
-                                  <span className="text-slate-800">REDES SOCIALES </span>
-                                  <span className="text-[#ff2d85]">OFICIALES </span>
-                                  <span className="text-slate-800">DEL MODELO:</span>
-                                </span>
-                              </div>
-
-                              {/* Pin de oro con diamante decorativo en el lateral derecho */}
-                              <div className="flex items-center gap-2 pr-2 sm:pr-4">
-                                <div className="w-10 sm:w-24 h-0.5 bg-gradient-to-r from-transparent via-amber-300 to-amber-500 rounded-full" />
-                                <span className="text-xs sm:text-sm select-none">💎</span>
-                              </div>
-                            </div>
-
                             {/* --- FILA 1: INSTAGRAM EDITABLE --- */}
                             <label
                               htmlFor="social-panel-instagram"
@@ -16455,19 +16702,17 @@ function ModelStoryLightbox({
                       {currentActiveSubStory.time || '10 h'}
                     </span>
                   </div>
-                  {/* Charming song and Online status indicator */}
+                  {/* Online status indicator */}
                   <div className="flex items-center gap-1 mt-0.5 text-white/90 text-[8.5px] font-bold tracking-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                     {isOnlineUser(currentActiveSubStory.username || currentActiveSubStory.name || currentActiveSubStory.title || '') ? (
                       <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-pink-600/90 text-white font-extrabold text-[7.5px] tracking-wider uppercase leading-none scale-90">
-                        🟢 EN DIRECTO
+                        🟢 ONLINE
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-xs bg-zinc-700/90 text-white font-extrabold text-[7.5px] tracking-wider uppercase leading-none scale-90">
                         📸 HISTORIA
                       </span>
                     )}
-                    <span className="text-rose-400 text-[9px] animate-pulse font-bold">♪</span>
-                    <span className="truncate max-w-[90px]" title="Amr Diab • Gamila (feat. Jana Diab)">Amr Diab • Gamila</span>
                   </div>
                 </div>
               </div>

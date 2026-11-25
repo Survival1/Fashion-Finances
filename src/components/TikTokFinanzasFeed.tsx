@@ -40,6 +40,13 @@ import {
   Plus,
   Trophy
 } from 'lucide-react';
+import {
+  buildParaTiVoteEntry,
+  upsertSyncedCastingVotes,
+  fetchSyncedCastingVotesFromServer,
+  CASTING_VOTES_SYNC_EVENT,
+  SyncedCastingVoteEntry
+} from '../utils/castingVotesSync';
 import { 
   TRABAJADORES_USERS, 
   FINANZAS_USERS, 
@@ -51,6 +58,7 @@ import {
 } from './CastingLiveSection';
 import pearlHeelsBg from '../assets/images/pearl_heels_bg_1794559301641.jpg';
 import { SoundTrackSheetModal, SoundVideoReference } from './SoundTrackSheetModal';
+import VideoShareModal, { ShareableVideoInfo } from './VideoShareModal';
 import { clearAllContestParticipationStorage } from '../utils/roundsDatabase';
 
 const CHANNELS_LIST = [
@@ -1459,11 +1467,74 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     } catch (_) {}
     return {};
   });
+
+  // Synchronize Para Ti (Fashion Feed) video votes with Registro de Votos
+  useEffect(() => {
+    if (!Array.isArray(channelUploadedVideos) || channelUploadedVideos.length === 0) return;
+    const entries = channelUploadedVideos.map((vid) => {
+      const mapped = channelVideoLikesMap[vid.id];
+      const count = mapped ? mapped.count : (vid.likes || 0);
+      return buildParaTiVoteEntry(vid, count);
+    });
+    upsertSyncedCastingVotes(entries);
+  }, [channelUploadedVideos, channelVideoLikesMap]);
+
+  useEffect(() => {
+    const applySyncedEntries = (entries: SyncedCastingVoteEntry[]) => {
+      if (!Array.isArray(entries) || entries.length === 0) return;
+      setChannelVideoLikesMap((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const item of entries) {
+          if (item.source !== 'para_ti' || !item.id.startsWith('para-ti-')) continue;
+          const vidId = item.id.slice('para-ti-'.length);
+          const existing = next[vidId];
+          if (existing && existing.count !== item.votesObtained) {
+            next[vidId] = { ...existing, count: item.votesObtained };
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    fetchSyncedCastingVotesFromServer().then(applySyncedEntries).catch(() => {});
+
+    const onSyncEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (Array.isArray(detail)) applySyncedEntries(detail);
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === 'coll_casting_live_likes_map' && ev.newValue) {
+        try {
+          const parsed = JSON.parse(ev.newValue);
+          if (parsed && typeof parsed === 'object') setChannelVideoLikesMap(parsed);
+        } catch (_) {}
+      }
+    };
+    window.addEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
   const [channelVideoCommentsOpen, setChannelVideoCommentsOpen] = useState<boolean>(false);
   const [channelVideoNewComment, setChannelVideoNewComment] = useState<string>('');
   const [channelVideoReplyingTo, setChannelVideoReplyingTo] = useState<{ id: string; user: string } | null>(null);
   const [showChannelVideoEmojiPicker, setShowChannelVideoEmojiPicker] = useState<boolean>(false);
-  const [channelVideoCommentsMap, setChannelVideoCommentsMap] = useState<Record<string, any[]>>({});
+  const [channelVideoCommentsMap, setChannelVideoCommentsMap] = useState<Record<string, any[]>>(() => {
+    try {
+      const raw = localStorage.getItem('ff_channel_video_comments_map');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return {};
+  });
+  const channelVideoCommentInputRef = useRef<HTMLInputElement | null>(null);
+  const channelVideoCommentsListRef = useRef<HTMLDivElement | null>(null);
   const [channelFollowedCreatorsMap, setChannelFollowedCreatorsMap] = useState<Record<string, boolean>>({});
   const [channelVideoShareToast, setChannelVideoShareToast] = useState<string | null>(null);
   const [channelVideoFavoritesMap, setChannelVideoFavoritesMap] = useState<Record<string, { count: number; userFavorited: boolean }>>(() => {
@@ -1483,6 +1554,15 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   const [channelVideosProgressMap, setChannelVideosProgressMap] = useState<Record<string, number>>({});
   const channelVideoCardRef = useRef<HTMLDivElement | null>(null);
   const lastChannelWheelTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (channelVideoCommentsOpen) {
+      const timer = setTimeout(() => {
+        channelVideoCommentInputRef.current?.focus();
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+  }, [channelVideoCommentsOpen, activeCommentsVideoId]);
 
   // Auto-sync uploaded videos from z.png via event and storage & reproducción directa al publicar
   useEffect(() => {
@@ -1803,6 +1883,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     } catch (_) {}
 
     setChannelVideoLikesMap(updatedMap);
+    upsertSyncedCastingVotes([buildParaTiVoteEntry(video, nextCount)]);
     window.dispatchEvent(new Event('ranking_likes_updated'));
 
     if (nextLiked) {
@@ -1815,7 +1896,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     if (!textToSend) return;
     const newCommentObj = {
       id: `comm-${Date.now()}`,
-      user: userProfile?.name || 'Usuario Fashion',
+      user: userProfile?.username || userProfile?.name || 'Usuario Fashion',
       text: textToSend,
       date: 'Ahora mismo',
       avatar: userProfile?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150',
@@ -1825,12 +1906,25 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
 
     const existingComments = channelVideoCommentsMap[video.id] || video.comments || [];
     const updated = [newCommentObj, ...existingComments];
-    setChannelVideoCommentsMap(prev => ({ ...prev, [video.id]: updated }));
+    setChannelVideoCommentsMap(prev => {
+      const nextMap = { ...prev, [video.id]: updated };
+      try {
+        localStorage.setItem('ff_channel_video_comments_map', JSON.stringify(nextMap));
+      } catch (_) {}
+      return nextMap;
+    });
     if (directEmoji === undefined) {
       setChannelVideoNewComment('');
       setChannelVideoReplyingTo(null);
     }
     setShowChannelVideoEmojiPicker(false);
+
+    requestAnimationFrame(() => {
+      if (channelVideoCommentsListRef.current) {
+        channelVideoCommentsListRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      channelVideoCommentInputRef.current?.focus();
+    });
 
     try {
       const raw = localStorage.getItem('coll_casting_live_videos');
@@ -1847,10 +1941,16 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     } catch (e) {}
   };
 
-  const handleDeleteChannelVideoComment = (videoId: string, commentId: string) => {
-    const existing = channelVideoCommentsMap[videoId] || [];
+  const handleDeleteChannelVideoComment = (videoId: string, commentId: string, fallbackComments?: any[]) => {
+    const existing = channelVideoCommentsMap[videoId] || fallbackComments || [];
     const updated = existing.filter((c: any) => c.id !== commentId);
-    setChannelVideoCommentsMap(prev => ({ ...prev, [videoId]: updated }));
+    setChannelVideoCommentsMap(prev => {
+      const nextMap = { ...prev, [videoId]: updated };
+      try {
+        localStorage.setItem('ff_channel_video_comments_map', JSON.stringify(nextMap));
+      } catch (_) {}
+      return nextMap;
+    });
     if (channelVideoReplyingTo?.id === commentId) {
       setChannelVideoReplyingTo(null);
     }
@@ -1943,75 +2043,50 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     handleChannelVideoTogglePlayPause();
   };
 
+  const [shareModalVideo, setShareModalVideo] = useState<ShareableVideoInfo | null>(null);
+  const [channelVideoSharesMap, setChannelVideoSharesMap] = useState<Record<string, number>>({});
+
   const handleShareChannelVideo = (video: ChannelUploadedVideoItem) => {
-    try {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(video.videoUrl || window.location.href);
-      }
-    } catch (e) {}
-
     const v = video as any;
-    // Increment share counter
-    v.shares = (v.shares || 48) + 1;
-
-    // Build complete video package to share the entire video on the capture page (image.png)
-    const sharedItem = {
+    setShareModalVideo({
       id: v.id || `shared-${Date.now()}`,
       title: v.title || `Vídeo de @${v.username || 'sofia_sensations'}`,
-      description: v.description || 'Vídeo entero de pasarela compartido desde el canal en directo.',
+      description: v.description || 'Vídeo de Fashion Finances',
       videoUrl: v.videoUrl || 'https://assets.mixkit.co/videos/preview/mixkit-fashion-model-in-neon-light-40018-large.mp4',
-      poster: v.thumbnail || v.avatar,
       thumbnail: v.thumbnail || v.avatar,
-      avatar: v.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150',
+      poster: v.thumbnail || v.avatar,
       username: v.username || 'sofia_sensations',
       name: v.name || v.username || 'Sofía Sensations',
-      music: v.music || 'Aesthetic Synthwave - LoFi Collective',
-      views: (v.views || 1420) + 1,
-      shares: v.shares || 49,
-      likes: v.likes || 1200,
-      sharedAt: new Date().toISOString(),
-      category: currentChannel || 'Fashion'
+    });
+  };
+
+  const handleConfirmShareChannelVideo = (
+    videoInfo: ShareableVideoInfo,
+    platform: 'instagram' | 'facebook' | 'tiktok' | 'whatsapp' | 'copy'
+  ) => {
+    const vidId = videoInfo.id || '';
+    if (vidId) {
+      setChannelVideoSharesMap((prev) => {
+        const matched = channelUploadedVideos.find((item) => item.id === vidId) as any;
+        const base = prev[vidId] ?? (matched?.shares || 48);
+        return { ...prev, [vidId]: base + 1 };
+      });
+      setChannelUploadedVideos((prev) =>
+        prev.map((item) =>
+          item.id === vidId ? { ...item, shares: (item.shares || 48) + 1 } : item
+        )
+      );
+    }
+
+    const platformNames: Record<string, string> = {
+      instagram: 'Instagram',
+      facebook: 'Facebook',
+      tiktok: 'TikTok',
+      whatsapp: 'WhatsApp',
+      copy: 'el portapapeles',
     };
-
-    try {
-      localStorage.setItem('shared_full_video_image_png', JSON.stringify(sharedItem));
-      localStorage.setItem('project_shared_full_video', JSON.stringify(sharedItem));
-
-      const storedMediaRaw = localStorage.getItem('custom_project_media');
-      const storedMedia = storedMediaRaw ? JSON.parse(storedMediaRaw) : {};
-      const newMediaItem = {
-        id: `shared-video-${Date.now()}`,
-        type: 'video',
-        url: sharedItem.videoUrl,
-        title: sharedItem.title
-      };
-      storedMedia['default'] = [newMediaItem, ...(storedMedia['default'] || []).filter((m: any) => m.url !== newMediaItem.url)];
-      localStorage.setItem('custom_project_media', JSON.stringify(storedMedia));
-
-      const existingRaw = localStorage.getItem('user_shared_videos');
-      const existingList = existingRaw ? JSON.parse(existingRaw) : [];
-      const filtered = existingList.filter((item: any) => item.id !== sharedItem.id);
-      const updated = [sharedItem, ...filtered];
-      localStorage.setItem('user_shared_videos', JSON.stringify(updated));
-    } catch (_) {}
-
-    window.dispatchEvent(new CustomEvent('channel-video-shared', { detail: sharedItem }));
-    window.dispatchEvent(new CustomEvent('channel-video-shared-to-image-page', { detail: sharedItem }));
-    window.dispatchEvent(new CustomEvent('video-shared-to-image-page', { detail: sharedItem }));
-
-    // 🎯 Abrir y compartir el vídeo entero en la página de la captura image.png (Mesa de Votación y Proyectos)
-    setShowVotingProjectsModal(true);
-    if (setVotingProjectSlideIndex) {
-      setVotingProjectSlideIndex(0);
-    }
-    if (selectedFinanzasUser && setActiveFinanzasPopupUser) {
-      setActiveFinanzasPopupUser(selectedFinanzasUser);
-    }
-
-    setChannelVideoShareToast('¡Vídeo entero compartido con éxito en la página de la captura (image.png)! 🎬');
-    setTimeout(() => {
-      setChannelVideoShareToast(null);
-    }, 2800);
+    setChannelVideoShareToast(`Vídeo compartido en ${platformNames[platform] || platform}`);
+    setTimeout(() => setChannelVideoShareToast(null), 3200);
   };
 
   // 🏷️ Helper para normalizar la categoría del vídeo con las categorías exactas de la captura z.png
@@ -2157,7 +2232,10 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       target.closest('#podium-results-screen') ||
       target.closest('#ten-windows-live-modal') ||
       target.closest('#participants-round-table-panel') ||
-      target.closest('#in-channel-comments-window')
+      target.closest('#in-channel-comments-window') ||
+      target.closest('[id^="channel-video-comments-drawer-"]') ||
+      target.closest('[id^="live-exposition-comments-"]') ||
+      target.closest('[id^="normal-card-comments-"]')
     ) {
       return;
     }
@@ -2204,7 +2282,10 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       target.closest('#voting-projects-scrollable-container') ||
       target.closest('[id^="voting-projects-in-channel"]') ||
       target.closest('#ten-windows-live-modal') ||
-      target.closest('#in-channel-comments-window')
+      target.closest('#in-channel-comments-window') ||
+      target.closest('[id^="channel-video-comments-drawer-"]') ||
+      target.closest('[id^="live-exposition-comments-"]') ||
+      target.closest('[id^="normal-card-comments-"]')
     ) {
       return;
     }
@@ -2244,7 +2325,11 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       target.closest('#podium-scrollable-content-wrapper') ||
       target.closest('#podium-results-screen') ||
       target.closest('#ten-windows-live-modal') ||
-      target.closest('#in-channel-comments-window')
+      target.closest('#in-channel-comments-window') ||
+      target.closest('[id^="channel-video-comments-drawer-"]') ||
+      target.closest('[id^="live-exposition-comments-"]') ||
+      target.closest('[id^="normal-card-comments-"]') ||
+      target.closest('input, textarea, button, form')
     ) {
       touchStartYRef.current = null;
       return;
@@ -4339,6 +4424,10 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   // Keyboard navigation up / down
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || (activeEl as HTMLElement).isContentEditable)) {
+        return;
+      }
       if (e.key === 'Escape' && effectiveCameraFullscreen) {
         handleStopPresenterLiveCam();
       } else if (e.key === 'ArrowDown') {
@@ -4672,6 +4761,8 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
               }
             }}
             onWheel={(e) => {
+              const target = e.target as HTMLElement | null;
+              if (target?.closest('[id^="channel-video-comments-drawer-"]')) return;
               const now = Date.now();
               if (now - lastChannelWheelTimeRef.current < 280) return;
               if (Math.abs(e.deltaY) > 15) {
@@ -5029,6 +5120,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                               }
                             } catch (_) {}
                             setChannelVideoLikesMap(updatedMap);
+                            upsertSyncedCastingVotes([buildParaTiVoteEntry(currentVid, wasLiked ? cur.count : cur.count + 1)]);
                             window.dispatchEvent(new Event('ranking_likes_updated'));
                             window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
                               detail: { emoji, icon: emoji, pureEmoji: true, x: e.clientX, y: e.clientY }
@@ -5109,7 +5201,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                     <Share2 className="w-4 h-4 text-white" />
                   </button>
                   <span className="text-[10px] font-bold text-white mt-1 drop-shadow-md">
-                    {currentVid.shares || 48}
+                    {channelVideoSharesMap[currentVid.id] ?? (currentVid.shares || 48)}
                   </span>
                 </div>
 
@@ -5223,42 +5315,63 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
               />
             </div>
 
+            {/* 🔗 Ventana Compartir Vídeo dentro de la pantalla del teléfono */}
+            <VideoShareModal
+              embedded={true}
+              isOpen={Boolean(shareModalVideo && shareModalVideo.id === currentVid.id)}
+              video={shareModalVideo}
+              onClose={() => setShareModalVideo(null)}
+              onShared={(platform) => {
+                if (shareModalVideo) {
+                  handleConfirmShareChannelVideo(shareModalVideo, platform);
+                }
+              }}
+            />
+
             {/* 💬 Slide-up Comments Drawer */}
             {isCardCommentsOpen && (
               <div
-                className={`absolute inset-x-0 bottom-0 z-50 bg-white/98 backdrop-blur-md rounded-t-3xl border-t border-slate-200/90 shadow-[0_-15px_45px_rgba(0,0,0,0.45)] flex flex-col p-3 sm:p-3.5 text-slate-900 animate-slide-up-tiktok pointer-events-auto transition-all duration-300 ${
+                className={`absolute inset-x-0 bottom-0 z-[180] bg-white/98 backdrop-blur-md rounded-t-3xl border-t-2 border-pink-200/90 shadow-[0_-18px_48px_rgba(15,23,42,0.38)] flex flex-col p-3.5 sm:p-4 text-slate-900 animate-slide-up-tiktok pointer-events-auto select-text cursor-auto transition-all duration-300 ${
                   showChannelVideoEmojiPicker
-                    ? 'min-h-[350px] max-h-[75%]'
+                    ? 'min-h-[370px] max-h-[78%]'
                     : commentsList.length === 0
-                    ? 'min-h-[220px] max-h-[30%] sm:max-h-[240px]'
+                    ? 'min-h-[240px] max-h-[38%] sm:max-h-[260px]'
                     : commentsList.length === 1
-                    ? 'min-h-[250px] max-h-[38%] sm:max-h-[270px]'
+                    ? 'min-h-[270px] max-h-[44%] sm:max-h-[300px]'
                     : commentsList.length === 2
-                    ? 'min-h-[280px] max-h-[46%] sm:max-h-[330px]'
+                    ? 'min-h-[310px] max-h-[54%] sm:max-h-[360px]'
                     : commentsList.length === 3
-                    ? 'min-h-[320px] max-h-[56%] sm:max-h-[390px]'
-                    : 'top-1/3 max-h-[67%]'
+                    ? 'min-h-[350px] max-h-[62%] sm:max-h-[420px]'
+                    : 'top-1/3 max-h-[70%]'
                 }`}
                 onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onTouchMove={(e) => e.stopPropagation()}
+                onTouchEnd={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
                 id={`channel-video-comments-drawer-${currentVid.id}`}
               >
                 {/* Header con título COMENTARIOS y botón cerrar */}
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 shrink-0">
+                <div className="flex items-center justify-between pb-2 border-b border-pink-100 shrink-0">
                   <div className="flex items-center gap-2">
-                    <MessageCircle className="w-4 h-4 text-rose-500" />
+                    <MessageCircle className="w-4 h-4 text-[#ff2d85]" />
                     <span className="text-xs font-black uppercase tracking-wider text-slate-900">
                       COMENTARIOS ({commentsList.length})
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.stopPropagation();
                       setChannelVideoCommentsOpen(false);
                       setActiveCommentsVideoId(null);
                       setChannelVideoReplyingTo(null);
                       setShowChannelVideoEmojiPicker(false);
                     }}
-                    className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 flex items-center justify-center transition cursor-pointer active:scale-95"
+                    className="w-7 h-7 rounded-full bg-slate-100 hover:bg-pink-50 text-slate-600 hover:text-[#ff2d85] flex items-center justify-center transition cursor-pointer active:scale-95"
                     title="Cerrar comentarios"
                   >
                     <X className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -5266,29 +5379,35 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 </div>
 
                 {/* List of comments - Ocupa solo el espacio necesario */}
-                <div className="flex-1 overflow-y-auto py-2 scrollbar-thin scrollbar-thumb-slate-300 pr-1 flex flex-col select-text min-h-0">
+                <div
+                  ref={channelVideoCommentsListRef}
+                  className="flex-1 overflow-y-auto py-2.5 scrollbar-thin scrollbar-thumb-slate-300 pr-1 flex flex-col select-text min-h-0"
+                >
                   {commentsList.length === 0 ? (
-                    <div className="text-center py-3 text-slate-400 text-xs my-auto">
+                    <div className="text-center py-4 text-slate-400 text-xs my-auto">
                       Sé el primero en comentar este vídeo de {getChannelCleanName(currentChannel)}.
                     </div>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="space-y-2.5">
                       {commentsList.map((c: any) => (
-                        <div key={c.id} className="flex items-start gap-2 text-left group/comment-item">
+                        <div key={c.id} className="flex items-start gap-2.5 text-left group/comment-item">
                           <img
                             src={c.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=100'}
                             alt={c.user}
-                            className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200 shadow-2xs mt-0.5"
+                            className="w-8 h-8 rounded-full object-cover shrink-0 border border-pink-200 shadow-2xs mt-0.5"
                           />
-                          <div className="flex-1 min-w-0 bg-slate-50 hover:bg-slate-100/90 p-2 sm:p-2.5 rounded-2xl border border-slate-200/80 shadow-3xs transition">
+                          <div className="flex-1 min-w-0 bg-[#fff9fb] hover:bg-[#fff2f7] p-2.5 rounded-2xl border border-pink-100/90 shadow-3xs transition">
                             <div className="flex items-center justify-between gap-1 mb-0.5">
-                              <span className="text-[11px] font-black text-rose-600 truncate">{c.user}</span>
+                              <span className="text-[11px] font-black text-[#ff2d85] truncate">{c.user}</span>
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-[9px] text-slate-400 font-mono">{c.date}</span>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteChannelVideoComment(currentVid.id, c.id)}
-                                  className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition cursor-pointer"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteChannelVideoComment(currentVid.id, c.id, commentsList);
+                                  }}
+                                  className="text-slate-400 hover:text-[#ff2d85] p-0.5 rounded transition cursor-pointer"
                                   title="Eliminar comentario"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -5296,20 +5415,22 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                               </div>
                             </div>
                             {c.replyTo && (
-                              <div className="text-[9px] text-slate-500 font-semibold mb-0.5 flex items-center gap-1">
+                              <div className="text-[9.5px] text-slate-500 font-semibold mb-0.5 flex items-center gap-1">
                                 <span>↩️</span>
-                                <span>En respuesta a <span className="text-rose-600 font-bold">@{c.replyTo}</span></span>
+                                <span>En respuesta a <span className="text-[#ff2d85] font-bold">@{c.replyTo}</span></span>
                               </div>
                             )}
-                            <p className="text-[11px] text-slate-800 break-words leading-snug font-medium">{c.text}</p>
+                            <p className="text-[11.5px] text-slate-800 break-words leading-snug font-medium">{c.text}</p>
                             
                             <div className="mt-1 flex items-center justify-end">
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   setChannelVideoReplyingTo({ id: c.id, user: c.user });
+                                  requestAnimationFrame(() => channelVideoCommentInputRef.current?.focus());
                                 }}
-                                className="text-[10px] text-slate-500 hover:text-rose-600 font-bold flex items-center gap-1 transition cursor-pointer"
+                                className="text-[10px] text-slate-500 hover:text-[#ff2d85] font-bold flex items-center gap-1 transition cursor-pointer"
                                 title={`Responder a @${c.user}`}
                               >
                                 <span>↩ Responder</span>
@@ -5323,120 +5444,151 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 </div>
 
                 {channelVideoReplyingTo && (
-                  <div className="flex items-center justify-between bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 text-[10px] text-rose-700 font-semibold mb-1 shrink-0">
-                    <span>Respondiendo a <strong>@{channelVideoReplyingTo.user}</strong></span>
+                  <div className="flex items-center justify-between bg-[#fff0f6] px-3 py-1.5 rounded-xl border border-pink-200 text-[10.5px] text-[#be185d] font-semibold mb-2 shrink-0">
+                    <span className="truncate">Respondiendo a <strong>@{channelVideoReplyingTo.user}</strong></span>
                     <button
                       type="button"
-                      onClick={() => setChannelVideoReplyingTo(null)}
-                      className="text-rose-500 hover:text-rose-800 text-xs font-bold"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setChannelVideoReplyingTo(null);
+                        channelVideoCommentInputRef.current?.focus();
+                      }}
+                      className="text-[#ff2d85] hover:text-[#9d174d] text-xs font-bold p-0.5 cursor-pointer"
+                      title="Cancelar respuesta"
                     >
                       ✕
                     </button>
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-slate-100 flex items-center gap-2 shrink-0">
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => setShowChannelVideoEmojiPicker(!showChannelVideoEmojiPicker)}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer text-base ${
-                        showChannelVideoEmojiPicker
-                          ? 'bg-rose-100 text-rose-600 ring-2 ring-rose-400'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                      }`}
-                      title={showChannelVideoEmojiPicker ? "Cerrar emojis" : "Insertar emoji"}
-                    >
-                      😊
-                    </button>
-
-                    {showChannelVideoEmojiPicker && (
-                      <div 
-                        className="absolute bottom-11 left-0 bg-white/98 backdrop-blur-xl border border-rose-200/90 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.22)] p-3 w-[275px] sm:w-[295px] z-50 animate-scale-in text-left select-none ring-1 ring-black/5"
-                        onClick={(e) => e.stopPropagation()}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleAddChannelVideoComment(currentVid);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  className="pt-2.5 border-t border-pink-100/90 flex items-center gap-2 shrink-0 relative"
+                >
+                  {/* Contenedor principal unificado para introducir texto con diseño elegante en rosa */}
+                  <div
+                    onClick={() => channelVideoCommentInputRef.current?.focus()}
+                    className="flex-1 flex items-center gap-2 bg-[#fff5f9] hover:bg-white focus-within:bg-white rounded-full pl-1.5 pr-1.5 py-1.5 border-[1.5px] border-pink-300/90 focus-within:border-[#ff2d85] focus-within:ring-4 focus-within:ring-[#ff2d85]/15 shadow-[0_2px_12px_rgba(255,45,133,0.1)] transition-all min-w-0 cursor-text"
+                  >
+                    <div className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowChannelVideoEmojiPicker(!showChannelVideoEmojiPicker);
+                        }}
+                        className={`w-8 h-8 rounded-full flex items-center justify-center transition active:scale-95 cursor-pointer text-base ${
+                          showChannelVideoEmojiPicker
+                            ? 'bg-[#ff2d85]/15 text-[#ff2d85] ring-2 ring-[#ff2d85]/60'
+                            : 'bg-white hover:bg-pink-50 border border-pink-200/80 shadow-2xs'
+                        }`}
+                        title={showChannelVideoEmojiPicker ? "Cerrar emojis" : "Insertar emoji"}
                       >
-                        {/* Cabecera del contenedor de emojis */}
-                        <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-slate-100">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm">✨</span>
-                            <span className="text-[11px] font-black uppercase text-slate-800 tracking-wider font-sans">
-                              Emojis rápidos
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setShowChannelVideoEmojiPicker(false)}
-                            className="w-5 h-5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition cursor-pointer text-xs font-bold"
-                            title="Cerrar menú de emojis"
-                          >
-                            ✕
-                          </button>
-                        </div>
+                        😊
+                      </button>
 
-                        {/* Rejilla espaciosa y bien visible */}
-                        <div className="grid grid-cols-6 gap-1.5">
-                          {['❤️', '🔥', '👏', '😍', '✨', '💎', '👗', '👠', '👑', '💯', '🙌', '🎉', '🥂', '🌟', '💖', '🤩', '💃', '👍'].map((em) => (
+                      {showChannelVideoEmojiPicker && (
+                        <div 
+                          className="absolute bottom-12 left-0 bg-white/98 backdrop-blur-xl border border-pink-200/90 rounded-2xl shadow-[0_12px_40px_rgba(0,0,0,0.22)] p-3 w-[275px] sm:w-[295px] z-[200] animate-scale-in text-left select-none ring-1 ring-black/5"
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                        >
+                          {/* Cabecera del contenedor de emojis */}
+                          <div className="flex items-center justify-between pb-1.5 mb-2 border-b border-pink-100">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm">✨</span>
+                              <span className="text-[11px] font-black uppercase text-slate-800 tracking-wider font-sans">
+                                Emojis rápidos
+                              </span>
+                            </div>
                             <button
-                              key={em}
+                              type="button"
+                              onClick={() => setShowChannelVideoEmojiPicker(false)}
+                              className="w-5 h-5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex items-center justify-center transition cursor-pointer text-xs font-bold"
+                              title="Cerrar menú de emojis"
+                            >
+                              ✕
+                            </button>
+                          </div>
+
+                          {/* Rejilla espaciosa y bien visible */}
+                          <div className="grid grid-cols-6 gap-1.5">
+                            {['❤️', '🔥', '👏', '😍', '✨', '💎', '👗', '👠', '👑', '💯', '🙌', '🎉', '🥂', '🌟', '💖', '🤩', '💃', '👍'].map((em) => (
+                              <button
+                                key={em}
+                                type="button"
+                                onClick={() => {
+                                  setChannelVideoNewComment(prev => prev ? `${prev} ${em}` : em);
+                                  requestAnimationFrame(() => channelVideoCommentInputRef.current?.focus());
+                                }}
+                                className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-lg sm:text-xl rounded-xl hover:bg-pink-50 hover:scale-120 active:scale-95 transition-all cursor-pointer bg-slate-50/70 border border-slate-100 hover:border-pink-200 shadow-3xs"
+                                title={`Añadir ${em} al comentario`}
+                              >
+                                {em}
+                              </button>
+                            ))}
+                          </div>
+
+                          {/* Pie con sugerencia y botón de envío directo */}
+                          <div className="pt-2 mt-2 border-t border-pink-100 flex items-center justify-between gap-1">
+                            <span className="text-[9.5px] text-slate-400 font-medium truncate">
+                              Toca para añadir al texto
+                            </span>
+                            <button
                               type="button"
                               onClick={() => {
-                                setChannelVideoNewComment(prev => prev ? `${prev} ${em}` : em);
+                                handleAddChannelVideoComment(currentVid, '❤️');
+                                setShowChannelVideoEmojiPicker(false);
                               }}
-                              className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center text-lg sm:text-xl rounded-xl hover:bg-rose-50 hover:scale-120 active:scale-95 transition-all cursor-pointer bg-slate-50/70 border border-slate-100 hover:border-rose-200 shadow-3xs"
-                              title={`Añadir ${em} al comentario`}
+                              className="px-2 py-0.5 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#ff2d85] font-bold text-[9.5px] flex items-center gap-1 transition cursor-pointer border border-pink-200/80 active:scale-95 shadow-3xs shrink-0"
+                              title="Publicar ❤️ inmediatamente"
                             >
-                              {em}
+                              <span>⚡ Enviar ❤️</span>
                             </button>
-                          ))}
+                          </div>
                         </div>
+                      )}
+                    </div>
 
-                        {/* Pie con sugerencia y botón de envío directo */}
-                        <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between gap-1">
-                          <span className="text-[9.5px] text-slate-400 font-medium truncate">
-                            Toca para añadir al texto
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleAddChannelVideoComment(currentVid, '❤️');
-                              setShowChannelVideoEmojiPicker(false);
-                            }}
-                            className="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-[9.5px] flex items-center gap-1 transition cursor-pointer border border-rose-200/80 active:scale-95 shadow-3xs shrink-0"
-                            title="Publicar ❤️ inmediatamente"
-                          >
-                            <span>⚡ Enviar ❤️</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex-1 bg-slate-100 rounded-2xl flex items-center px-3 py-1.5 border border-slate-200 focus-within:border-rose-500 focus-within:bg-white transition min-w-0">
                     <input
+                      ref={channelVideoCommentInputRef}
                       type="text"
-                      placeholder="Añadir comentario..."
+                      autoComplete="off"
+                      placeholder={
+                        channelVideoReplyingTo
+                          ? `Responder a @${channelVideoReplyingTo.user}...`
+                          : 'Escribe tu comentario...'
+                      }
                       value={channelVideoNewComment}
                       onChange={(e) => setChannelVideoNewComment(e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                        e.stopPropagation();
+                        if (e.key === 'Enter' && !e.shiftKey) {
                           e.preventDefault();
                           handleAddChannelVideoComment(currentVid);
                         }
                       }}
-                      className="flex-1 bg-transparent text-slate-900 text-xs px-1.5 py-1 focus:outline-none placeholder:text-slate-400 min-w-0"
+                      className="flex-1 bg-transparent text-slate-900 text-xs sm:text-[13px] font-medium px-1.5 py-1 focus:outline-none placeholder:text-slate-400 min-w-0 select-text cursor-text"
                     />
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleAddChannelVideoComment(currentVid)}
-                    disabled={!channelVideoNewComment.trim()}
-                    className="p-2.5 bg-gradient-to-r from-rose-600 to-[#fe2c55] hover:from-rose-500 hover:to-pink-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-xl text-white font-bold transition active:scale-95 cursor-pointer shadow-md shrink-0 flex items-center justify-center"
-                    title="Publicar comentario"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                    <button
+                      type="submit"
+                      disabled={!channelVideoNewComment.trim()}
+                      className="custom-bg w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-tr from-[#e11470] via-[#ff2d85] to-[#ff5c9f] hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold transition-all active:scale-95 cursor-pointer shadow-[0_4px_12px_rgba(255,45,133,0.35)] shrink-0 flex items-center justify-center"
+                      title="Publicar comentario"
+                    >
+                      <Send className="w-3.5 h-3.5 sm:w-4 sm:h-4 translate-x-[0.5px] text-white" />
+                    </button>
+                  </div>
+                </form>
               </div>
             )}
 

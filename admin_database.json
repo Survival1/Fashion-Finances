@@ -22,7 +22,7 @@
       "id": "usr-investor-001",
       "name": "Ernesto V. S.",
       "username": "ernesto",
-      "email": "ernesto@fashionfinances.com",
+      "email": "ernesto.vs@inversorprivado.es",
       "role": "investor",
       "status": "active",
       "balance": 1250,
@@ -123,6 +123,132 @@
       "lastLogin": "2026-05-01T22:15:00Z",
       "patrocinadorId": "model-1",
       "notes": "Suspendido automáticamente por intento de duplicación de peticiones."
+    },
+    {
+      "id": "usr-derived-mruiz_design",
+      "name": "Mateo Ruiz",
+      "username": "mruiz_design",
+      "email": "mruiz_design@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-19T18:00:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
+    },
+    {
+      "id": "usr-derived-lvidal",
+      "name": "Lucas Vidal",
+      "username": "lvidal",
+      "email": "lvidal@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-17T16:30:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
+    },
+    {
+      "id": "usr-derived-elenacosta",
+      "name": "Elena Costa",
+      "username": "elenacosta",
+      "email": "elenacosta@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-17T16:30:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
+    },
+    {
+      "id": "usr-derived-valeriacruz",
+      "name": "Valeria Cruz",
+      "username": "valeriacruz",
+      "email": "valeriacruz@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-14T15:00:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
+    },
+    {
+      "id": "usr-derived-diegosanz",
+      "name": "Diego Sanz",
+      "username": "diegosanz",
+      "email": "diegosanz@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-14T15:00:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
+    },
+    {
+      "id": "usr-derived-sofiam",
+      "name": "Sofía Mendoza",
+      "username": "sofiam",
+      "email": "sofiam@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-10T11:00:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
+    },
+    {
+      "id": "usr-derived-camilavega",
+      "name": "Camila Vega",
+      "username": "camilavega",
+      "email": "camilavega@fashionfinances.com",
+      "role": "investor",
+      "status": "active",
+      "balance": 0,
+      "totalEarnings": 0,
+      "totalInvested": 0,
+      "totalCommissions": 0,
+      "avatar": "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200",
+      "verified": true,
+      "registeredAt": "2026-05-05T17:15:00.000Z",
+      "lastLogin": "2026-11-25T18:44:57.480Z",
+      "patrocinadorId": "model-1",
+      "notes": "Participante registrado en Round STREETWEAR & URBAN."
     }
   ],
   "projects": [
@@ -213,7 +339,7 @@
       "endDate": "2026-05-20T20:00:00Z",
       "votingPhaseActive": false,
       "totalPoolGathered": 100,
-      "commissionRate": 0.05
+      "commissionRate": 0.1
     },
     {
       "id": "sess-entrepreneurs-1",
@@ -226,7 +352,7 @@
       "endDate": "2026-05-20T21:00:00Z",
       "votingPhaseActive": true,
       "totalPoolGathered": 1000,
-      "commissionRate": 0.05
+      "commissionRate": 0.1
     },
     {
       "id": "sess-businessmen-1",
@@ -239,7 +365,7 @@
       "endDate": "2026-05-21T22:00:00Z",
       "votingPhaseActive": false,
       "totalPoolGathered": 8000,
-      "commissionRate": 0.05
+      "commissionRate": 0.1
     },
     {
       "id": "sess-topmodels-1",
@@ -252,7 +378,7 @@
       "endDate": "2026-05-22T22:00:00Z",
       "votingPhaseActive": false,
       "totalPoolGathered": 60000,
-      "commissionRate": 0.05
+      "commissionRate": 0.1
     },
     {
       "id": "sess-investors-1",
@@ -265,7 +391,7 @@
       "endDate": "2026-05-25T23:59:00Z",
       "votingPhaseActive": false,
       "totalPoolGathered": 400000,
-      "commissionRate": 0.05
+      "commissionRate": 0.1
     },
     {
       "id": "sess-millionaires-1",
@@ -278,7 +404,7 @@
       "endDate": "2026-06-01T23:59:00Z",
       "votingPhaseActive": false,
       "totalPoolGathered": 2000000,
-      "commissionRate": 0.05
+      "commissionRate": 0.1
     }
   ],
   "tickets": [
@@ -346,9 +472,1035 @@
     "allowRegistrations": true,
     "minEntryFee": 10,
     "votingDurationMinutes": 10,
-    "platformCommissionPercent": 5,
+    "platformCommissionPercent": 10,
     "escrowCustodyEnabled": true,
     "activeAnnouncementBanner": "✨ ¡Bienvenido a Fashion Finances! Rondas de financiación de moda abiertas con garantía Escrow.",
     "showAnnouncementBanner": true
-  }
+  },
+  "roundHistory": [
+    {
+      "id": "hist-street-6",
+      "sessionId": "sess-workers-1",
+      "editionNumber": 6,
+      "roundTitle": "Round STREETWEAR & URBAN",
+      "entryFee": 10,
+      "heldAt": "2026-05-19T18:00:00Z",
+      "completedAt": "2026-05-19T19:05:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100,
+      "winnerPrize": 80,
+      "sponsorReward": 10,
+      "platformCommission": 10,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Eco-Fashion Runway",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Eco-Fashion Runway",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Milano Vintage Denim",
+          "votes": 2
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Raw Canvas Street",
+          "votes": 1
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Urban Knit 26",
+          "votes": 1
+        },
+        {
+          "name": "Mateo Ruiz",
+          "username": "mruiz_design",
+          "projectTitle": "Concrete Sneakers",
+          "votes": 0
+        }
+      ]
+    },
+    {
+      "id": "hist-street-5",
+      "sessionId": "sess-workers-1",
+      "editionNumber": 5,
+      "roundTitle": "Round STREETWEAR & URBAN",
+      "entryFee": 10,
+      "heldAt": "2026-05-17T16:30:00Z",
+      "completedAt": "2026-05-17T17:35:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100,
+      "winnerPrize": 80,
+      "sponsorReward": 10,
+      "platformCommission": 10,
+      "winnerName": "Ernesto V. S.",
+      "winnerUsername": "ernesto",
+      "winnerAvatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Milano Vintage Denim",
+      "votesReceived": 5,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Milano Vintage Denim",
+          "votes": 5,
+          "isWinner": true
+        },
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Velvet Bomber Drop",
+          "votes": 3
+        },
+        {
+          "name": "Lucas Vidal",
+          "username": "lvidal",
+          "projectTitle": "Upcycled Cargo Lab",
+          "votes": 2
+        },
+        {
+          "name": "Elena Costa",
+          "username": "elenacosta",
+          "projectTitle": "Solar Dye Tees",
+          "votes": 0
+        }
+      ]
+    },
+    {
+      "id": "hist-street-4",
+      "sessionId": "sess-workers-1",
+      "editionNumber": 4,
+      "roundTitle": "Round STREETWEAR & URBAN",
+      "entryFee": 10,
+      "heldAt": "2026-05-14T15:00:00Z",
+      "completedAt": "2026-05-14T16:08:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100,
+      "winnerPrize": 80,
+      "sponsorReward": 10,
+      "platformCommission": 10,
+      "winnerName": "Clara Domínguez",
+      "winnerUsername": "clara_d",
+      "winnerAvatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Hemp & Denim Capsule",
+      "votesReceived": 4,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "isTie": true,
+      "coWinners": [
+        "Marcos Inversor"
+      ],
+      "status": "empate_repartido",
+      "participants": [
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Hemp & Denim Capsule",
+          "votes": 4,
+          "isWinner": true
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Neon Skate Archive",
+          "votes": 4,
+          "isWinner": true
+        },
+        {
+          "name": "Valeria Cruz",
+          "username": "valeriacruz",
+          "projectTitle": "Soho Patchwork",
+          "votes": 2
+        },
+        {
+          "name": "Diego Sanz",
+          "username": "diegosanz",
+          "projectTitle": "Mono Street Studio",
+          "votes": 0
+        }
+      ]
+    },
+    {
+      "id": "hist-street-3",
+      "sessionId": "sess-workers-1",
+      "editionNumber": 3,
+      "roundTitle": "Round STREETWEAR & URBAN",
+      "entryFee": 10,
+      "heldAt": "2026-05-10T11:00:00Z",
+      "completedAt": "2026-05-10T12:04:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100,
+      "winnerPrize": 80,
+      "sponsorReward": 10,
+      "platformCommission": 10,
+      "winnerName": "Marcos Inversor",
+      "winnerUsername": "marcos_inv",
+      "winnerAvatar": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Subway Utility Wear",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Subway Utility Wear",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Pink District Hoodie",
+          "votes": 3
+        },
+        {
+          "name": "Sofía Mendoza",
+          "username": "sofiam",
+          "projectTitle": "Recycled Nylon Drop",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-street-2",
+      "sessionId": "sess-workers-1",
+      "editionNumber": 2,
+      "roundTitle": "Round STREETWEAR & URBAN",
+      "entryFee": 10,
+      "heldAt": "2026-05-05T17:15:00Z",
+      "completedAt": "2026-05-05T18:20:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100,
+      "winnerPrize": 80,
+      "sponsorReward": 10,
+      "platformCommission": 10,
+      "winnerName": "Sophia Loren",
+      "winnerUsername": "sophialoren",
+      "winnerAvatar": "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Roma Street Couture",
+      "votesReceived": 7,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Roma Street Couture",
+          "votes": 7,
+          "isWinner": true
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Urban Selvedge 01",
+          "votes": 2
+        },
+        {
+          "name": "Camila Vega",
+          "username": "camilavega",
+          "projectTitle": "Berlin Raw Fleece",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-street-1",
+      "sessionId": "sess-workers-1",
+      "editionNumber": 1,
+      "roundTitle": "Round STREETWEAR & URBAN",
+      "entryFee": 10,
+      "heldAt": "2026-05-01T14:00:00Z",
+      "completedAt": "2026-05-01T15:02:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100,
+      "winnerPrize": 80,
+      "sponsorReward": 10,
+      "platformCommission": 10,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Genesis Streetwear Capsule",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Genesis Streetwear Capsule",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Organic Tee Atelier",
+          "votes": 3
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Denim Lab Alpha",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-casual-5",
+      "sessionId": "sess-entrepreneurs-1",
+      "editionNumber": 5,
+      "roundTitle": "Round CASUAL & LIFESTYLE",
+      "entryFee": 100,
+      "heldAt": "2026-05-19T12:00:00Z",
+      "completedAt": "2026-05-19T13:05:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000,
+      "winnerPrize": 800,
+      "sponsorReward": 100,
+      "platformCommission": 100,
+      "winnerName": "Marcos Inversor",
+      "winnerUsername": "marcos_inv",
+      "winnerAvatar": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Neo-Tokyo Techwear Capsule",
+      "votesReceived": 5,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Neo-Tokyo Techwear Capsule",
+          "votes": 5,
+          "isWinner": true
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Ecoluxe Botanical Leather",
+          "votes": 3
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Mediterranean Linen Line",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-casual-4",
+      "sessionId": "sess-entrepreneurs-1",
+      "editionNumber": 4,
+      "roundTitle": "Round CASUAL & LIFESTYLE",
+      "entryFee": 100,
+      "heldAt": "2026-05-15T17:00:00Z",
+      "completedAt": "2026-05-15T18:06:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000,
+      "winnerPrize": 800,
+      "sponsorReward": 100,
+      "platformCommission": 100,
+      "winnerName": "Clara Domínguez",
+      "winnerUsername": "clara_d",
+      "winnerAvatar": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Ecoluxe Botanical Leather",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Ecoluxe Botanical Leather",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Riviera Resort Knit",
+          "votes": 2
+        },
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Linen & Pearl Everyday",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-casual-3",
+      "sessionId": "sess-entrepreneurs-1",
+      "editionNumber": 3,
+      "roundTitle": "Round CASUAL & LIFESTYLE",
+      "entryFee": 100,
+      "heldAt": "2026-05-11T10:30:00Z",
+      "completedAt": "2026-05-11T11:34:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000,
+      "winnerPrize": 800,
+      "sponsorReward": 100,
+      "platformCommission": 100,
+      "winnerName": "Ernesto V. S.",
+      "winnerUsername": "ernesto",
+      "winnerAvatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Nordic Cashmere Essentials",
+      "votesReceived": 4,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "isTie": true,
+      "coWinners": [
+        "Sophia Loren"
+      ],
+      "status": "empate_repartido",
+      "participants": [
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Nordic Cashmere Essentials",
+          "votes": 4,
+          "isWinner": true
+        },
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Amalfi Silk Shirts",
+          "votes": 4,
+          "isWinner": true
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Modular Travel Suit",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-casual-2",
+      "sessionId": "sess-entrepreneurs-1",
+      "editionNumber": 2,
+      "roundTitle": "Round CASUAL & LIFESTYLE",
+      "entryFee": 100,
+      "heldAt": "2026-05-06T16:00:00Z",
+      "completedAt": "2026-05-06T17:04:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000,
+      "winnerPrize": 800,
+      "sponsorReward": 100,
+      "platformCommission": 100,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Satin Lounge Collection",
+      "votesReceived": 7,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Satin Lounge Collection",
+          "votes": 7,
+          "isWinner": true
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Botanical Bags S26",
+          "votes": 2
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Casual Tailored Denim",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-casual-1",
+      "sessionId": "sess-entrepreneurs-1",
+      "editionNumber": 1,
+      "roundTitle": "Round CASUAL & LIFESTYLE",
+      "entryFee": 100,
+      "heldAt": "2026-04-29T18:00:00Z",
+      "completedAt": "2026-04-29T19:03:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000,
+      "winnerPrize": 800,
+      "sponsorReward": 100,
+      "platformCommission": 100,
+      "winnerName": "Sophia Loren",
+      "winnerUsername": "sophialoren",
+      "winnerAvatar": "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Prêt-à-Porter Milano",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Prêt-à-Porter Milano",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Urban Minimalist Core",
+          "votes": 3
+        },
+        {
+          "name": "Elena Costa",
+          "username": "elenacosta",
+          "projectTitle": "Coastline Linen",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-glamour-4",
+      "sessionId": "sess-businessmen-1",
+      "editionNumber": 4,
+      "roundTitle": "Ronda Glamour ✨",
+      "entryFee": 1000,
+      "heldAt": "2026-05-18T20:00:00Z",
+      "completedAt": "2026-05-18T21:08:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 10000,
+      "winnerPrize": 8000,
+      "sponsorReward": 1000,
+      "platformCommission": 1000,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Silk & Shadows Runway",
+      "votesReceived": 7,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Silk & Shadows Runway",
+          "votes": 7,
+          "isWinner": true
+        },
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Cannes Velvet Gala",
+          "votes": 2
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Noir Tuxedo Atelier",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-glamour-3",
+      "sessionId": "sess-businessmen-1",
+      "editionNumber": 3,
+      "roundTitle": "Ronda Glamour ✨",
+      "entryFee": 1000,
+      "heldAt": "2026-05-12T19:00:00Z",
+      "completedAt": "2026-05-12T20:06:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 10000,
+      "winnerPrize": 8000,
+      "sponsorReward": 1000,
+      "platformCommission": 1000,
+      "winnerName": "Sophia Loren",
+      "winnerUsername": "sophialoren",
+      "winnerAvatar": "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Venezia Red Carpet Gowns",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Venezia Red Carpet Gowns",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Crystal Clutch Capsule",
+          "votes": 3
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Midnight Satin Edition",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-glamour-2",
+      "sessionId": "sess-businessmen-1",
+      "editionNumber": 2,
+      "roundTitle": "Ronda Glamour ✨",
+      "entryFee": 1000,
+      "heldAt": "2026-05-04T18:30:00Z",
+      "completedAt": "2026-05-04T19:35:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 10000,
+      "winnerPrize": 8000,
+      "sponsorReward": 1000,
+      "platformCommission": 1000,
+      "winnerName": "Ernesto V. S.",
+      "winnerUsername": "ernesto",
+      "winnerAvatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Pearl Atelier Eveningwear",
+      "votesReceived": 5,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Pearl Atelier Eveningwear",
+          "votes": 5,
+          "isWinner": true
+        },
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Rose Gold Corsetry",
+          "votes": 3
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Velvet Evening Line",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-glamour-1",
+      "sessionId": "sess-businessmen-1",
+      "editionNumber": 1,
+      "roundTitle": "Ronda Glamour ✨",
+      "entryFee": 1000,
+      "heldAt": "2026-04-24T20:00:00Z",
+      "completedAt": "2026-04-24T21:05:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 10000,
+      "winnerPrize": 8000,
+      "sponsorReward": 1000,
+      "platformCommission": 1000,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Angel Wings Couture Show",
+      "votesReceived": 8,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Angel Wings Couture Show",
+          "votes": 8,
+          "isWinner": true
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Diamond Silk Scarves",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-elegant-3",
+      "sessionId": "sess-topmodels-1",
+      "editionNumber": 3,
+      "roundTitle": "Ronda Elegant & Classic 🤍",
+      "entryFee": 10000,
+      "heldAt": "2026-05-16T19:00:00Z",
+      "completedAt": "2026-05-16T20:10:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100000,
+      "winnerPrize": 80000,
+      "sponsorReward": 10000,
+      "platformCommission": 10000,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Maison Perla Haute Joaillerie",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Maison Perla Haute Joaillerie",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Savile Row Bespoke Wool",
+          "votes": 3
+        },
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Classic Ivory Tailoring",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-elegant-2",
+      "sessionId": "sess-topmodels-1",
+      "editionNumber": 2,
+      "roundTitle": "Ronda Elegant & Classic 🤍",
+      "entryFee": 10000,
+      "heldAt": "2026-05-03T18:00:00Z",
+      "completedAt": "2026-05-03T19:08:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100000,
+      "winnerPrize": 80000,
+      "sponsorReward": 10000,
+      "platformCommission": 10000,
+      "winnerName": "Marcos Inversor",
+      "winnerUsername": "marcos_inv",
+      "winnerAvatar": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Atelier Florentino Shoes",
+      "votesReceived": 5,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Atelier Florentino Shoes",
+          "votes": 5,
+          "isWinner": true
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Heritage Cashmere Coats",
+          "votes": 3
+        },
+        {
+          "name": "Clara Domínguez",
+          "username": "clara_d",
+          "projectTitle": "Artisan Leather Trunks",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-elegant-1",
+      "sessionId": "sess-topmodels-1",
+      "editionNumber": 1,
+      "roundTitle": "Ronda Elegant & Classic 🤍",
+      "entryFee": 10000,
+      "heldAt": "2026-04-18T17:00:00Z",
+      "completedAt": "2026-04-18T18:05:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 100000,
+      "winnerPrize": 80000,
+      "sponsorReward": 10000,
+      "platformCommission": 10000,
+      "winnerName": "Sophia Loren",
+      "winnerUsername": "sophialoren",
+      "winnerAvatar": "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Roma Timeless Silks",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Roma Timeless Silks",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "White Diamond Couture",
+          "votes": 4
+        }
+      ]
+    },
+    {
+      "id": "hist-high-3",
+      "sessionId": "sess-investors-1",
+      "editionNumber": 3,
+      "roundTitle": "Ronda High Fashion 👠 (100k)",
+      "entryFee": 100000,
+      "heldAt": "2026-05-14T20:00:00Z",
+      "completedAt": "2026-05-14T21:12:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000000,
+      "winnerPrize": 800000,
+      "sponsorReward": 100000,
+      "platformCommission": 100000,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Paris Haute Couture Week Pavilion",
+      "votesReceived": 7,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Paris Haute Couture Week Pavilion",
+          "votes": 7,
+          "isWinner": true
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Bio-Silk Smart Textiles Lab",
+          "votes": 2
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Milan Flagship Atelier",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-high-2",
+      "sessionId": "sess-investors-1",
+      "editionNumber": 2,
+      "roundTitle": "Ronda High Fashion 👠 (100k)",
+      "entryFee": 100000,
+      "heldAt": "2026-04-28T19:00:00Z",
+      "completedAt": "2026-04-28T20:09:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000000,
+      "winnerPrize": 800000,
+      "sponsorReward": 100000,
+      "platformCommission": 100000,
+      "winnerName": "Ernesto V. S.",
+      "winnerUsername": "ernesto",
+      "winnerAvatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Global Runway Streaming House",
+      "votesReceived": 5,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Global Runway Streaming House",
+          "votes": 5,
+          "isWinner": true
+        },
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Maison Loren Fragrance & Silk",
+          "votes": 3
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Carbon-Zero Luxury Tannery",
+          "votes": 2
+        }
+      ]
+    },
+    {
+      "id": "hist-high-1",
+      "sessionId": "sess-investors-1",
+      "editionNumber": 1,
+      "roundTitle": "Ronda High Fashion 👠 (100k)",
+      "entryFee": 100000,
+      "heldAt": "2026-04-10T18:00:00Z",
+      "completedAt": "2026-04-10T19:06:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 1000000,
+      "winnerPrize": 800000,
+      "sponsorReward": 100000,
+      "platformCommission": 100000,
+      "winnerName": "Sophia Loren",
+      "winnerUsername": "sophialoren",
+      "winnerAvatar": "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Grand Palais Bridal Couture",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Sophia Loren",
+          "username": "sophialoren",
+          "projectTitle": "Grand Palais Bridal Couture",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "New York Couture Gala",
+          "votes": 4
+        }
+      ]
+    },
+    {
+      "id": "hist-elite-2",
+      "sessionId": "sess-millionaires-1",
+      "editionNumber": 2,
+      "roundTitle": "Ronda Elite Millionaires 💎 (1M)",
+      "entryFee": 1000000,
+      "heldAt": "2026-05-08T21:00:00Z",
+      "completedAt": "2026-05-08T22:15:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 10000000,
+      "winnerPrize": 8000000,
+      "sponsorReward": 1000000,
+      "platformCommission": 1000000,
+      "winnerName": "Adriana Lima",
+      "winnerUsername": "adrianalima",
+      "winnerAvatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Maison Lumière Global Holding",
+      "votesReceived": 7,
+      "totalVotesCast": 10,
+      "sponsorName": "Sophia Loren",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Maison Lumière Global Holding",
+          "votes": 7,
+          "isWinner": true
+        },
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "European Luxury Textile Group",
+          "votes": 2
+        },
+        {
+          "name": "Ernesto V. S.",
+          "username": "ernesto",
+          "projectTitle": "Fashion Finances Flagship Tower",
+          "votes": 1
+        }
+      ]
+    },
+    {
+      "id": "hist-elite-1",
+      "sessionId": "sess-millionaires-1",
+      "editionNumber": 1,
+      "roundTitle": "Ronda Elite Millionaires 💎 (1M)",
+      "entryFee": 1000000,
+      "heldAt": "2026-04-02T20:00:00Z",
+      "completedAt": "2026-04-02T21:10:00Z",
+      "participantsCount": 10,
+      "maxParticipants": 10,
+      "totalPool": 10000000,
+      "winnerPrize": 8000000,
+      "sponsorReward": 1000000,
+      "platformCommission": 1000000,
+      "winnerName": "Marcos Inversor",
+      "winnerUsername": "marcos_inv",
+      "winnerAvatar": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=200",
+      "winningProject": "Milano-Paris Couture Consortium",
+      "votesReceived": 6,
+      "totalVotesCast": 10,
+      "sponsorName": "Adriana Lima",
+      "status": "completada",
+      "participants": [
+        {
+          "name": "Marcos Inversor",
+          "username": "marcos_inv",
+          "projectTitle": "Milano-Paris Couture Consortium",
+          "votes": 6,
+          "isWinner": true
+        },
+        {
+          "name": "Adriana Lima",
+          "username": "adrianalima",
+          "projectTitle": "Imperial Diamond Runway",
+          "votes": 4
+        }
+      ]
+    }
+  ],
+  "castingVotes": [],
+  "deletedUsernames": []
 }

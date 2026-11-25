@@ -1583,6 +1583,8 @@ interface VictoriaSecretRankingProps {
   models: ModelProfile[];
   movements?: FinancialMovement[];
   backofficeBalance?: number;
+  currentUserAvatar?: string;
+  currentUserName?: string;
   onSyncBackofficeBalance?: (nextBalance: number, movementDescription?: string, deltaAmount?: number) => void;
   onSelectModel?: (model: ModelProfile) => void;
   onNavigateToStore?: (storeId: string) => void;
@@ -1598,6 +1600,8 @@ export default function VictoriaSecretRanking({
   models,
   movements,
   backofficeBalance,
+  currentUserAvatar,
+  currentUserName,
   onSyncBackofficeBalance,
   onSelectModel,
   onNavigateToStore,
@@ -1683,19 +1687,59 @@ export default function VictoriaSecretRanking({
     return 0;
   };
 
-  // Gifts view state & tabs (synchronized with Backoffice balance)
+  const ADRIANA_DEFAULT_AVATAR =
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+
+  const readActiveUserIdentity = (): { avatar: string; name: string } => {
+    if (currentUserAvatar && currentUserAvatar.trim()) {
+      return {
+        avatar: currentUserAvatar,
+        name: currentUserName || 'Adriana Lima',
+      };
+    }
+    try {
+      const rawUser = localStorage.getItem('coll_userProfile');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed && typeof parsed.avatar === 'string' && parsed.avatar.trim()) {
+          return {
+            avatar: parsed.avatar,
+            name: parsed.name || currentUserName || 'Adriana Lima',
+          };
+        }
+      }
+    } catch {}
+    return {
+      avatar: ADRIANA_DEFAULT_AVATAR,
+      name: currentUserName || 'Adriana Lima',
+    };
+  };
+
+  // Gifts view state & tabs (synchronized with Backoffice balance & active user avatar)
   const [giftsSubTab, setGiftsSubTab] = useState<'received' | 'sent' | 'catalog'>('received');
   const [userGiftBalance, setUserGiftBalance] = useState<number>(() => readBackofficeBalance());
+  const [activeBannerUser, setActiveBannerUser] = useState<{ avatar: string; name: string }>(() =>
+    readActiveUserIdentity()
+  );
   const [giftCategoryFilter, setGiftCategoryFilter] = useState<'all' | 'basico' | 'intermedio' | 'lujo' | 'alta_costura'>('all');
   const [giftSearchQuery, setGiftSearchQuery] = useState<string>('');
 
   useEffect(() => {
     setUserGiftBalance(readBackofficeBalance());
-  }, [backofficeBalance, isOpen]);
+    setActiveBannerUser(readActiveUserIdentity());
+  }, [backofficeBalance, currentUserAvatar, currentUserName, isOpen]);
 
   useEffect(() => {
     const syncFromBackoffice = (e?: Event) => {
       const customEvt = e as CustomEvent | undefined;
+      if (customEvt?.detail && typeof customEvt.detail.avatar === 'string' && customEvt.detail.avatar.trim()) {
+        setActiveBannerUser({
+          avatar: customEvt.detail.avatar,
+          name: customEvt.detail.name || currentUserName || 'Adriana Lima',
+        });
+      } else {
+        setActiveBannerUser(readActiveUserIdentity());
+      }
       if (customEvt?.detail && typeof customEvt.detail.newBalance === 'number') {
         setUserGiftBalance(customEvt.detail.newBalance);
         return;
@@ -1714,7 +1758,7 @@ export default function VictoriaSecretRanking({
       window.removeEventListener('wallet-updated', syncFromBackoffice);
       window.removeEventListener('storage', syncFromBackoffice);
     };
-  }, [backofficeBalance]);
+  }, [backofficeBalance, currentUserAvatar, currentUserName]);
   
   // Received & Sent gifts state with localStorage persistence
   const [receivedGifts, setReceivedGifts] = useState<UserGiftItem[]>(() => {
@@ -2873,16 +2917,6 @@ export default function VictoriaSecretRanking({
                           </div>
                         )}
 
-                        {/* Top-right heart button */}
-                        <button 
-                          type="button"
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute top-3 right-3 z-30 bg-black/50 hover:bg-black/70 text-white rounded-full p-2 border border-white/40 shadow-md backdrop-blur-md transition cursor-pointer"
-                          title="Me gusta"
-                        >
-                          <Heart className="w-4 h-4 fill-white/20 stroke-white" />
-                        </button>
-
                         {/* Media component */}
                         <PodiumModelMedia
                           model={secondPlace}
@@ -2983,18 +3017,6 @@ export default function VictoriaSecretRanking({
                                 <span>EN LÍNEA</span>
                               </div>
 
-                              {/* Interactive clickable heart in top right */}
-                              <button 
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                }}
-                                className="absolute top-3.5 right-3.5 z-40 w-8 h-8 rounded-full bg-black/40 hover:bg-black/60 text-white flex items-center justify-center transition cursor-pointer border border-white/20 backdrop-blur-xs shadow-md"
-                                title="Me gusta"
-                              >
-                                <Heart className="w-4 h-4 fill-white/20 stroke-white" />
-                              </button>
-
                               {/* Bottom overlay with Adriana Lima 99.999 votos matching z.png */}
                               <div className="absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/95 via-black/80 to-transparent pt-14 pb-4 px-4 text-center flex flex-col items-center pointer-events-none">
                                 <h4 className="text-white font-serif font-black text-base sm:text-lg leading-tight flex items-center justify-center gap-1.5 drop-shadow-md">
@@ -3013,18 +3035,6 @@ export default function VictoriaSecretRanking({
                                 alt="Adriana Lima - MAXIM Diamond Angel" 
                                 className="w-full h-full object-cover rounded-[30px] transition-transform duration-500 group-hover:scale-[1.02]"
                               />
-
-                              {/* Interactive clickable heart in top right */}
-                              <button 
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                }}
-                                className="absolute top-3.5 right-3.5 z-40 w-8 h-8 rounded-full bg-black/20 hover:bg-black/50 text-white flex items-center justify-center transition cursor-pointer"
-                                title="Me gusta"
-                              >
-                                <Heart className="w-4 h-4 fill-white/20 stroke-white" />
-                              </button>
                             </>
                           )}
                         </div>
@@ -3072,16 +3082,6 @@ export default function VictoriaSecretRanking({
                             <span>EN LÍNEA</span>
                           </div>
                         )}
-
-                        {/* Top-right heart button */}
-                        <button 
-                          type="button"
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute top-3 right-3 z-30 bg-black/50 hover:bg-black/70 text-white rounded-full p-2 border border-white/40 shadow-md backdrop-blur-md transition cursor-pointer"
-                          title="Me gusta"
-                        >
-                          <Heart className="w-4 h-4 fill-white/20 stroke-white" />
-                        </button>
 
                         {/* Media component */}
                         <PodiumModelMedia
@@ -4168,6 +4168,27 @@ export default function VictoriaSecretRanking({
                   src="/assets/aistudio/centro_regalos_banner_diffused.webp" 
                   alt="Centro de Regalos" 
                   className="w-full h-auto object-contain rounded-3xl block select-none pointer-events-none" 
+                />
+                {/* Avatar del usuario activo (Adriana Lima) dentro del marco circular dorado izquierdo */}
+                <div
+                  className="absolute left-[3.05%] top-[13.9%] w-[11.82%] h-[36.15%] rounded-full overflow-hidden z-[5] pointer-events-none select-none shadow-[inset_0_0_8px_rgba(120,70,10,0.45)]"
+                  title={activeBannerUser.name}
+                >
+                  <img
+                    src={activeBannerUser.avatar}
+                    alt={activeBannerUser.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      if (e.currentTarget.src !== ADRIANA_DEFAULT_AVATAR) {
+                        e.currentTarget.src = ADRIANA_DEFAULT_AVATAR;
+                      }
+                    }}
+                    className="w-full h-full object-cover object-top"
+                  />
+                </div>
+                <span
+                  aria-hidden="true"
+                  className="absolute left-[12.45%] top-[41.5%] w-[2.45%] h-[7.2%] rounded-full bg-[#e31b23] border-[1.5px] sm:border-[2px] border-white shadow-xs z-[6] pointer-events-none select-none"
                 />
                 {/* Marco difuminado suave en los cuatro bordes fundido con el fondo blanco */}
                 <div className="absolute inset-0 pointer-events-none rounded-3xl shadow-[inset_0_0_32px_18px_rgba(255,255,255,0.92)]" />

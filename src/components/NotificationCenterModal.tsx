@@ -130,6 +130,27 @@ export function isSelfSenderNotification(
     return true;
   }
 
+  if (
+    doUserIdentitiesMatch(
+      {
+        id: notification.senderId || (typeof notification.data?.senderId === 'string' ? notification.data.senderId : ''),
+        name: notification.senderName || (typeof notification.data?.senderName === 'string' ? notification.data.senderName : ''),
+        username: notification.senderUsername || (typeof notification.data?.senderUsername === 'string' ? notification.data.senderUsername : '')
+      },
+      currentUser
+    ) ||
+    doUserIdentitiesMatch(
+      {
+        id: notification.friendData?.id,
+        name: notification.friendData?.name,
+        username: notification.friendData?.username
+      },
+      currentUser
+    )
+  ) {
+    return true;
+  }
+
   const titleNorm = normalizeIdentityText(notification.title);
   const messageNorm = normalizeIdentityText(notification.message);
   const combinedNorm = `${titleNorm} ${messageNorm}`;
@@ -166,10 +187,10 @@ export function isSelfSenderNotification(
 const normalizeUsernameBase = (value?: string | null): string =>
   normalizeIdentityText(value).replace(/_[wm]\d+$/i, '');
 
-const doUserIdentitiesMatch = (
+function doUserIdentitiesMatch(
   a?: NotificationUserIdentity | null,
   b?: NotificationUserIdentity | null
-): boolean => {
+): boolean {
   if (!a || !b) return false;
   const aId = (a.id || '').trim();
   const bId = (b.id || '').trim();
@@ -193,16 +214,20 @@ const doUserIdentitiesMatch = (
     const un = normalizeIdentityText(u.username);
     return (
       u.id === 'topf-1' ||
+      u.id === 'user-investor' ||
+      u.id === 'model-1' ||
+      u.id === 'friend-1' ||
       un === 'adrianalima' ||
       un === 'adrianalima_w1' ||
       n === 'adriana lima' ||
-      n === 'adriana lim'
+      n === 'adriana lim' ||
+      n.includes('adriana lim')
     );
   };
   if (isAdriana(a) && isAdriana(b)) return true;
 
   return false;
-};
+}
 
 export function isNotificationForDifferentRecipient(
   notification: Partial<AppNotification> | null | undefined,
@@ -578,9 +603,9 @@ export default function NotificationCenterModal({
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
+      if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed.filter((n: AppNotification) => !isDisallowedBrandCommissionNotification(n));
         }
       }
@@ -873,6 +898,7 @@ export default function NotificationCenterModal({
     showToast(`¡Solicitud aceptada! Ahora ${item.friendData.name} y tú sois amigos.`);
 
     // 7. Notificar a ModelFacebookProfile y demás componentes
+    window.dispatchEvent(new CustomEvent('sync-friends-list'));
     window.dispatchEvent(new CustomEvent('sync-friend-requests'));
   };
 

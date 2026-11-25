@@ -50,13 +50,159 @@ import {
   X,
   Download,
   Crown,
-  Users
+  Gem,
+  Users,
+  Video,
+  Link2,
+  AlertTriangle
 } from 'lucide-react';
 import { generateProjectPDF } from '../utils/pdfGenerator';
 import { GoldenRunwayProjectsGraphic } from './FinanceIcons';
 import { useSyncedParticipatedProjects } from '../utils/participatedProjects';
+import {
+  DEFAULT_SAMPLE_VIDEO_URL,
+  storeProjectVideoFile,
+  resolveProjectVideoUrl,
+  getCachedProjectVideoUrl,
+  getProjectVideoMeta,
+  getUserUploadedProjectVideos,
+  saveUserUploadedProjectVideos,
+  PROJECT_VIDEOS_UPDATED_EVENT,
+  StoredProjectVideoEntry
+} from '../utils/projectVideoStorage';
 import glamourHeroBackdrop from '../assets/images/glamour_history_hero_backdrop_1794565838319.webp';
 import goldCoinsStackImg from '../assets/images/gold_coins_stack_icon_1794565838068.jpg';
+
+const ProjectVideoPlayer: React.FC<{
+  src: string;
+  index: number;
+  title?: string;
+  subtitle?: string;
+  onRemove?: () => void;
+}> = ({
+  src,
+  index,
+  title,
+  subtitle,
+  onRemove
+}) => {
+  const [resolvedUrl, setResolvedUrl] = React.useState<string>(() => getCachedProjectVideoUrl(src));
+
+  React.useEffect(() => {
+    let active = true;
+    resolveProjectVideoUrl(src).then((url) => {
+      if (active) setResolvedUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  const cachedMeta = getProjectVideoMeta(src);
+  const displayTitle = title || cachedMeta?.name || `Vídeo del proyecto #${index + 1}`;
+  const displaySub =
+    subtitle ||
+    (cachedMeta?.sizeMB
+      ? cachedMeta.sizeMB === 'URL'
+        ? 'Enlace externo'
+        : `${cachedMeta.sizeMB} MB · Listo`
+      : 'Vídeo adjunto');
+
+  return (
+    <div className="w-full max-w-3xl bg-white rounded-2xl border-2 border-pink-200/90 overflow-hidden shadow-md flex flex-col">
+      <div className="relative aspect-video w-full bg-slate-950 overflow-hidden">
+        {resolvedUrl ? (
+          <video
+            src={resolvedUrl}
+            controls
+            playsInline
+            preload="metadata"
+            className="w-full h-full object-contain bg-black"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-sans">
+            Cargando vídeo del proyecto...
+          </div>
+        )}
+        {index === 0 && (
+          <span className="absolute top-3 left-3 bg-pink-600/95 text-white text-xs font-bold px-3 py-1 rounded-full shadow-md pointer-events-none">
+            Vídeo principal
+          </span>
+        )}
+      </div>
+      <div className="px-4 py-3 flex items-center justify-between gap-3 bg-white border-t border-stone-100">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">{displayTitle}</p>
+          <p className="text-[11px] text-stone-400 font-mono">{displaySub}</p>
+        </div>
+        {onRemove ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl border border-rose-200/70 transition cursor-pointer shrink-0"
+            title="Eliminar vídeo"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        ) : (
+          <span className="text-[10px] uppercase font-mono font-bold text-pink-600 bg-pink-50 border border-pink-200 px-2.5 py-0.5 rounded-full shrink-0">
+            HD
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const ProjectVideoGalleryThumb: React.FC<{
+  src: string;
+  index: number;
+  onHover: (media: { url: string; type: 'image' | 'video' } | null) => void;
+}> = ({
+  src,
+  index,
+  onHover
+}) => {
+  const [resolvedUrl, setResolvedUrl] = React.useState<string>(() => getCachedProjectVideoUrl(src));
+
+  React.useEffect(() => {
+    let active = true;
+    resolveProjectVideoUrl(src).then((url) => {
+      if (active) setResolvedUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [src]);
+
+  return (
+    <div
+      onMouseEnter={() => {
+        if (resolvedUrl) onHover({ url: resolvedUrl, type: 'video' });
+      }}
+      onMouseLeave={() => onHover(null)}
+      className="relative h-20 sm:h-24 rounded-xl overflow-hidden border-2 border-pink-200/90 bg-slate-950 hover:border-pink-400 hover:shadow-md flex items-center justify-center transition-all duration-300 hover:scale-[1.04] cursor-zoom-in group shadow-xs"
+    >
+      {resolvedUrl ? (
+        <video
+          src={resolvedUrl}
+          muted
+          playsInline
+          preload="metadata"
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <span className="text-lg">📹</span>
+      )}
+      <div className="absolute inset-0 bg-slate-950/30 group-hover:bg-slate-950/15 transition-all duration-300 flex flex-col items-center justify-center pointer-events-none">
+        <span className="w-7 h-7 rounded-full bg-pink-600/90 text-white flex items-center justify-center text-[11px] shadow-md">
+          ▶
+        </span>
+        <span className="mt-1 text-[9px] font-bold text-white drop-shadow-xs">Vídeo {index + 1}</span>
+      </div>
+    </div>
+  );
+};
 
 interface SavedProjectsProps {
   userProjects: ProjectData[];
@@ -87,6 +233,138 @@ export default function SavedProjectsManager({
   const [projectToDelete, setProjectToDelete] = useState<ProjectData | null>(null);
   const [hoveredMedia, setHoveredMedia] = useState<{ url: string; type: 'image' | 'video' } | null>(null);
   const [showParticipatedBreakdown, setShowParticipatedBreakdown] = useState<boolean>(false);
+  const [syncedUploadedVideos, setSyncedUploadedVideos] = useState<StoredProjectVideoEntry[]>(() =>
+    getUserUploadedProjectVideos(userProfile?.id)
+  );
+  const [cardVideoUrlByProject, setCardVideoUrlByProject] = useState<Record<string, string>>({});
+  const [draggingVideoProjectId, setDraggingVideoProjectId] = useState<string | null>(null);
+  const [cardVideoErrorByProject, setCardVideoErrorByProject] = useState<Record<string, string | null>>({});
+  const [clearedVideoProjectIds, setClearedVideoProjectIds] = useState<Record<string, boolean>>({});
+
+  React.useEffect(() => {
+    const refreshUploadedVideos = () => {
+      setSyncedUploadedVideos(getUserUploadedProjectVideos(userProfile?.id));
+    };
+    refreshUploadedVideos();
+    window.addEventListener(PROJECT_VIDEOS_UPDATED_EVENT, refreshUploadedVideos);
+    window.addEventListener('storage', refreshUploadedVideos);
+    return () => {
+      window.removeEventListener(PROJECT_VIDEOS_UPDATED_EVENT, refreshUploadedVideos);
+      window.removeEventListener('storage', refreshUploadedVideos);
+    };
+  }, [userProfile?.id]);
+
+  const getResolvedProjectVideos = (project: ProjectData): string[] => {
+    if (clearedVideoProjectIds[project.id]) return [];
+    const ownVideos = Array.isArray(project.videos) ? project.videos.filter(Boolean) : [];
+    const ownCustom = ownVideos.filter((v) => v !== DEFAULT_SAMPLE_VIDEO_URL);
+    const uploadedKeys = syncedUploadedVideos
+      .map((v) => v.key)
+      .filter((v) => v && v !== DEFAULT_SAMPLE_VIDEO_URL);
+
+    if (ownCustom.length > 0) return ownCustom;
+    if (uploadedKeys.length > 0) return uploadedKeys;
+    return [DEFAULT_SAMPLE_VIDEO_URL];
+  };
+
+  const persistCardProjectVideos = (
+    project: ProjectData,
+    nextVideos: string[],
+    extraMeta?: Record<string, { name?: string; sizeMB?: string }>
+  ) => {
+    setClearedVideoProjectIds((prev) => ({
+      ...prev,
+      [project.id]: nextVideos.length === 0
+    }));
+
+    if (onUpdateProjects) {
+      const updatedProjects = userProjects.map((p) =>
+        p.id === project.id ? { ...p, videos: nextVideos } : p
+      );
+      onUpdateProjects(updatedProjects);
+    }
+
+    const existingMetaMap = new Map<string, StoredProjectVideoEntry>(
+      syncedUploadedVideos.map((v) => [v.key, v])
+    );
+    const userEntries: StoredProjectVideoEntry[] = nextVideos
+      .filter((k) => k !== DEFAULT_SAMPLE_VIDEO_URL)
+      .map((k) => {
+        const prevEntry = existingMetaMap.get(k);
+        const addedMeta = extraMeta?.[k] || getProjectVideoMeta(k) || undefined;
+        return {
+          key: k,
+          name: addedMeta?.name ?? prevEntry?.name,
+          sizeMB: addedMeta?.sizeMB ?? prevEntry?.sizeMB,
+          uploadedAt: prevEntry?.uploadedAt ?? Date.now()
+        };
+      });
+
+    saveUserUploadedProjectVideos(userProfile?.id, userEntries);
+  };
+
+  const processCardProjectVideoFiles = (project: ProjectData, fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+
+    setCardVideoErrorByProject((prev) => ({ ...prev, [project.id]: null }));
+    const validVideoExtensions = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i;
+    const validFiles = files.filter(
+      (file) => file.type.startsWith('video/') || validVideoExtensions.test(file.name)
+    );
+
+    if (validFiles.length < files.length) {
+      setCardVideoErrorByProject((prev) => ({
+        ...prev,
+        [project.id]: 'Solo se admiten archivos de vídeo (MP4, MOV, WebM).'
+      }));
+    }
+    if (validFiles.length === 0) return;
+
+    void Promise.all(validFiles.map((file) => storeProjectVideoFile(file))).then((stored) => {
+      const currentVideos = getResolvedProjectVideos(project);
+      const withoutSample = currentVideos.filter((v) => v !== DEFAULT_SAMPLE_VIDEO_URL);
+      const newKeys = stored.map((s) => s.key);
+      const nextVideos = [...newKeys, ...withoutSample.filter((k) => !newKeys.includes(k))];
+      const extraMeta: Record<string, { name?: string; sizeMB?: string }> = {};
+      stored.forEach((s) => {
+        extraMeta[s.key] = { name: s.name, sizeMB: s.sizeMB };
+      });
+      persistCardProjectVideos(project, nextVideos, extraMeta);
+    });
+  };
+
+  const handleAddCardVideoUrl = (project: ProjectData) => {
+    const trimmed = (cardVideoUrlByProject[project.id] || '').trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setCardVideoErrorByProject((prev) => ({
+        ...prev,
+        [project.id]: 'Introduce una URL válida que empiece por http:// o https://'
+      }));
+      return;
+    }
+    setCardVideoErrorByProject((prev) => ({ ...prev, [project.id]: null }));
+    const currentVideos = getResolvedProjectVideos(project);
+    const withoutSample = currentVideos.filter((v) => v !== DEFAULT_SAMPLE_VIDEO_URL && v !== trimmed);
+    const nextVideos = [trimmed, ...withoutSample];
+    persistCardProjectVideos(project, nextVideos, {
+      [trimmed]: { name: 'Vídeo por enlace externo', sizeMB: 'URL' }
+    });
+    setCardVideoUrlByProject((prev) => ({ ...prev, [project.id]: '' }));
+  };
+
+  const handleRemoveCardVideo = (project: ProjectData, indexToRemove: number) => {
+    const currentVideos = getResolvedProjectVideos(project);
+    const nextVideos = currentVideos.filter((_, i) => i !== indexToRemove);
+    persistCardProjectVideos(project, nextVideos);
+  };
+
+  React.useEffect(() => {
+    if (userProjects.length > 0 && !userProjects.some((p) => p.id === selectedProjectId)) {
+      setSelectedProjectId(userProjects[0].id);
+    }
+  }, [userProjects, selectedProjectId]);
 
   const {
     participatedProjects,
@@ -194,8 +472,7 @@ export default function SavedProjectsManager({
 
   // Controls for Slider de Proyectos Financiados
   const [sliderIndex, setSliderIndex] = useState<number>(0);
-  const [sliderFilterMode, setSliderFilterMode] = useState<'funded_only' | 'all'>('funded_only');
-  const displayFundedProjects = sliderFilterMode === 'funded_only' ? fundedProjectsList : userProjects;
+  const displayFundedProjects = userProjects;
 
   React.useEffect(() => {
     if (sliderIndex >= displayFundedProjects.length && displayFundedProjects.length > 0) {
@@ -947,7 +1224,7 @@ export default function SavedProjectsManager({
               <Award className="w-5 h-5 text-pink-600" />
             </div>
             <div>
-              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block font-sans">Mesas Ganadas (80%)</span>
+              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider block font-sans">Rondas Ganadas (80%)</span>
               <strong className="text-2xl font-serif font-black text-slate-900">{historyWonLog.length}</strong>
             </div>
           </div>
@@ -1947,41 +2224,191 @@ export default function SavedProjectsManager({
                             </div>
                           )}
 
-                          {/* MULTIMEDIA INTERACTIVA GALLERY (MARCOS ROSA PERLA) */}
-                          {selectedProjectId === project.id && ((project.images && project.images.length > 0) || (project.videos && project.videos.length > 0)) && (
-                            <div className="space-y-2.5 text-left">
-                              <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-400 font-mono block">Galería, Diseños & Multimedia:</span>
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                {project.images?.map((imgUrl, i) => (
-                                  <div 
-                                    key={`gallery-img-${i}`} 
-                                    onMouseEnter={() => setHoveredMedia({ url: imgUrl, type: 'image' })}
-                                    onMouseLeave={() => setHoveredMedia(null)}
-                                    className="relative h-20 sm:h-24 rounded-xl overflow-hidden border-2 border-pink-200/90 hover:border-pink-400 hover:shadow-md shrink-0 transition-all duration-300 hover:scale-[1.04] cursor-zoom-in group shadow-xs"
+                          {/* VÍDEO DE PRESENTACIÓN DEL PROYECTO */}
+                          {(() => {
+                            const combinedVideos = getResolvedProjectVideos(project);
+                            const metaByKey = new Map<string, StoredProjectVideoEntry>(
+                              syncedUploadedVideos.map((v) => [v.key, v])
+                            );
+                            const videoInputId = `saved-project-video-upload-${project.id}`;
+                            const isDraggingThis = draggingVideoProjectId === project.id;
+                            const videoError = cardVideoErrorByProject[project.id];
+                            const urlInputVal = cardVideoUrlByProject[project.id] || '';
+
+                            return (
+                              <div className="bg-[#faf8f7] rounded-2xl p-5 border-2 border-pink-200/90 space-y-4 text-left shadow-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <label
+                                    htmlFor={videoInputId}
+                                    className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5"
                                   >
-                                    <img src={imgUrl} alt="Boceto o Foto" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                                    <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/20 transition-all duration-300 flex items-center justify-center pointer-events-none">
-                                      <Eye className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                                    </div>
-                                  </div>
-                                ))}
-                                {project.videos?.map((vidUrl, i) => (
-                                  <div 
-                                    key={`gallery-vid-${i}`} 
-                                    onMouseEnter={() => setHoveredMedia({ url: vidUrl, type: 'video' })}
-                                    onMouseLeave={() => setHoveredMedia(null)}
-                                    className="relative h-20 sm:h-24 rounded-xl overflow-hidden border-2 border-pink-200/90 bg-slate-950 hover:border-pink-400 hover:shadow-md flex flex-col items-center justify-center p-2 text-center text-[10px] text-white font-sans transition-all duration-300 hover:scale-[1.04] cursor-zoom-in group shadow-xs"
+                                    <Video className="w-4 h-4 text-pink-600" />
+                                    <span>Vídeo de Presentación del Proyecto</span>
+                                  </label>
+                                  <span className="text-[11px] bg-pink-100 text-pink-800 border border-pink-200 px-3 py-0.5 rounded-full font-mono font-bold">
+                                    {combinedVideos.length} {combinedVideos.length === 1 ? 'vídeo' : 'vídeos'}
+                                  </span>
+                                </div>
+
+                                <p className="text-[11px] text-stone-500 leading-relaxed">
+                                  Sube un vídeo presentando tu colección, pasarela, prototipo o pitch comercial para que los inversores y modelos sponsors puedan verlo antes de votar.
+                                </p>
+
+                                {/* Zona Drag & Drop + Selector de archivo de vídeo */}
+                                <div
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    setDraggingVideoProjectId(project.id);
+                                  }}
+                                  onDragLeave={() => setDraggingVideoProjectId((prev) => (prev === project.id ? null : prev))}
+                                  onDrop={(e) => {
+                                    e.preventDefault();
+                                    setDraggingVideoProjectId(null);
+                                    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                                      processCardProjectVideoFiles(project, e.dataTransfer.files);
+                                    }
+                                  }}
+                                  className={`bg-white rounded-xl border-2 border-dashed p-5 text-center transition-all ${
+                                    isDraggingThis
+                                      ? 'border-pink-500 bg-pink-50/60 scale-[1.01]'
+                                      : 'border-stone-300 hover:border-pink-400 hover:bg-pink-50/20'
+                                  }`}
+                                >
+                                  <input
+                                    type="file"
+                                    id={videoInputId}
+                                    accept="video/mp4,video/webm,video/quicktime,video/*"
+                                    multiple
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      if (e.target.files) {
+                                        processCardProjectVideoFiles(project, e.target.files);
+                                        e.target.value = '';
+                                      }
+                                    }}
+                                  />
+                                  <label
+                                    htmlFor={videoInputId}
+                                    className="cursor-pointer flex flex-col items-center justify-center gap-2"
                                   >
-                                    <span className="text-lg mb-1 transform group-hover:scale-115 transition duration-300">📹</span>
-                                    <span className="truncate w-full text-[9px] font-sans text-slate-300">Video {i + 1}</span>
-                                    <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/20 transition-all duration-300 flex items-center justify-center pointer-events-none">
-                                      <Eye className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                                    <div className="w-11 h-11 rounded-full bg-pink-50 border border-pink-200 flex items-center justify-center text-pink-600">
+                                      <UploadCloud className="w-5 h-5" />
                                     </div>
+                                    <span className="text-xs sm:text-sm font-bold text-slate-800">
+                                      Subir vídeo de tu proyecto desde tu dispositivo
+                                    </span>
+                                    <span className="text-[11px] text-stone-400">
+                                      Arrastra y suelta aquí o haz clic para elegir archivo (MP4, MOV, WebM)
+                                    </span>
+                                    <span className="mt-1 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-gradient-to-r from-[#e11d48] via-[#db2777] to-[#be185d] text-white text-[11px] font-bold shadow-sm hover:brightness-110 transition">
+                                      <Video className="w-3.5 h-3.5" />
+                                      <span>Seleccionar vídeo</span>
+                                    </span>
+                                  </label>
+                                </div>
+
+                                {/* Enlace opcional directo de vídeo */}
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                  <div className="relative flex-1">
+                                    <Link2 className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    <input
+                                      type="url"
+                                      value={urlInputVal}
+                                      onChange={(e) =>
+                                        setCardVideoUrlByProject((prev) => ({
+                                          ...prev,
+                                          [project.id]: e.target.value
+                                        }))
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          handleAddCardVideoUrl(project);
+                                        }
+                                      }}
+                                      placeholder="O pega un enlace directo de vídeo (https://.../mi-proyecto.mp4)"
+                                      className="w-full bg-white border border-stone-300 rounded-xl pl-8 pr-3.5 py-2 text-xs text-slate-800 placeholder-stone-400 focus:outline-none focus:border-pink-500"
+                                    />
                                   </div>
-                                ))}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleAddCardVideoUrl(project)}
+                                    className="bg-slate-900 hover:bg-pink-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0"
+                                  >
+                                    + Añadir enlace
+                                  </button>
+                                </div>
+
+                                {videoError && (
+                                  <div className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2 flex items-center gap-2">
+                                    <AlertTriangle className="w-4 h-4 shrink-0" />
+                                    <span>{videoError}</span>
+                                  </div>
+                                )}
+
+                                {/* Vista previa reproducible de los vídeos del proyecto (centrada) */}
+                                {combinedVideos.length > 0 && (
+                                  <div className="flex flex-wrap justify-center gap-4 pt-1">
+                                    {combinedVideos.map((vidUrl, i) => {
+                                      const entry = metaByKey.get(vidUrl);
+                                      return (
+                                        <ProjectVideoPlayer
+                                          key={`project-video-player-${i}-${vidUrl.slice(0, 36)}`}
+                                          src={vidUrl}
+                                          index={i}
+                                          title={entry?.name}
+                                          subtitle={
+                                            entry?.sizeMB
+                                              ? entry.sizeMB === 'URL'
+                                                ? 'Enlace externo'
+                                                : `${entry.sizeMB} MB · Listo`
+                                              : undefined
+                                          }
+                                          onRemove={() => handleRemoveCardVideo(project, i)}
+                                        />
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          )}
+                            );
+                          })()}
+
+                          {/* MULTIMEDIA INTERACTIVA GALLERY (MARCOS ROSA PERLA) */}
+                          {(() => {
+                            const galleryVideos = getResolvedProjectVideos(project);
+                            const hasMedia = (project.images && project.images.length > 0) || galleryVideos.length > 0;
+                            if (!hasMedia) return null;
+
+                            return (
+                              <div className="space-y-2.5 text-left">
+                                <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-400 font-mono block">Galería, Diseños & Multimedia:</span>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                  {project.images?.map((imgUrl, i) => (
+                                    <div 
+                                      key={`gallery-img-${i}`} 
+                                      onMouseEnter={() => setHoveredMedia({ url: imgUrl, type: 'image' })}
+                                      onMouseLeave={() => setHoveredMedia(null)}
+                                      className="relative h-20 sm:h-24 rounded-xl overflow-hidden border-2 border-pink-200/90 hover:border-pink-400 hover:shadow-md shrink-0 transition-all duration-300 hover:scale-[1.04] cursor-zoom-in group shadow-xs"
+                                    >
+                                      <img src={imgUrl} alt="Boceto o Foto" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                                      <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/20 transition-all duration-300 flex items-center justify-center pointer-events-none">
+                                        <Eye className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                                      </div>
+                                    </div>
+                                  ))}
+                                  {galleryVideos.map((vidUrl, i) => (
+                                    <ProjectVideoGalleryThumb
+                                      key={`gallery-vid-${i}-${vidUrl.slice(0, 32)}`}
+                                      src={vidUrl}
+                                      index={i}
+                                      onHover={setHoveredMedia}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {/* TEAM SECTION DISPLAY RICH (MARCOS ROSA PERLA) */}
                           {project.team && project.team.length > 0 && (
@@ -2766,22 +3193,8 @@ export default function SavedProjectsManager({
 
             {/* BOTTOM LUXURY SILK RIBBON FOOTER */}
             <div className="relative overflow-hidden bg-gradient-to-r from-[#830b47] via-[#b81260] to-[#7a093b] border-t border-[#e6be78]/70 py-3.5 px-6 flex items-center justify-center">
-              <img
-                src="/assets/aistudio/pink_diamond_brilliant.png"
-                alt=""
-                aria-hidden="true"
-                className="w-14 h-auto object-contain absolute -bottom-2 -left-1 opacity-85 -rotate-12 pointer-events-none select-none"
-                referrerPolicy="no-referrer"
-              />
-              <img
-                src="/assets/aistudio/pink_diamond_brilliant.png"
-                alt=""
-                aria-hidden="true"
-                className="w-14 h-auto object-contain absolute -bottom-2 -right-1 opacity-85 rotate-12 pointer-events-none select-none"
-                referrerPolicy="no-referrer"
-              />
               <div className="relative z-10 flex flex-col items-center gap-1 text-center">
-                <Crown className="w-4 h-4 text-amber-300" />
+                <Gem className="w-4 h-4 text-amber-300" />
                 <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.28em] text-amber-100/95">
                   Fashion · Finance · Success
                 </span>
@@ -2821,85 +3234,12 @@ export default function SavedProjectsManager({
               </div>
             </div>
 
-            {/* CONTROLES Y FILTROS DEL SLIDER */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="inline-flex rounded-xl bg-white p-1 border border-[#fbcfe8] text-xs gap-1 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSliderFilterMode('funded_only');
-                    setSliderIndex(0);
-                  }}
-                  className={`custom-bg px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                    sliderFilterMode === 'funded_only'
-                      ? 'bg-gradient-to-r from-[#fff5f9] via-[#fce7f3] to-[#fbcfe8] text-[#831843] shadow-3xs border border-[#f472b6]'
-                      : 'bg-white text-slate-600 border border-transparent hover:bg-[#fdf2f8] hover:text-[#9d174d]'
-                  }`}
-                >
-                  Solo Financiados ({totalFundedProjectsCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSliderFilterMode('all');
-                    setSliderIndex(0);
-                  }}
-                  className={`custom-bg px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
-                    sliderFilterMode === 'all'
-                      ? 'bg-gradient-to-r from-[#fff5f9] via-[#fce7f3] to-[#fbcfe8] text-[#831843] shadow-3xs border border-[#f472b6]'
-                      : 'bg-white text-slate-600 border border-transparent hover:bg-[#fdf2f8] hover:text-[#9d174d]'
-                  }`}
-                >
-                  Todos en Slider ({userProjects.length})
-                </button>
-              </div>
-
-              {displayFundedProjects.length > 1 && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-mono font-bold text-[#831843] bg-white px-2.5 py-1 rounded-lg border border-[#fbcfe8]">
-                    {sliderIndex + 1} / {displayFundedProjects.length}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setSliderIndex(prev => (prev > 0 ? prev - 1 : displayFundedProjects.length - 1))}
-                      className="custom-bg p-1.5 bg-white hover:bg-[#fdf2f8] text-[#831843] border border-[#f9a8d4] rounded-lg shadow-3xs transition active:scale-95 cursor-pointer"
-                      title="Proyecto anterior"
-                    >
-                      <ChevronLeft className="w-4 h-4 text-[#be185d]" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSliderIndex(prev => (prev < displayFundedProjects.length - 1 ? prev + 1 : 0))}
-                      className="custom-bg p-1.5 bg-white hover:bg-[#fdf2f8] text-[#831843] border border-[#f9a8d4] rounded-lg shadow-3xs transition active:scale-95 cursor-pointer"
-                      title="Siguiente proyecto"
-                    >
-                      <ChevronRight className="w-4 h-4 text-[#be185d]" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
             {/* SLIDER DE PROYECTOS FINANCIADOS */}
             {displayFundedProjects.length === 0 ? (
               <div className="text-center p-8 bg-white rounded-2xl border border-dashed border-[#f9a8d4] text-xs text-slate-500 space-y-3">
                 <p className="max-w-md mx-auto">
-                  Aún no dispones de proyectos con financiación asegurada en sesiones de inversión. Compite en las sesiones para acumular el 80% de cada bote.
+                  Aún no dispones de proyectos guardados en el slider. Crea un proyecto y compite en las rondas para acumular el 80% de cada bote.
                 </p>
-                {userProjects.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSliderFilterMode('all');
-                      setSliderIndex(0);
-                    }}
-                    className="custom-bg px-4 py-2 bg-[#fdf2f8] hover:bg-[#fce7f3] text-[#831843] border border-[#f9a8d4] rounded-xl font-bold transition shadow-3xs cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    <Eye className="w-3.5 h-3.5 text-[#be185d]" />
-                    <span>Ver tus proyectos en el slider ({userProjects.length})</span>
-                  </button>
-                )}
               </div>
             ) : (
               <div className="relative overflow-hidden rounded-2xl">
@@ -3054,9 +3394,29 @@ export default function SavedProjectsManager({
                               </button>
                             </div>
 
-                            <span className="text-[10px] font-medium text-[#9d174d]/60">
-                              Usa las flechas o puntos
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSliderIndex(prev => (prev > 0 ? prev - 1 : displayFundedProjects.length - 1))}
+                                className="custom-bg p-1.5 bg-white hover:bg-[#fdf2f8] text-[#831843] border border-[#f9a8d4] rounded-lg shadow-3xs transition active:scale-95 cursor-pointer"
+                                title="Proyecto anterior"
+                                aria-label="Proyecto anterior"
+                              >
+                                <ChevronLeft className="w-4 h-4 text-[#be185d]" />
+                              </button>
+                              <span className="text-[11px] font-mono font-bold text-[#831843] bg-[#fdf2f8] px-2.5 py-1 rounded-lg border border-[#fbcfe8]">
+                                {sliderIndex + 1} / {displayFundedProjects.length}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setSliderIndex(prev => (prev < displayFundedProjects.length - 1 ? prev + 1 : 0))}
+                                className="custom-bg p-1.5 bg-white hover:bg-[#fdf2f8] text-[#831843] border border-[#f9a8d4] rounded-lg shadow-3xs transition active:scale-95 cursor-pointer"
+                                title="Siguiente proyecto"
+                                aria-label="Siguiente proyecto"
+                              >
+                                <ChevronRight className="w-4 h-4 text-[#be185d]" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </motion.div>
@@ -3065,26 +3425,24 @@ export default function SavedProjectsManager({
                 </AnimatePresence>
 
                 {/* OVERLAY SLIDER ARROWS */}
-                {displayFundedProjects.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setSliderIndex(prev => (prev > 0 ? prev - 1 : displayFundedProjects.length - 1))}
-                      className="custom-bg absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/95 hover:bg-[#fdf2f8] text-[#831843] border border-[#f9a8d4] shadow-md flex items-center justify-center transition active:scale-95 cursor-pointer z-10"
-                      title="Anterior"
-                    >
-                      <ChevronLeft className="w-5 h-5 text-[#be185d]" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSliderIndex(prev => (prev < displayFundedProjects.length - 1 ? prev + 1 : 0))}
-                      className="custom-bg absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/95 hover:bg-[#fdf2f8] text-[#831843] border border-[#f9a8d4] shadow-md flex items-center justify-center transition active:scale-95 cursor-pointer z-10"
-                      title="Siguiente"
-                    >
-                      <ChevronRight className="w-5 h-5 text-[#be185d]" />
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setSliderIndex(prev => (prev > 0 ? prev - 1 : displayFundedProjects.length - 1))}
+                  className="custom-bg absolute left-2.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 hover:bg-[#fdf2f8] text-[#831843] border border-[#f472b6] shadow-md flex items-center justify-center transition hover:scale-105 active:scale-95 cursor-pointer z-10"
+                  title="Proyecto anterior"
+                  aria-label="Proyecto anterior"
+                >
+                  <ChevronLeft className="w-5 h-5 text-[#be185d] stroke-[2.5]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSliderIndex(prev => (prev < displayFundedProjects.length - 1 ? prev + 1 : 0))}
+                  className="custom-bg absolute right-2.5 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 hover:bg-[#fdf2f8] text-[#831843] border border-[#f472b6] shadow-md flex items-center justify-center transition hover:scale-105 active:scale-95 cursor-pointer z-10"
+                  title="Siguiente proyecto"
+                  aria-label="Siguiente proyecto"
+                >
+                  <ChevronRight className="w-5 h-5 text-[#be185d] stroke-[2.5]" />
+                </button>
               </div>
             )}
 

@@ -23,7 +23,7 @@ import FashionRankingSlider from './FashionRankingSlider';
 import HeroPresentationVideo from './HeroPresentationVideo';
 import LanguageTranslatorDropdown from './LanguageTranslatorDropdown';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
-import heroGlamourCleanBg from '../assets/images/hero_glamour_white_clean_bg.webp';
+import heroGlamourCleanBg from '../assets/images/hero_glamour_no_bottom_diamond_1795355084967.jpg';
 import ctaCrownOrnament from '../assets/images/cta_crown_isolated_1794577537132.jpg';
 import ctaDiamondOrnament from '../assets/images/cta_diamond_isolated_1794577536243.jpg';
 import {
@@ -154,14 +154,6 @@ export default function LandingPage({
 
           <div className="flex items-center gap-1.5 sm:gap-2.5">
             <LanguageTranslatorDropdown compact />
-            <button
-              type="button"
-              onClick={() => scrollToSection(simulaRef)}
-              className="custom-bg rounded-full bg-white hover:bg-pink-50/70 border border-pink-400/90 hover:border-pink-600 text-slate-900 font-semibold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#E6007A] hidden sm:block" />
-              <span>Simulador</span>
-            </button>
             <button
               type="button"
               onClick={onLoginClick}

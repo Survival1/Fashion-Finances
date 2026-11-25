@@ -49,13 +49,28 @@ import {
   Database,
   BarChart3,
   PieChart,
-  Activity
+  Activity,
+  History,
+  MessageSquare
 } from 'lucide-react';
-import { UserSessionProfile, InvestmentSession, ProjectData, ModelProfile } from '../types';
+import { UserSessionProfile, InvestmentSession, ProjectData, ModelProfile, ChatMessage } from '../types';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
 import LanguageTranslatorDropdown from './LanguageTranslatorDropdown';
 import FoundingModelBadge from './FoundingModelBadge';
 import { FoundersAdminResponse } from '../types/founders';
+import AdminRoundHistoryModal, { RoundHistoryItem, RoundSessionSummary } from './AdminRoundHistoryModal';
+import AdminVotesRegistryPage, { UserVoteRegistryItem } from './AdminVotesRegistryPage';
+import AdminRegisteredUsersPage, { UsersHistoryPayload } from './AdminRegisteredUsersPage';
+import AdminRegisteredModelsPage from './AdminRegisteredModelsPage';
+import AdminVideosManagementPage, { AdminVideosPayload, AdminVideoStatus } from './AdminVideosManagementPage';
+import AdminChatManagementPage, { AdminChatPayload, AdminChatMessageItem } from './AdminChatManagementPage';
+import { pushAllLocalCastingVotesToServer, CASTING_VOTES_SYNC_EVENT } from '../utils/castingVotesSync';
+import { syncAllAppUsersToServer, REGISTERED_USERS_SYNC_EVENT } from '../utils/registeredUsersSync';
+import {
+  syncAppVideosToServer,
+  syncAppChatToServer,
+  refreshChatEnforcementFromServer
+} from '../utils/adminContentSync';
 
 interface AdminPortalProps {
   currentUser: UserSessionProfile;
@@ -64,6 +79,7 @@ interface AdminPortalProps {
   sessions?: InvestmentSession[];
   models?: ModelProfile[];
   projects?: ProjectData[];
+  messages?: ChatMessage[];
 }
 
 export const ADMIN_TOKEN = 'ff-admin-master-token-v2026';
@@ -74,10 +90,16 @@ export default function AdminPortal({
   onNavigateToTab,
   sessions: initialSessions = [],
   models: initialModels = [],
-  projects: initialProjects = []
+  projects: initialProjects = [],
+  messages: initialMessages = []
 }: AdminPortalProps) {
   // Navigation Modules
-  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models' | 'content' | 'config' | 'audit' | 'first100'>('dashboard');
+  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history'>('dashboard');
+  const [operatorRole, setOperatorRole] = useState<'admin' | 'moderator'>('admin');
+  const [videosData, setVideosData] = useState<AdminVideosPayload | null>(null);
+  const [isLoadingVideos, setIsLoadingVideos] = useState<boolean>(false);
+  const [chatData, setChatData] = useState<AdminChatPayload | null>(null);
+  const [isLoadingChat, setIsLoadingChat] = useState<boolean>(false);
 
   // The First 100 Admin State
   const [first100Data, setFirst100Data] = useState<FoundersAdminResponse | null>(null);
@@ -97,9 +119,27 @@ export default function AdminPortal({
   const [usersList, setUsersList] = useState<any[]>([]);
   const [projectsList, setProjectsList] = useState<any[]>([]);
   const [sessionsList, setSessionsList] = useState<any[]>([]);
+  const [allRoundHistory, setAllRoundHistory] = useState<RoundHistoryItem[]>([]);
+  const [selectedRoundForHistory, setSelectedRoundForHistory] = useState<RoundSessionSummary | null>(null);
+  const [selectedRoundHistoryItems, setSelectedRoundHistoryItems] = useState<RoundHistoryItem[]>([]);
+  const [isLoadingRoundHistory, setIsLoadingRoundHistory] = useState<boolean>(false);
+  const [votesRegistryUsers, setVotesRegistryUsers] = useState<UserVoteRegistryItem[]>([]);
+  const [votesRegistryTotal, setVotesRegistryTotal] = useState<number>(0);
+  const [isLoadingVotesRegistry, setIsLoadingVotesRegistry] = useState<boolean>(false);
+  const [usersHistoryData, setUsersHistoryData] = useState<UsersHistoryPayload | null>(null);
+  const [isLoadingUsersHistory, setIsLoadingUsersHistory] = useState<boolean>(false);
   const [ticketsList, setTicketsList] = useState<any[]>([]);
   const [notificationsList, setNotificationsList] = useState<any[]>([]);
   const [auditLogsList, setAuditLogsList] = useState<any[]>([]);
+  const DEFAULT_ROUND_FEES = [
+    { sessionId: 'sess-workers-1', roundTitle: 'Round STREETWEAR & URBAN', entryFee: 10 },
+    { sessionId: 'sess-entrepreneurs-1', roundTitle: 'Round CASUAL & LIFESTYLE', entryFee: 100 },
+    { sessionId: 'sess-businessmen-1', roundTitle: 'Ronda Glamour ✨', entryFee: 1000 },
+    { sessionId: 'sess-topmodels-1', roundTitle: 'Ronda Elegant & Classic 🤍', entryFee: 10000 },
+    { sessionId: 'sess-investors-1', roundTitle: 'Ronda High Fashion 👠 (100k)', entryFee: 100000 },
+    { sessionId: 'sess-millionaires-1', roundTitle: 'Ronda Elite Millionaires 💎 (1M)', entryFee: 1000000 }
+  ];
+
   const [platformConfig, setPlatformConfig] = useState<any>({
     platformName: 'Fashion Finances',
     slogan: 'Casting Live & Fashion Models Crowdfunding Ecosystem',
@@ -108,7 +148,10 @@ export default function AdminPortal({
     allowRegistrations: true,
     minEntryFee: 10,
     votingDurationMinutes: 10,
-    platformCommissionPercent: 5.0,
+    platformCommissionPercent: 10.0,
+    modelsCommissionPercent: 10.0,
+    winnersCommissionPercent: 80.0,
+    roundEntryFees: DEFAULT_ROUND_FEES,
     escrowCustodyEnabled: true,
     activeAnnouncementBanner: '✨ ¡Bienvenido a Fashion Finances! Rondas de financiación de moda abiertas con garantía Escrow.',
     showAnnouncementBanner: true
@@ -155,12 +198,14 @@ export default function AdminPortal({
   const [selectedTicketForResolution, setSelectedTicketForResolution] = useState<any | null>(null);
   const [ticketResolutionNote, setTicketResolutionNote] = useState<string>('');
 
-  // Helper for API calls with real headers
-  const adminFetch = async (endpoint: string, options: RequestInit = {}) => {
+  // Helper for API calls with real headers & role permissions
+  const adminFetch = async (endpoint: string, options: RequestInit = {}, roleOverride?: 'admin' | 'moderator') => {
+    const activeRole = roleOverride || operatorRole;
     const headers = {
       'Content-Type': 'application/json',
       'x-admin-token': ADMIN_TOKEN,
-      'x-user-role': 'admin',
+      'x-user-role': activeRole,
+      'x-admin-role': activeRole,
       'x-admin-user': currentUser.name || 'Super Admin',
       ...(options.headers || {})
     };
@@ -175,13 +220,31 @@ export default function AdminPortal({
     async function fetchData() {
       setIsLoading(true);
       try {
+        // Sync ALL currently registered app users before fetching overview, users & users-history
+        await Promise.race([
+          syncAllAppUsersToServer({ models: initialModels, currentUser, dispatchEvent: false }),
+          new Promise((resolve) => setTimeout(resolve, 4000))
+        ]).catch(() => {});
+
         // Fetch overview
         const ovRes = await adminFetch('/api/admin/overview');
         if (ovRes.ok) {
           const ovData = await ovRes.json();
           if (isMounted) {
             setOverviewData(ovData.stats);
-            if (ovData.config) setPlatformConfig(ovData.config);
+            if (ovData.config) {
+              setPlatformConfig((prev: any) => ({
+                ...prev,
+                ...ovData.config,
+                platformCommissionPercent: typeof ovData.config.platformCommissionPercent === 'number' ? ovData.config.platformCommissionPercent : 10,
+                modelsCommissionPercent: typeof ovData.config.modelsCommissionPercent === 'number' ? ovData.config.modelsCommissionPercent : 10,
+                winnersCommissionPercent: typeof ovData.config.winnersCommissionPercent === 'number' ? ovData.config.winnersCommissionPercent : 80,
+                roundEntryFees:
+                  Array.isArray(ovData.config.roundEntryFees) && ovData.config.roundEntryFees.length === 6
+                    ? ovData.config.roundEntryFees
+                    : DEFAULT_ROUND_FEES
+              }));
+            }
           }
         }
 
@@ -206,6 +269,38 @@ export default function AdminPortal({
           if (isMounted) setSessionsList(sData);
         }
 
+        // Fetch full celebrated rounds history
+        const hRes = await adminFetch('/api/admin/sessions/history');
+        if (hRes.ok) {
+          const hData = await hRes.json();
+          if (isMounted && Array.isArray(hData)) setAllRoundHistory(hData);
+        }
+
+        // Sync Para Ti & Canales en vivo votes before fetching votes registry
+        await Promise.race([
+          pushAllLocalCastingVotesToServer(),
+          new Promise((resolve) => setTimeout(resolve, 4000))
+        ]).catch(() => {});
+
+        // Fetch per-user votes registry
+        const vRes = await adminFetch('/api/admin/votes');
+        if (vRes.ok) {
+          const vData = await vRes.json();
+          if (isMounted && Array.isArray(vData.users)) {
+            setVotesRegistryUsers(vData.users);
+            setVotesRegistryTotal(Number(vData.totalVotes) || 0);
+          }
+        }
+
+        // Fetch registered users history & global charts
+        const uhRes = await adminFetch('/api/admin/users-history');
+        if (uhRes.ok) {
+          const uhData = await uhRes.json();
+          if (isMounted && Array.isArray(uhData.users)) {
+            setUsersHistoryData(uhData);
+          }
+        }
+
         // Fetch tickets / issues
         const tRes = await adminFetch('/api/admin/tickets');
         if (tRes.ok) {
@@ -225,6 +320,29 @@ export default function AdminPortal({
         if (aRes.ok) {
           const aData = await aRes.json();
           if (isMounted) setAuditLogsList(aData);
+        }
+
+        // Sync real app videos & chat conversations with backend
+        await Promise.race([
+          Promise.all([
+            syncAppVideosToServer({ models: initialModels, projects: initialProjects, currentUser }),
+            syncAppChatToServer({ messages: initialMessages, models: initialModels, currentUser })
+          ]),
+          new Promise((resolve) => setTimeout(resolve, 4000))
+        ]).catch(() => {});
+
+        // Fetch Videos Management data
+        const vidRes = await adminFetch('/api/admin/videos');
+        if (vidRes.ok) {
+          const vidJson = await vidRes.json();
+          if (isMounted) setVideosData(vidJson);
+        }
+
+        // Fetch Chat Management data
+        const chatRes = await adminFetch('/api/admin/chat');
+        if (chatRes.ok) {
+          const chatJson = await chatRes.json();
+          if (isMounted) setChatData(chatJson);
         }
 
         // Fetch The First 100 admin overview
@@ -254,7 +372,504 @@ export default function AdminPortal({
 
     fetchData();
     return () => { isMounted = false; };
-  }, [refreshKey]);
+  }, [refreshKey, operatorRole]);
+
+  // Independent module fetch & action handlers: GESTIÓN DE VÍDEOS
+  const fetchVideosData = async (roleOverride?: 'admin' | 'moderator') => {
+    setIsLoadingVideos(true);
+    try {
+      await Promise.race([
+        syncAppVideosToServer({ models: initialModels, projects: initialProjects, currentUser }),
+        new Promise((resolve) => setTimeout(resolve, 3500))
+      ]).catch(() => {});
+      const res = await adminFetch('/api/admin/videos', {}, roleOverride);
+      if (res.ok) {
+        const json = await res.json();
+        setVideosData(json);
+      }
+    } finally {
+      setIsLoadingVideos(false);
+    }
+  };
+
+  const handleOpenVideosModule = () => {
+    setActiveModule('videos');
+    fetchVideosData();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUpdateVideoStatus = async (
+    videoId: string,
+    status: AdminVideoStatus,
+    reason?: string,
+    dismissReports?: boolean
+  ): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/videos/${encodeURIComponent(videoId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, reason, dismissReports })
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Estado del vídeo actualizado y registrado en auditoría.', type: 'success' });
+        await fetchVideosData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo actualizar el estado del vídeo.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al moderar el vídeo.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleReportVideo = async (videoId: string, reason: string): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/videos/${encodeURIComponent(videoId)}/report`, {
+        method: 'POST',
+        body: JSON.stringify({ reason, reportedBy: currentUser.name || 'Super Admin' })
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Denuncia de vídeo registrada en el historial de moderación.', type: 'info' });
+        await fetchVideosData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo registrar la denuncia.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al denunciar el vídeo.', type: 'error' });
+      return false;
+    }
+  };
+
+  // Independent module fetch & action handlers: GESTIÓN DE CHAT
+  const fetchChatData = async (roleOverride?: 'admin' | 'moderator') => {
+    setIsLoadingChat(true);
+    try {
+      await Promise.race([
+        syncAppChatToServer({ messages: initialMessages, models: initialModels, currentUser }),
+        new Promise((resolve) => setTimeout(resolve, 3500))
+      ]).catch(() => {});
+      const res = await adminFetch('/api/admin/chat', {}, roleOverride);
+      if (res.ok) {
+        const json = await res.json();
+        setChatData(json);
+      }
+    } finally {
+      setIsLoadingChat(false);
+    }
+  };
+
+  const handleOpenChatModule = () => {
+    setActiveModule('chat');
+    fetchChatData();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUnlockConversationPrivacy = async (
+    conversationId: string,
+    reason: string
+  ): Promise<AdminChatMessageItem[] | null> => {
+    try {
+      const res = await adminFetch(`/api/admin/chat/conversations/${encodeURIComponent(conversationId)}/unlock-privacy`, {
+        method: 'POST',
+        body: JSON.stringify({ reason })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setStatusMessage({ text: 'Acceso supervisado concedido y registrado en auditoría de privacidad.', type: 'info' });
+        await fetchChatData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return Array.isArray(data.messages) ? data.messages : null;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo autorizar la inspección.', type: 'error' });
+      return null;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al solicitar acceso supervisado.', type: 'error' });
+      return null;
+    }
+  };
+
+  const handleModerateChatMessage = async (
+    messageId: string,
+    action: 'hide' | 'remove' | 'restore' | 'dismiss_report',
+    reason: string
+  ): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/chat/messages/${encodeURIComponent(messageId)}/moderate`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action, reason })
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Intervención de moderación aplicada y auditada.', type: 'success' });
+        await Promise.all([fetchChatData(), refreshChatEnforcementFromServer()]);
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo moderar el mensaje.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al moderar el mensaje.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleReportChatMessage = async (messageId: string, reason: string): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/chat/messages/${encodeURIComponent(messageId)}/report`, {
+        method: 'POST',
+        body: JSON.stringify({ reason, reportedBy: currentUser.name || 'Super Admin' })
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Denuncia registrada e incidencia creada.', type: 'info' });
+        await fetchChatData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo registrar la denuncia.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al registrar denuncia.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleApplyChatRestriction = async (payload: {
+    userId: string;
+    username: string;
+    userName: string;
+    userRole: string;
+    restrictionType: 'muted' | 'restricted' | 'blocked';
+    reason: string;
+    durationHours: number | null;
+  }): Promise<boolean> => {
+    try {
+      const res = await adminFetch('/api/admin/chat/restrictions', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        setStatusMessage({ text: `Restricción de mensajería aplicada a @${payload.username}.`, type: 'success' });
+        await Promise.all([fetchChatData(), refreshChatEnforcementFromServer()]);
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo aplicar la restricción.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al aplicar restricción.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleLiftChatRestriction = async (restrictionId: string): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/chat/restrictions/${encodeURIComponent(restrictionId)}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Restricción de mensajería levantada correctamente.', type: 'success' });
+        await Promise.all([fetchChatData(), refreshChatEnforcementFromServer()]);
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo levantar la restricción.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al levantar restricción.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleUpdateChatIncident = async (
+    incidentId: string,
+    status: 'abierta' | 'en_revision' | 'resuelta',
+    resolutionNote: string
+  ): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/chat/incidents/${encodeURIComponent(incidentId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, resolutionNote })
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Incidencia de chat actualizada y auditada.', type: 'success' });
+        await fetchChatData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo actualizar la incidencia.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al actualizar incidencia.', type: 'error' });
+      return false;
+    }
+  };
+
+  const roundHistoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of allRoundHistory) {
+      counts[item.sessionId] = (counts[item.sessionId] || 0) + 1;
+    }
+    return counts;
+  }, [allRoundHistory]);
+
+  const roundHistoryTotals = useMemo(() => {
+    const totals: Record<string, number> = {};
+    for (const item of allRoundHistory) {
+      totals[item.sessionId] = (totals[item.sessionId] || 0) + (Number(item.totalPool) || 0);
+    }
+    return totals;
+  }, [allRoundHistory]);
+
+  const registeredModelsSummary = useMemo(() => {
+    const normalize = (v?: string) => (v || '').trim().toLowerCase().replace(/^@/, '');
+    const seen = new Set<string>();
+    let verifiedCount = 0;
+    let liveCount = 0;
+
+    for (const m of initialModels) {
+      const key = normalize(m.username) || m.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (m.verified) verifiedCount++;
+      if (m.isCastingLive || m.isOnline) liveCount++;
+    }
+
+    for (const u of usersList) {
+      if (u.role !== 'model') continue;
+      const key = normalize(u.username) || u.id;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (u.verified) verifiedCount++;
+    }
+
+    return {
+      total: seen.size,
+      verifiedCount,
+      liveCount,
+    };
+  }, [initialModels, usersList]);
+
+  const handleOpenRoundHistory = async (session: RoundSessionSummary) => {
+    setSelectedRoundForHistory(session);
+    const cached = allRoundHistory
+      .filter((item) => item.sessionId === session.id)
+      .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
+    setSelectedRoundHistoryItems(cached);
+    setIsLoadingRoundHistory(true);
+    try {
+      const res = await adminFetch(`/api/admin/sessions/${session.id}/history`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.history)) {
+          setSelectedRoundHistoryItems(data.history);
+          setAllRoundHistory((prev) => {
+            const others = prev.filter((item) => item.sessionId !== session.id);
+            return [...data.history, ...others];
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Error loading round history:', err);
+    } finally {
+      setIsLoadingRoundHistory(false);
+    }
+  };
+
+  const fetchVotesRegistry = async () => {
+    setIsLoadingVotesRegistry(true);
+    try {
+      await pushAllLocalCastingVotesToServer();
+      const res = await adminFetch('/api/admin/votes');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.users)) {
+          setVotesRegistryUsers(data.users);
+          setVotesRegistryTotal(Number(data.totalVotes) || 0);
+        }
+      }
+    } catch (err) {
+      console.error('Error loading votes registry:', err);
+    } finally {
+      setIsLoadingVotesRegistry(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleLiveVotesSync = () => {
+      fetchVotesRegistry();
+    };
+    const handleStorageVotesSync = (ev: StorageEvent) => {
+      if (
+        ev.key === 'ff_synced_casting_votes_v1' ||
+        ev.key === 'coll_casting_live_likes_map' ||
+        ev.key === 'coll_hero_video_liked' ||
+        ev.key === 'ff_hero_live_likes_count' ||
+        ev.key === 'ff_live_channels_likes_map'
+      ) {
+        fetchVotesRegistry();
+      }
+    };
+    window.addEventListener(CASTING_VOTES_SYNC_EVENT, handleLiveVotesSync);
+    window.addEventListener('ranking_likes_updated', handleLiveVotesSync);
+    window.addEventListener('storage', handleStorageVotesSync);
+    return () => {
+      window.removeEventListener(CASTING_VOTES_SYNC_EVENT, handleLiveVotesSync);
+      window.removeEventListener('ranking_likes_updated', handleLiveVotesSync);
+      window.removeEventListener('storage', handleStorageVotesSync);
+    };
+  }, []);
+
+  const handleOpenVotesRegistry = () => {
+    setActiveModule('votes');
+    fetchVotesRegistry();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const fetchUsersHistory = async () => {
+    setIsLoadingUsersHistory(true);
+    try {
+      await syncAllAppUsersToServer({ models: initialModels, currentUser, dispatchEvent: false });
+      const [res, uRes] = await Promise.all([
+        adminFetch('/api/admin/users-history'),
+        adminFetch('/api/admin/users')
+      ]);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.users)) {
+          setUsersHistoryData(data);
+        }
+      }
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        if (Array.isArray(uData)) {
+          setUsersList(uData);
+        }
+      }
+    } catch (err) {
+      console.error('Error loading users history:', err);
+    } finally {
+      setIsLoadingUsersHistory(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleUsersSync = () => {
+      fetchUsersHistory();
+    };
+    const handleUsersStorageSync = (ev: StorageEvent) => {
+      if (ev.key === 'coll_registered_users' || ev.key === 'coll_models' || ev.key === 'coll_userProfile') {
+        fetchUsersHistory();
+      }
+    };
+    window.addEventListener(REGISTERED_USERS_SYNC_EVENT, handleUsersSync);
+    window.addEventListener('storage', handleUsersStorageSync);
+    return () => {
+      window.removeEventListener(REGISTERED_USERS_SYNC_EVENT, handleUsersSync);
+      window.removeEventListener('storage', handleUsersStorageSync);
+    };
+  }, []);
+
+  const handleOpenUsersHistory = () => {
+    setActiveModule('users_history');
+    fetchUsersHistory();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenRegisteredModels = () => {
+    setActiveModule('models_registered');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSuspendUserWithDates = async (payload: {
+    userId: string;
+    status: 'suspended' | 'active';
+    suspendedAt?: string | null;
+    suspendedUntil?: string | null;
+    reason?: string;
+  }): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/users/${payload.userId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: payload.status,
+          suspendedAt: payload.suspendedAt ?? null,
+          suspendedUntil: payload.suspendedUntil ?? null,
+          reason: payload.reason || ''
+        })
+      });
+      if (res.ok) {
+        const result = await res.json();
+        setUsersList(prev => prev.map(u => u.id === payload.userId ? result.user : u));
+        await fetchUsersHistory();
+        const untilInfo =
+          payload.status === 'suspended' && payload.suspendedUntil
+            ? ` hasta el ${new Date(payload.suspendedUntil).toLocaleString('es-ES')}`
+            : payload.status === 'suspended'
+            ? ' de forma indefinida'
+            : '';
+        setStatusMessage({
+          text:
+            payload.status === 'suspended'
+              ? `Usuario @${result.user.username} suspendido${untilInfo}.`
+              : `Usuario @${result.user.username} reactivado correctamente.`,
+          type: payload.status === 'suspended' ? 'info' : 'success'
+        });
+        setRefreshKey(k => k + 1);
+        return true;
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setStatusMessage({ text: errData.error || 'No se pudo actualizar el estado del usuario.', type: 'error' });
+        return false;
+      }
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al actualizar la suspensión del usuario.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleDeleteRegisteredUser = async (userId: string): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/users/${userId}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        const result = await res.json();
+        setUsersList(prev => prev.filter(u => u.id !== userId));
+        await fetchUsersHistory();
+        setStatusMessage({
+          text: `Usuario @${result.user?.username || userId} eliminado permanentemente.`,
+          type: 'info'
+        });
+        setRefreshKey(k => k + 1);
+        return true;
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setStatusMessage({ text: errData.error || 'No se pudo eliminar el usuario.', type: 'error' });
+        return false;
+      }
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al eliminar el usuario.', type: 'error' });
+      return false;
+    }
+  };
 
   // Toast status auto-dismiss
   useEffect(() => {
@@ -446,28 +1061,53 @@ export default function AdminPortal({
   // Handler: Save General Platform Configuration
   const handleSavePlatformConfig = async (e: React.FormEvent) => {
     e.preventDefault();
+    const totalCommission =
+      Number(platformConfig.platformCommissionPercent || 0) +
+      Number(platformConfig.modelsCommissionPercent || 0) +
+      Number(platformConfig.winnersCommissionPercent || 0);
+    if (Math.abs(totalCommission - 100) > 0.01) {
+      setStatusMessage({
+        text: `El reparto de comisiones debe sumar 100% (actualmente suma ${totalCommission.toFixed(1)}%).`,
+        type: 'error'
+      });
+      return;
+    }
     try {
+      const roundFees = Array.isArray(platformConfig.roundEntryFees) && platformConfig.roundEntryFees.length > 0
+        ? platformConfig.roundEntryFees
+        : DEFAULT_ROUND_FEES;
+      const computedMin = Math.min(...roundFees.map((r: any) => Number(r.entryFee) || 10));
+      const payload = {
+        ...platformConfig,
+        roundEntryFees: roundFees,
+        minEntryFee: computedMin
+      };
       const res = await adminFetch('/api/admin/config', {
         method: 'PUT',
-        body: JSON.stringify(platformConfig)
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         setStatusMessage({ text: 'Configuración general de Fashion Finances guardada con éxito.', type: 'success' });
         setRefreshKey(k => k + 1);
+      } else {
+        setStatusMessage({ text: 'No se pudo guardar la configuración oficial.', type: 'error' });
       }
-    } catch (e) {
-      alert('Error al guardar configuración.');
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al guardar configuración.', type: 'error' });
     }
   };
 
   // Real KPI calculations
   const totalBalanceInEscrow = useMemo(() => {
-    return sessionsList.reduce((acc, s) => acc + (s.totalPoolGathered || 0), 0);
-  }, [sessionsList]);
+    return sessionsList.reduce((acc, s) => acc + (roundHistoryTotals[s.id] ?? 0) + (s.totalPoolGathered || 0), 0);
+  }, [sessionsList, roundHistoryTotals]);
 
   const totalCommissions = useMemo(() => {
-    return sessionsList.reduce((acc, s) => acc + ((s.totalPoolGathered || 0) * (s.commissionRate || 0.05)), 0);
-  }, [sessionsList]);
+    return sessionsList.reduce((acc, s) => {
+      const totalForType = (roundHistoryTotals[s.id] ?? 0) + (s.totalPoolGathered || 0);
+      return acc + totalForType * 0.10;
+    }, 0);
+  }, [sessionsList, roundHistoryTotals]);
 
   const totalVotesAcrossAll = useMemo(() => {
     return projectsList.reduce((acc, p) => acc + (p.votesReceived || 0), 0);
@@ -624,9 +1264,9 @@ export default function AdminPortal({
             {/* 2. Gestión de Usuarios */}
             <button
               type="button"
-              onClick={() => setActiveModule('users')}
+              onClick={handleOpenUsersHistory}
               className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
-                activeModule === 'users'
+                activeModule === 'users_history' || activeModule === 'users'
                   ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
                   : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
               }`}
@@ -636,9 +1276,29 @@ export default function AdminPortal({
                 <span>Gestión de Usuarios</span>
               </div>
               <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
-                activeModule === 'users' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                activeModule === 'users_history' || activeModule === 'users' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
               }`}>
                 {usersList.length}
+              </span>
+            </button>
+
+            {/* 2b. Gestión de Modelos */}
+            <button
+              type="button"
+              onClick={handleOpenRegisteredModels}
+              id="btn-admin-sidebar-gestion-modelos"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'models_registered'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Crown className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Gestión de Modelos</span>
+              </div>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0">
+                {registeredModelsSummary.total}
               </span>
             </button>
 
@@ -660,27 +1320,6 @@ export default function AdminPortal({
                 activeModule === 'projects' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
               }`}>
                 {projectsList.length}
-              </span>
-            </button>
-
-            {/* 4. Modelos & Patrocinadores */}
-            <button
-              type="button"
-              onClick={() => setActiveModule('models')}
-              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
-                activeModule === 'models'
-                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
-                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Crown className="w-4 h-4 text-amber-500" />
-                <span>Modelos & Sponsors</span>
-              </div>
-              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
-                activeModule === 'models' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-              }`}>
-                {initialModels.length || 20}
               </span>
             </button>
 
@@ -761,6 +1400,71 @@ export default function AdminPortal({
               </span>
             </button>
 
+            {/* 9. Registro de Votos */}
+            <button
+              type="button"
+              onClick={handleOpenVotesRegistry}
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'votes'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Heart className="w-4 h-4" />
+                <span>Registro de Votos</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                activeModule === 'votes' ? 'bg-white/20 text-white' : 'bg-pink-50 text-rose-700'
+              }`}>
+                {votesRegistryTotal || totalVotesAcrossAll}
+              </span>
+            </button>
+
+            {/* 10. Gestión de Vídeos (Módulo Independiente) */}
+            <button
+              type="button"
+              onClick={handleOpenVideosModule}
+              id="btn-admin-sidebar-gestion-videos"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'videos'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Video className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Gestión de Vídeos</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ${
+                activeModule === 'videos' ? 'bg-white/20 text-white' : 'bg-pink-50 text-rose-700'
+              }`}>
+                {videosData?.stats?.total ?? 0}
+              </span>
+            </button>
+
+            {/* 11. Gestión de Chat (Módulo Independiente) */}
+            <button
+              type="button"
+              onClick={handleOpenChatModule}
+              id="btn-admin-sidebar-gestion-chat"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'chat'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <MessageSquare className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Gestión de Chat</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 ${
+                activeModule === 'chat' ? 'bg-white/20 text-white' : 'bg-pink-50 text-rose-700'
+              }`}>
+                {chatData?.stats?.totalConversations ?? 0}
+              </span>
+            </button>
+
           </div>
 
           {/* Quick System Integrity Card */}
@@ -778,7 +1482,7 @@ export default function AdminPortal({
             <div className="space-y-1.5 text-xs text-slate-600">
               <div className="flex justify-between">
                 <span>Custodia Escrow:</span>
-                <strong className="text-slate-900 font-mono">Activa (5%)</strong>
+                <strong className="text-slate-900 font-mono">Activa (10%)</strong>
               </div>
               <div className="flex justify-between">
                 <span>Restricción Roles:</span>
@@ -858,12 +1562,25 @@ export default function AdminPortal({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 
                 {/* 1. Usuarios */}
-                <div className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-pink-300 transition-all">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={handleOpenUsersHistory}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenUsersHistory();
+                    }
+                  }}
+                  title="Abrir buscador de usuarios, historial individual y gráfica global"
+                  id="card-admin-usuarios-registrados"
+                  className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-[#f472b6] hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-300"
+                >
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase text-slate-400 font-mono tracking-wider">
+                    <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#9d174d] font-mono tracking-wider transition-colors">
                       USUARIOS REGISTRADOS
                     </span>
-                    <span className="p-2 rounded-xl bg-pink-50 text-rose-500">
+                    <span className="p-2 rounded-xl bg-pink-50 text-rose-500 group-hover:bg-[#FCE7F3] transition-colors">
                       <Users className="w-4 h-4" />
                     </span>
                   </div>
@@ -883,13 +1600,69 @@ export default function AdminPortal({
                   </div>
                 </div>
 
-                {/* 2. Proyectos */}
-                <div className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-pink-300 transition-all">
+                {/* 2. Modelos Registrados */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={handleOpenRegisteredModels}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenRegisteredModels();
+                    }
+                  }}
+                  title="Abrir directorio de Modelos Registrados, detalles individuales y gráfica de registros"
+                  id="card-admin-modelos-registrados"
+                  className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-[#f472b6] hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-300"
+                >
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase text-slate-400 font-mono tracking-wider">
-                      PROYECTOS & PROPUESTAS
+                    <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#9d174d] font-mono tracking-wider transition-colors">
+                      MODELOS REGISTRADOS
                     </span>
-                    <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+                    <span className="p-2 rounded-xl bg-pink-50 text-pink-600 group-hover:bg-[#FCE7F3] transition-colors">
+                      <Crown className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="text-3xl font-black text-slate-950 font-mono">
+                      {registeredModelsSummary.total}
+                    </h3>
+                    <div className="flex items-center gap-2 mt-1 text-[11px] font-semibold text-slate-500">
+                      <span className="text-emerald-600">● {registeredModelsSummary.verifiedCount} Verificados</span>
+                      <span>•</span>
+                      <span className="text-pink-600">● {registeredModelsSummary.liveCount} En Vivo</span>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100 flex justify-between text-[10px] text-slate-400">
+                    <span>Detalles e historial:</span>
+                    <strong className="text-[#be185d] font-mono group-hover:underline">Ver gráfica →</strong>
+                  </div>
+                </div>
+
+                {/* 3. Proyectos */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setActiveModule('projects');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveModule('projects');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                  }}
+                  title="Abrir gestión de Proyectos y Rondas"
+                  id="card-admin-proyectos-propuestas"
+                  className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-[#f472b6] hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-300"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#9d174d] font-mono tracking-wider transition-colors">
+                      PROYECTOS Y RONDAS
+                    </span>
+                    <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600 group-hover:bg-[#FCE7F3] group-hover:text-[#be185d] transition-colors">
                       <FolderKanban className="w-4 h-4" />
                     </span>
                   </div>
@@ -933,13 +1706,26 @@ export default function AdminPortal({
                   </div>
                 </div>
 
-                {/* 4. Votos y Participación */}
-                <div className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-pink-300 transition-all">
+                {/* 4. Registro de Votos */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={handleOpenVotesRegistry}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleOpenVotesRegistry();
+                    }
+                  }}
+                  title="Abrir Registro de Votos y gráfica temporal por usuario"
+                  id="card-admin-registro-de-votos"
+                  className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-[#f472b6] hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-pink-300"
+                >
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase text-slate-400 font-mono tracking-wider">
-                      VOTOS REGISTRADOS
+                    <span className="text-[10px] font-black uppercase text-slate-400 group-hover:text-[#9d174d] font-mono tracking-wider transition-colors">
+                      REGISTRO DE VOTOS
                     </span>
-                    <span className="p-2 rounded-xl bg-rose-50 text-rose-600">
+                    <span className="p-2 rounded-xl bg-rose-50 text-rose-600 group-hover:bg-[#FCE7F3] transition-colors">
                       <Heart className="w-4 h-4" />
                     </span>
                   </div>
@@ -951,33 +1737,9 @@ export default function AdminPortal({
                       <span className="text-emerald-600 font-mono">100% Sin colusión verificada</span>
                     </div>
                   </div>
-                  <div className="pt-2 border-t border-slate-100 flex justify-between text-[10px] text-slate-400">
+                  <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-[10px] text-slate-400">
                     <span>Promedio por proyecto:</span>
                     <strong className="text-slate-800 font-mono">{(totalVotesAcrossAll / (projectsList.length || 1)).toFixed(1)}</strong>
-                  </div>
-                </div>
-
-                {/* 5. Modelos Registradas */}
-                <div className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-pink-300 transition-all">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black uppercase text-slate-400 font-mono tracking-wider">
-                      MODELOS EN PODIO
-                    </span>
-                    <span className="p-2 rounded-xl bg-pink-50 text-pink-600">
-                      <Crown className="w-4 h-4" />
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="text-3xl font-black text-slate-950 font-mono">
-                      {initialModels.length || 20}
-                    </h3>
-                    <div className="flex items-center gap-2 mt-1 text-[11px] font-semibold text-slate-500">
-                      <span className="text-pink-600">● Top 100 Internacionales</span>
-                    </div>
-                  </div>
-                  <div className="pt-2 border-t border-slate-100 flex justify-between text-[10px] text-slate-400">
-                    <span>Transmisiones en vivo:</span>
-                    <strong className="text-emerald-600 font-mono">Activas en Casting Live</strong>
                   </div>
                 </div>
 
@@ -1005,7 +1767,7 @@ export default function AdminPortal({
                   </div>
                 </div>
 
-                {/* 7. Comisiones Ganadas (5%) */}
+                {/* 7. Comisiones Ganadas (10%) */}
                 <div className="bg-white rounded-3xl border border-pink-100/80 p-5 shadow-xs space-y-3 relative overflow-hidden group hover:border-pink-300 transition-all">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-black uppercase text-slate-400 font-mono tracking-wider">
@@ -1017,10 +1779,10 @@ export default function AdminPortal({
                   </div>
                   <div>
                     <h3 className="text-3xl font-black text-slate-950 font-mono">
-                      {totalCommissions.toLocaleString()}€
+                      {totalCommissions.toLocaleString('es-ES')}€
                     </h3>
                     <div className="flex items-center gap-2 mt-1 text-[11px] font-semibold text-slate-500">
-                      <span className="text-purple-700 font-mono">5.0% fijado en contrato</span>
+                      <span className="text-purple-700 font-mono">10.0% fijado en contrato</span>
                     </div>
                   </div>
                   <div className="pt-2 border-t border-slate-100 flex justify-between text-[10px] text-slate-400">
@@ -1346,7 +2108,7 @@ export default function AdminPortal({
               <div className="bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-widest text-[#fe2c55] font-mono">
-                    SUPERVISIÓN DE PROPUESTAS & MESAS
+                    SUPERVISIÓN DE PROPUESTAS & RONDAS
                   </span>
                   <h2 className="text-2xl font-black text-slate-950 tracking-tight mt-1">
                     Gestión Integral de Proyectos y Financiación
@@ -1372,222 +2134,78 @@ export default function AdminPortal({
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-extrabold text-slate-900 uppercase font-mono tracking-wider">
-                    🏛️ Mesas de Financiación Oficiales ({sessionsList.length})
+                    🏛️ Rondas de Financiación Oficiales ({sessionsList.length})
                   </h3>
                   <span className="text-xs text-slate-400 font-mono">
-                    Comisión Oficial de Plataforma: <strong>5% Escrow</strong>
+                    Comisión Oficial de Plataforma: <strong>10% Escrow</strong>
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {sessionsList.map((session) => (
-                    <div 
-                      key={session.id} 
-                      className={`rounded-3xl border p-5 bg-white shadow-xs space-y-3 relative overflow-hidden transition ${
-                        session.votingPhaseActive ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-pink-100/80'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold font-mono text-slate-400 uppercase">
-                          CUOTA: {session.entryFee}€
-                        </span>
-                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase font-mono ${
-                          session.votingPhaseActive ? 'bg-indigo-600 text-white animate-pulse' :
-                          session.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
-                        }`}>
-                          {session.votingPhaseActive ? 'Votando (10 min)' : session.status}
-                        </span>
-                      </div>
+                  {sessionsList.map((session) => {
+                    const celebratedCount = roundHistoryCounts[session.id] ?? 0;
+                    const totalRaisedForType = (roundHistoryTotals[session.id] ?? 0) + (Number(session.totalPoolGathered) || 0);
+                    const totalCommissionForType = Number((totalRaisedForType * 0.10).toFixed(2));
+                    return (
+                      <div 
+                        key={session.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleOpenRoundHistory(session)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleOpenRoundHistory(session);
+                          }
+                        }}
+                        className={`group rounded-3xl border p-5 bg-[#FDE8F2] hover:bg-[#FCE0EE] shadow-xs space-y-3 relative overflow-hidden transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-md hover:border-[#f472b6] focus:outline-none focus:ring-2 focus:ring-pink-300 ${
+                          session.votingPhaseActive ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-pink-200/90'
+                        }`}
+                        title={`Ver historial de rondas celebradas de ${session.title}`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold font-mono text-slate-600 uppercase">
+                            CUOTA: {session.entryFee.toLocaleString('es-ES')}€
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase font-mono ${
+                            session.votingPhaseActive ? 'bg-indigo-600 text-white animate-pulse' :
+                            session.status === 'active' ? 'bg-emerald-100/90 text-emerald-800' : 'bg-white/80 text-slate-700'
+                          }`}>
+                            {session.votingPhaseActive ? 'Votando (10 min)' : session.status}
+                          </span>
+                        </div>
 
-                      <div>
-                        <h4 className="text-base font-extrabold text-slate-900 tracking-tight">
-                          {session.title}
-                        </h4>
-                        <p className="text-xs text-slate-500 font-mono mt-0.5">
-                          Participantes: <strong className="text-slate-800">{session.participantsCount}</strong> / {session.maxParticipants}
-                        </p>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-xs">
                         <div>
-                          <span className="text-[10px] text-slate-400 uppercase block font-mono">Bolsa Reunida:</span>
-                          <strong className="text-slate-900 font-mono text-sm">{session.totalPoolGathered.toLocaleString()}€</strong>
+                          <h4 className="text-base font-extrabold text-slate-900 tracking-tight group-hover:text-[#831843] transition-colors">
+                            {session.title}
+                          </h4>
+                          <p className="text-xs text-slate-600 font-mono mt-0.5">
+                            Participantes: <strong className="text-slate-900">{session.participantsCount}</strong> / {session.maxParticipants}
+                          </p>
                         </div>
-                        <div className="text-right">
-                          <span className="text-[10px] text-slate-400 uppercase block font-mono">Comisión (5%):</span>
-                          <strong className="text-purple-700 font-mono text-sm">{(session.totalPoolGathered * 0.05).toLocaleString()}€</strong>
+
+                        <div className="pt-2 border-t border-pink-200/70 flex justify-between items-center text-xs">
+                          <div>
+                            <span className="text-[10px] text-slate-600 uppercase block font-mono">Bolsa Reunida:</span>
+                            <strong className="text-slate-900 font-mono text-sm">{totalRaisedForType.toLocaleString('es-ES')}€</strong>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] text-slate-600 uppercase block font-mono">Comisión (10%):</span>
+                            <strong className="text-purple-800 font-mono text-sm">{totalCommissionForType.toLocaleString('es-ES')}€</strong>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-pink-200/70 flex items-center justify-between text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#9d174d]">
+                            <History className="w-3.5 h-3.5 text-[#be185d]" />
+                            <span>Ver historial ({celebratedCount} {celebratedCount === 1 ? 'celebrada' : 'celebradas'})</span>
+                          </span>
+                          <ChevronRight className="w-4 h-4 text-pink-500 group-hover:text-[#be185d] group-hover:translate-x-0.5 transition-all" />
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
-              </div>
-
-              {/* Projects Table */}
-              <div className="bg-white rounded-3xl border border-pink-100/90 shadow-xs overflow-hidden space-y-3 p-5">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                  <h3 className="text-sm font-extrabold text-slate-900 uppercase font-mono tracking-wider">
-                    Catálogo de Propuestas Registradas
-                  </h3>
-                  
-                  {/* Status filter */}
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Estado:</span>
-                    <select
-                      value={projectStatusFilter}
-                      onChange={(e) => setProjectStatusFilter(e.target.value)}
-                      className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-semibold focus:outline-none"
-                    >
-                      <option value="all">Todos</option>
-                      <option value="active">Aprobados / Activos</option>
-                      <option value="pending">Pendientes de Revisión</option>
-                      <option value="rejected">Rechazados</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/60 font-mono text-[10px] uppercase font-bold text-slate-500">
-                        <th className="py-3 px-3">Proyecto</th>
-                        <th className="py-3 px-3">Autor</th>
-                        <th className="py-3 px-3">Categoría</th>
-                        <th className="py-3 px-3">Presupuesto</th>
-                        <th className="py-3 px-3">Votos</th>
-                        <th className="py-3 px-3">Estado</th>
-                        <th className="py-3 px-3 text-right">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {projectsList
-                        .filter(p => projectStatusFilter === 'all' || p.status === projectStatusFilter)
-                        .map(proj => (
-                          <tr key={proj.id} className="hover:bg-rose-50/20 transition">
-                            <td className="py-3 px-3 font-bold text-slate-900">
-                              {proj.title}
-                            </td>
-                            <td className="py-3 px-3 text-slate-600 font-medium">
-                              {proj.authorName || 'Autor'}
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md text-[10px] font-mono">
-                                {proj.category}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                              {(proj.budget || 0).toLocaleString()}€
-                            </td>
-                            <td className="py-3 px-3 font-mono font-bold text-rose-600">
-                              {proj.votesReceived || 0}
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                proj.status === 'active' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
-                                proj.status === 'pending' ? 'bg-amber-50 text-amber-700 border border-amber-200' :
-                                'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}>
-                                {proj.status === 'active' ? 'Aprobado' : proj.status === 'pending' ? 'Pendiente' : 'Rechazado'}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                {proj.status !== 'active' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setProjectActionModal({ project: proj, action: 'approve' })}
-                                    className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition cursor-pointer"
-                                    title="Aprobar y publicar en pasarela"
-                                  >
-                                    <Check className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {proj.status !== 'rejected' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setProjectActionModal({ project: proj, action: 'reject' })}
-                                    className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 transition cursor-pointer"
-                                    title="Rechazar propuesta"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setProjectActionModal({ project: proj, action: 'delete' })}
-                                  className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 transition cursor-pointer"
-                                  title="Retirar definitivamente"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-            </div>
-          )}
-
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {/* 4. MÓDULO: GESTIÓN DE MODELOS Y PATROCINADORES */}
-          {/* ═════════════════════════════════════════════════════════════════════════ */}
-          {activeModule === 'models' && (
-            <div className="space-y-6 text-left animate-fade-in" id="admin-module-models">
-              
-              <div className="bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-[#fe2c55] font-mono">
-                    RANKINGS, PATROCINADORES Y LIKES
-                  </span>
-                  <h2 className="text-2xl font-black text-slate-950 tracking-tight mt-1">
-                    Gestión de Modelos y Acuerdos de Marca
-                  </h2>
-                  <p className="text-xs text-slate-500 max-w-xl mt-0.5 leading-relaxed">
-                    Administra el podio de modelos internacionales, verificación de insignias oficiales, contratos B2B con marcas sponsors y supervisión de directos en Casting Live.
-                  </p>
-                </div>
-              </div>
-
-              {/* Models Catalog Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                {initialModels.slice(0, 12).map((model, idx) => (
-                  <div key={model.id || idx} className="bg-white rounded-3xl border border-pink-100/80 p-4 shadow-xs space-y-3 relative group hover:border-pink-300 transition">
-                    <div className="relative rounded-2xl overflow-hidden aspect-4/3 bg-slate-100">
-                      <img
-                        src={model.avatar}
-                        alt={model.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                      />
-                      <span className="absolute top-2 left-2 bg-slate-900/80 text-white backdrop-blur-md px-2 py-0.5 rounded-full text-[10px] font-mono font-bold">
-                        #{idx + 1} Podio
-                      </span>
-                      {model.verified && (
-                        <span className="absolute top-2 right-2 bg-blue-500 text-white p-1 rounded-full shadow-xs">
-                          <Check className="w-3 h-3" />
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <h4 className="font-extrabold text-slate-900 text-sm tracking-tight">{model.name}</h4>
-                      <p className="text-xs text-slate-400 font-mono">@{model.username} • {model.fashionAgency || 'Victoria\'s Secret'}</p>
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                      <span className="flex items-center gap-1">
-                        <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-                        <strong className="text-slate-800">{model.totalLikes || 1420}</strong>
-                      </span>
-                      <span className="text-[10px] font-mono text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
-                        {model.gender === 'male' ? 'Masculino' : 'Femenino'}
-                      </span>
-                    </div>
-                  </div>
-                ))}
               </div>
 
             </div>
@@ -1778,72 +2396,250 @@ export default function AdminPortal({
                 </div>
 
                 {/* Economic & Voting Rules */}
-                <div className="bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs space-y-4">
-                  <h3 className="text-sm font-extrabold text-slate-900 uppercase font-mono tracking-wider border-b border-slate-100 pb-2">
-                    Reglas Económicas y Rondas
-                  </h3>
+                {(() => {
+                  const platformPct = Number(platformConfig.platformCommissionPercent ?? 10);
+                  const modelsPct = Number(platformConfig.modelsCommissionPercent ?? 10);
+                  const winnersPct = Number(platformConfig.winnersCommissionPercent ?? 80);
+                  const totalDistribution = Number((platformPct + modelsPct + winnersPct).toFixed(1));
+                  const isDistributionBalanced = Math.abs(totalDistribution - 100) < 0.01;
+                  const configuredRoundFees: Array<{ sessionId: string; roundTitle: string; entryFee: number }> =
+                    Array.isArray(platformConfig.roundEntryFees) && platformConfig.roundEntryFees.length === 6
+                      ? platformConfig.roundEntryFees
+                      : DEFAULT_ROUND_FEES;
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
-                        Comisión de Plataforma (%):
-                      </label>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={platformConfig.platformCommissionPercent}
-                        onChange={(e) => setPlatformConfig({ ...platformConfig, platformCommissionPercent: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
-                      />
+                  return (
+                    <div className="bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <h3 className="text-sm font-extrabold text-slate-900 uppercase font-mono tracking-wider">
+                          Reglas Económicas y Rondas
+                        </h3>
+                        <span
+                          className={`px-3 py-1 rounded-full text-[10px] font-mono font-extrabold uppercase tracking-wider border ${
+                            isDistributionBalanced
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}
+                        >
+                          Reparto Total: {totalDistribution}%
+                        </span>
+                      </div>
+
+                      {/* 3 Commissions + Voting Duration */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="space-y-1">
+                          <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
+                            Comisión de Plataforma (%):
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            max="100"
+                            value={platformPct}
+                            onChange={(e) =>
+                              setPlatformConfig({ ...platformConfig, platformCommissionPercent: Number(e.target.value) })
+                            }
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                          />
+                          <p className="text-[10px] text-slate-500">Comisión oficial de la plataforma.</p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
+                            Comisión para Modelos (%):
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            max="100"
+                            value={modelsPct}
+                            onChange={(e) =>
+                              setPlatformConfig({ ...platformConfig, modelsCommissionPercent: Number(e.target.value) })
+                            }
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                          />
+                          <p className="text-[10px] text-slate-500">Modelos que patrocinan a los ganadores.</p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
+                            Comisión Proyectos en Ronda (%):
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            max="100"
+                            value={winnersPct}
+                            onChange={(e) =>
+                              setPlatformConfig({ ...platformConfig, winnersCommissionPercent: Number(e.target.value) })
+                            }
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                          />
+                          <p className="text-[10px] text-slate-500">Usuarios con proyectos participantes en ronda.</p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
+                            Duración de Votación (Minutos):
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={platformConfig.votingDurationMinutes}
+                            onChange={(e) =>
+                              setPlatformConfig({ ...platformConfig, votingDurationMinutes: Number(e.target.value) })
+                            }
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                          />
+                          <p className="text-[10px] text-slate-500">Ventana de votación por ronda.</p>
+                        </div>
+                      </div>
+
+                      {/* Visual Distribution & Multi-Winner Split Rule */}
+                      <div className="bg-[#FFF5F8] border border-pink-200/80 rounded-2xl p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 font-mono">
+                            Distribución Oficial de la Bolsa de Cada Ronda
+                          </span>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-700">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                              Usuarios Proyectos en Ronda: <strong className="font-mono text-slate-950">{winnersPct}%</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-pink-400" />
+                              Modelos Patrocinadores: <strong className="font-mono text-slate-950">{modelsPct}%</strong>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-full bg-slate-800" />
+                              Plataforma: <strong className="font-mono text-slate-950">{platformPct}%</strong>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="w-full h-2.5 rounded-full bg-white border border-pink-200/70 overflow-hidden flex">
+                          <div
+                            className="h-full bg-rose-500 transition-all duration-300"
+                            style={{ width: `${Math.max(0, Math.min(100, winnersPct))}%` }}
+                            title={`Usuarios proyectos en ronda: ${winnersPct}%`}
+                          />
+                          <div
+                            className="h-full bg-pink-400 transition-all duration-300"
+                            style={{ width: `${Math.max(0, Math.min(100, modelsPct))}%` }}
+                            title={`Modelos patrocinadores: ${modelsPct}%`}
+                          />
+                          <div
+                            className="h-full bg-slate-800 transition-all duration-300"
+                            style={{ width: `${Math.max(0, Math.min(100, platformPct))}%` }}
+                            title={`Plataforma: ${platformPct}%`}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 text-xs text-slate-700 leading-relaxed">
+                          <div className="bg-white/90 border border-pink-100 rounded-xl p-3">
+                            <p className="font-extrabold text-slate-900 mb-1">
+                              Reparto de Comisiones ({platformPct}% / {modelsPct}% / {winnersPct}%)
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              De cada ronda celebrada, el <strong className="text-slate-900">{platformPct}%</strong> corresponde a la comisión de la plataforma, el <strong className="text-slate-900">{modelsPct}%</strong> a la comisión para los modelos y el <strong className="text-slate-900">{winnersPct}%</strong> a los usuarios que participaron con sus proyectos en la ronda.
+                            </p>
+                          </div>
+
+                          <div className="bg-white/90 border border-pink-100 rounded-xl p-3">
+                            <p className="font-extrabold text-slate-900 mb-1">
+                              Regla en Caso de Varios Ganadores
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                              Si hay varios ganadores en una ronda, se reparte entre ellos la comisión del <strong className="text-slate-900">{winnersPct}%</strong> correspondiente a los proyectos ganadores y también se reparte la comisión del <strong className="text-slate-900">{modelsPct}%</strong> de los modelos entre todos los modelos que han patrocinado a estos usuarios ganadores.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 6 Official Round Types - Individual Minimum Entry Fees */}
+                      <div className="space-y-3 pt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-[10px] uppercase font-extrabold text-slate-700 font-mono tracking-wider block">
+                            Cuotas Mínimas de Entrada por Tipo de Ronda (6 Rondas Oficiales):
+                          </label>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            Cada tipo de ronda tiene su propia cuota oficial de entrada
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                          {configuredRoundFees.map((roundFee, idx) => (
+                            <div
+                              key={roundFee.sessionId}
+                              className="bg-[#FFF0F5]/80 border border-pink-200/75 rounded-2xl p-3.5 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-mono font-bold uppercase text-rose-700">
+                                  Ronda #{idx + 1}
+                                </span>
+                                <span className="text-[10px] font-mono font-extrabold text-slate-800 bg-white/90 border border-pink-200/70 px-2 py-0.5 rounded-lg">
+                                  Cuota: {Number(roundFee.entryFee || 0).toLocaleString('es-ES')}€
+                                </span>
+                              </div>
+
+                              <p className="text-xs font-black text-slate-900 leading-snug truncate" title={roundFee.roundTitle}>
+                                {roundFee.roundTitle}
+                              </p>
+
+                              <div className="relative">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={roundFee.entryFee}
+                                  onChange={(e) => {
+                                    const nextValue = Math.max(1, Number(e.target.value) || 0);
+                                    const updatedFees = configuredRoundFees.map((item) =>
+                                      item.sessionId === roundFee.sessionId ? { ...item, entryFee: nextValue } : item
+                                    );
+                                    const minFee = Math.min(...updatedFees.map((r) => Number(r.entryFee) || 10));
+                                    setPlatformConfig({
+                                      ...platformConfig,
+                                      roundEntryFees: updatedFees,
+                                      minEntryFee: minFee
+                                    });
+                                  }}
+                                  className="w-full bg-white border border-pink-200/80 rounded-xl pl-3 pr-8 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
+                                />
+                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-400 pointer-events-none">
+                                  €
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-6 pt-2 border-t border-slate-100">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={platformConfig.allowRegistrations}
+                            onChange={(e) => setPlatformConfig({ ...platformConfig, allowRegistrations: e.target.checked })}
+                            className="w-4 h-4 text-rose-600 rounded"
+                          />
+                          <span>Permitir nuevos registros de inversores y modelos</span>
+                        </label>
+
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={platformConfig.escrowCustodyEnabled}
+                            onChange={(e) => setPlatformConfig({ ...platformConfig, escrowCustodyEnabled: e.target.checked })}
+                            className="w-4 h-4 text-rose-600 rounded"
+                          />
+                          <span>Garantía Escrow de Saldo obligatoria en rondas</span>
+                        </label>
+                      </div>
                     </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
-                        Duración de Votación (Minutos):
-                      </label>
-                      <input
-                        type="number"
-                        value={platformConfig.votingDurationMinutes}
-                        onChange={(e) => setPlatformConfig({ ...platformConfig, votingDurationMinutes: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-bold text-slate-500 font-mono block">
-                        Cuota Mínima de Entrada (€):
-                      </label>
-                      <input
-                        type="number"
-                        value={platformConfig.minEntryFee}
-                        onChange={(e) => setPlatformConfig({ ...platformConfig, minEntryFee: Number(e.target.value) })}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-rose-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-6 pt-2">
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={platformConfig.allowRegistrations}
-                        onChange={(e) => setPlatformConfig({ ...platformConfig, allowRegistrations: e.target.checked })}
-                        className="w-4 h-4 text-rose-600 rounded"
-                      />
-                      <span>Permitir nuevos registros de inversores y modelos</span>
-                    </label>
-
-                    <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={platformConfig.escrowCustodyEnabled}
-                        onChange={(e) => setPlatformConfig({ ...platformConfig, escrowCustodyEnabled: e.target.checked })}
-                        className="w-4 h-4 text-rose-600 rounded"
-                      />
-                      <span>Garantía Escrow de Saldo obligatoria en rondas</span>
-                    </label>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 <div className="flex justify-end">
                   <button
@@ -1890,6 +2686,8 @@ export default function AdminPortal({
                     <option value="proyectos">Proyectos</option>
                     <option value="financiacion">Financiación</option>
                     <option value="contenido">Contenido</option>
+                    <option value="videos">Vídeos</option>
+                    <option value="chat">Chat</option>
                     <option value="configuracion">Configuración</option>
                     <option value="seguridad">Seguridad</option>
                   </select>
@@ -2242,6 +3040,86 @@ export default function AdminPortal({
                 )}
               </div>
             </div>
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 9. MÓDULO: REGISTRO DE VOTOS (BUSCADOR DE USUARIOS & GRÁFICA TEMPORAL) */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'votes' && (
+            <AdminVotesRegistryPage
+              users={votesRegistryUsers}
+              totalVotes={votesRegistryTotal}
+              isLoading={isLoadingVotesRegistry}
+              onRefresh={fetchVotesRegistry}
+              onBack={() => setActiveModule('dashboard')}
+            />
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 10. MÓDULO: USUARIOS REGISTRADOS (HISTORIAL & GRÁFICA GLOBAL) */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'users_history' && (
+            <AdminRegisteredUsersPage
+              data={usersHistoryData}
+              isLoading={isLoadingUsersHistory}
+              onRefresh={fetchUsersHistory}
+              onBack={() => setActiveModule('dashboard')}
+              onSuspendUser={handleSuspendUserWithDates}
+              onDeleteUser={handleDeleteRegisteredUser}
+            />
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 11. MÓDULO: MODELOS REGISTRADOS (DETALLES & GRÁFICA DE REGISTROS) */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'models_registered' && (
+            <AdminRegisteredModelsPage
+              models={initialModels}
+              adminUsers={usersList}
+              projects={projectsList}
+              appProjects={initialProjects}
+              currentUser={currentUser}
+              sessions={sessionsList}
+              roundHistory={allRoundHistory}
+              isLoading={isLoading}
+              onRefresh={() => setRefreshKey((k) => k + 1)}
+              onBack={() => setActiveModule('dashboard')}
+            />
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 12. MÓDULO INDEPENDIENTE: GESTIÓN DE VÍDEOS */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'videos' && (
+            <AdminVideosManagementPage
+              data={videosData}
+              isLoading={isLoadingVideos}
+              operatorRole={operatorRole}
+              onChangeOperatorRole={(role) => setOperatorRole(role)}
+              onRefresh={() => fetchVideosData()}
+              onUpdateVideoStatus={handleUpdateVideoStatus}
+              onReportVideo={handleReportVideo}
+            />
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 13. MÓDULO INDEPENDIENTE: GESTIÓN DE CHAT */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'chat' && (
+            <AdminChatManagementPage
+              data={chatData}
+              usersList={usersList}
+              isLoading={isLoadingChat}
+              operatorRole={operatorRole}
+              onChangeOperatorRole={(role) => setOperatorRole(role)}
+              onRefresh={() => fetchChatData()}
+              onUnlockConversationPrivacy={handleUnlockConversationPrivacy}
+              onModerateMessage={handleModerateChatMessage}
+              onReportMessage={handleReportChatMessage}
+              onApplyRestriction={handleApplyChatRestriction}
+              onLiftRestriction={handleLiftChatRestriction}
+              onUpdateIncident={handleUpdateChatIncident}
+            />
           )}
 
         </section>
@@ -2635,6 +3513,23 @@ export default function AdminPortal({
           </div>
         </div>
       )}
+
+      {/* Modal: Historial de Rondas Celebradas */}
+      <AdminRoundHistoryModal
+        isOpen={Boolean(selectedRoundForHistory)}
+        selectedSession={selectedRoundForHistory}
+        allSessions={sessionsList}
+        historyItems={selectedRoundHistoryItems}
+        allHistoryCounts={roundHistoryCounts}
+        isLoading={isLoadingRoundHistory}
+        onSelectSession={(sess) => handleOpenRoundHistory(sess)}
+        onRefresh={() => {
+          if (selectedRoundForHistory) {
+            handleOpenRoundHistory(selectedRoundForHistory);
+          }
+        }}
+        onClose={() => setSelectedRoundForHistory(null)}
+      />
 
     </div>
   );

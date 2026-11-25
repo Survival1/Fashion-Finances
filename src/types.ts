@@ -70,6 +70,7 @@ export interface UserSessionProfile {
   bankInfoProvided: boolean;
   registeredAt: string;
   gender?: 'female' | 'male';
+  isNewlyRegistered?: boolean;
 }
 
 export interface ProjectTeamMember {

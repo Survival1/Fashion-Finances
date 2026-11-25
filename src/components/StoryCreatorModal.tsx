@@ -603,7 +603,9 @@ export default function StoryCreatorModal({
               handlePhoneMouseDown(e);
             }
           }}
-          className="p-3 sm:p-6 overflow-y-auto flex-1 flex flex-col items-center justify-start w-full bg-white relative z-10 pointer-events-auto scroll-smooth"
+          className={`${
+            activeTab === 'specs' ? 'px-3 sm:px-6 pt-2 sm:pt-3 pb-6' : 'p-3 sm:p-6'
+          } overflow-y-auto flex-1 flex flex-col items-center justify-start w-full bg-white relative z-10 pointer-events-auto scroll-smooth`}
         >
           
           {/* ======================================================== */}
@@ -1096,7 +1098,7 @@ export default function StoryCreatorModal({
           {/* TAB 3: ESPECIFICACIONES TÉCNICAS (TECHNICAL SPECS VIEW)  */}
           {/* ======================================================== */}
           {activeTab === 'specs' && (
-            <div className="w-full max-w-3xl mx-auto bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 shadow-xl space-y-5 text-left text-slate-800 my-auto">
+            <div className="w-full max-w-3xl mx-auto mt-0 bg-white p-4 sm:p-6 rounded-3xl border border-slate-200 shadow-xl space-y-4 text-left text-slate-800">
               
               <div className="bg-slate-50/90 p-5 rounded-2xl border border-slate-200 space-y-3">
                 <div className="flex items-center gap-2 text-rose-600 font-black text-xs uppercase tracking-wider">

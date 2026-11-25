@@ -68,6 +68,9 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
   const [isTransparentMode, setIsTransparentMode] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
   const intervalRef = useRef<any>(null);
+  const completionTimeoutRef = useRef<any>(null);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   // Determine active logged-in user (defaulting to Adriana Lima)
@@ -113,13 +116,18 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
             ? Math.max(0, Math.min(9, Number(storedSlot)))
             : (is10EuroSession ? 7 : 9)));
 
+  const existingUserObj = existingUserIndex !== -1 && participantsList ? (participantsList[existingUserIndex] as any) : null;
+  const storedProjectId = typeof window !== 'undefined' ? localStorage.getItem('finanzas_user_project_id') : null;
+  const storedProjectTitle = typeof window !== 'undefined' ? localStorage.getItem('finanzas_user_project_title') : null;
+
   const userParticipant: any = {
     id: activeUserId,
-    name: `${activeUserName} (Tú)`,
+    name: activeUserName.includes('(Tú)') ? activeUserName : `${activeUserName} (Tú)`,
     username: activeUser.username || 'adrianalima',
     avatar: activeUserAvatar,
     role: `Usuario Inversor (Tú • Puesto #${targetSlotIndex + 1})`,
-    projectTitle: 'Eco-Fashion Runway',
+    projectId: existingUserObj?.projectId || storedProjectId || 'proj-eco-fashion',
+    projectTitle: existingUserObj?.projectTitle || storedProjectTitle || 'Eco-Fashion Runway',
     isSelf: true
   };
 
@@ -228,9 +236,12 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
       setActivityLogs([]);
       setIsCompleted(false);
       if (intervalRef.current) clearInterval(intervalRef.current);
+      if (completionTimeoutRef.current) clearTimeout(completionTimeoutRef.current);
       return;
     }
 
+    setIsMinimized(false);
+    setIsCompleted(false);
     // Determine initial participants who arrived before the user
     const initialCount = Math.max(0, Math.min(9, targetSlotIndex));
     setJoinedCount(initialCount);
@@ -286,8 +297,8 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
           setIsCompleted(true);
           playFanfare();
           clearInterval(intervalRef.current);
-          setTimeout(() => {
-            onComplete(finalParticipants);
+          completionTimeoutRef.current = setTimeout(() => {
+            onCompleteRef.current(finalParticipants);
           }, 1400);
         }
       }
@@ -295,6 +306,7 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
 
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
+      if (completionTimeoutRef.current) clearTimeout(completionTimeoutRef.current);
     };
   }, [isOpen, targetSlotIndex, entryFee, sessionTitle]);
 
