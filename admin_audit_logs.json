@@ -1,5 +1,55 @@
 [
   {
+    "id": "log-1795685366878-483",
+    "timestamp": "2026-11-26T09:29:26.878Z",
+    "adminUser": "Carlos Mendoza (Supervisor Financiero)",
+    "action": "Acceso Denegado por Permisos RBAC",
+    "module": "roles_permisos",
+    "targetId": "users",
+    "details": "Intento bloqueado en PUT /api/admin/users/usr-investor-001: Tu rol (Supervisor Financiero) no dispone del permiso \"edit\" en este módulo para editar perfiles de usuario.",
+    "severity": "warning"
+  },
+  {
+    "id": "log-1795685366873-142",
+    "timestamp": "2026-11-26T09:29:26.873Z",
+    "adminUser": "Carlos Mendoza (Supervisor Financiero)",
+    "action": "Acceso Denegado por Permisos RBAC",
+    "module": "roles_permisos",
+    "targetId": "chat",
+    "details": "Intento bloqueado en GET /api/admin/chat: Tu rol (Supervisor Financiero) no dispone del permiso \"read\" en este módulo para consultar la gestión de chat.",
+    "severity": "warning"
+  },
+  {
+    "id": "log-1795685366868-646",
+    "timestamp": "2026-11-26T09:29:26.868Z",
+    "adminUser": "Carlos Mendoza (Supervisor Financiero)",
+    "action": "Acceso Denegado por Permisos RBAC",
+    "module": "roles_permisos",
+    "targetId": "videos",
+    "details": "Intento bloqueado en PATCH /api/admin/videos/test-id/status: Tu rol (Supervisor Financiero) no dispone del permiso \"edit\" en este módulo para moderar o cambiar el estado de vídeos.",
+    "severity": "warning"
+  },
+  {
+    "id": "log-1795685366850-591",
+    "timestamp": "2026-11-26T09:29:26.850Z",
+    "adminUser": "Elena Navarro (Moderador)",
+    "action": "Acceso Denegado por Permisos RBAC",
+    "module": "roles_permisos",
+    "targetId": "config",
+    "details": "Intento bloqueado en PUT /api/admin/config: Tu rol (Moderador) no dispone del permiso \"edit\" en este módulo para modificar la configuración crítica y comisiones de plataforma.",
+    "severity": "warning"
+  },
+  {
+    "id": "log-1795685366844-356",
+    "timestamp": "2026-11-26T09:29:26.844Z",
+    "adminUser": "Elena Navarro (Moderador)",
+    "action": "Acceso Denegado por Permisos RBAC",
+    "module": "roles_permisos",
+    "targetId": "roles_permissions",
+    "details": "Intento bloqueado en POST /api/admin/rbac/admins: Solo el Superadministrador puede crear nuevos administradores.",
+    "severity": "warning"
+  },
+  {
     "id": "log-1792574502956-459",
     "timestamp": "2026-10-21T09:21:42.956Z",
     "adminUser": "Super Admin",

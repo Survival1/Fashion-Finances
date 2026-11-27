@@ -1160,7 +1160,7 @@ export default function SavedProjectsManager({
   const selectedSession = sessions.find(s => s.id === selectedSessionId);
 
   return (
-    <div className="space-y-6 animate-fade-in text-left bg-gradient-to-br from-[#FFFDFC] via-[#FFF9FA] to-[#FFF0F4] p-5 sm:p-8 rounded-3xl border-2 border-pink-200/90 shadow-sm">
+    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 animate-fade-in text-left bg-gradient-to-br from-[#FFFDFC] via-[#FFF9FA] to-[#FFF0F4] p-5 sm:p-8 rounded-3xl border-2 border-pink-200/90 shadow-sm">
       
       {/* 👑 LUXURY HAUTE COUTURE HERO BANNER (MATCHING PANEL_DE_FINANZAS_Y_MODA_ELEGANTE_AD48950A.PNG) */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#FFFDFC] via-[#FFF5F7] to-[#FFEBF2] border-2 border-pink-200/90 shadow-sm p-6 sm:p-8 lg:p-10 flex flex-col md:flex-row items-center justify-between gap-6">

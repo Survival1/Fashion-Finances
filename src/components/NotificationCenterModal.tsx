@@ -373,7 +373,15 @@ export function pushAppNotification(notification: AppNotification): void {
     };
 
     const updatedList = alreadyExists
-      ? existing.map(n => (n.id === nextNotif.id ? { ...n, ...nextNotif } : n))
+      ? existing.map(n => {
+          if (n.id !== nextNotif.id) return n;
+          const contentChanged = n.title !== nextNotif.title || n.message !== nextNotif.message;
+          return {
+            ...n,
+            ...nextNotif,
+            read: n.read && !contentChanged ? true : Boolean(nextNotif.read)
+          };
+        })
       : [nextNotif, ...existing];
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
@@ -583,23 +591,6 @@ export default function NotificationCenterModal({
     () => userProfile || readStoredUserProfile()
   );
 
-  useEffect(() => {
-    if (userProfile) {
-      setActiveUser(userProfile);
-    } else {
-      setActiveUser(readStoredUserProfile());
-    }
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          setNotifications(parsed.filter((n: AppNotification) => !isDisallowedBrandCommissionNotification(n)));
-        }
-      }
-    } catch {}
-  }, [userProfile, isOpen]);
-
   const [notifications, setNotifications] = useState<AppNotification[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -615,9 +606,44 @@ export default function NotificationCenterModal({
     return INITIAL_NOTIFICATIONS;
   });
 
+  const [readStatusFilter, setReadStatusFilter] = useState<'unread' | 'read' | 'all'>('unread');
   const [activeCategory, setActiveCategory] = useState<NotificationCategory>('all');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const categoriesScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (userProfile) {
+      setActiveUser(userProfile);
+    } else {
+      setActiveUser(readStoredUserProfile());
+    }
+    if (isOpen) {
+      setReadStatusFilter('unread');
+      setConfirmClearAll(false);
+    }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setNotifications(parsed.filter((n: AppNotification) => !isDisallowedBrandCommissionNotification(n)));
+        }
+      }
+    } catch {}
+  }, [userProfile, isOpen]);
+
+  const commitNotifications = (updater: (prev: AppNotification[]) => AppNotification[]) => {
+    setNotifications(prev => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch (e) {
+        console.error(e);
+      }
+      return next;
+    });
+  };
 
   const visibleNotifications = useMemo(() => {
     return notifications.filter(
@@ -694,7 +720,15 @@ export default function NotificationCenterModal({
             read: Boolean(cleanDetail.read)
           };
           if (exists) {
-            return prev.map(n => (n.id === nextId ? { ...n, ...normalizedNotif } : n));
+            return prev.map(n => {
+              if (n.id !== nextId) return n;
+              const contentChanged = n.title !== normalizedNotif.title || n.message !== normalizedNotif.message;
+              return {
+                ...n,
+                ...normalizedNotif,
+                read: n.read && !contentChanged ? true : Boolean(normalizedNotif.read)
+              };
+            });
           }
           return [normalizedNotif, ...prev];
         });
@@ -777,34 +811,66 @@ export default function NotificationCenterModal({
     };
   }, [userProfile]);
 
-  const unreadCount = useMemo(() => {
-    return visibleNotifications.filter(n => !n.read).length;
+  const unreadNotifications = useMemo(() => {
+    return visibleNotifications.filter(n => !n.read);
   }, [visibleNotifications]);
 
+  const readNotifications = useMemo(() => {
+    return visibleNotifications.filter(n => n.read);
+  }, [visibleNotifications]);
+
+  const unreadCount = unreadNotifications.length;
+  const readCount = readNotifications.length;
+
+  const statusFilteredNotifications = useMemo(() => {
+    if (readStatusFilter === 'unread') return unreadNotifications;
+    if (readStatusFilter === 'read') return readNotifications;
+    return visibleNotifications;
+  }, [readStatusFilter, unreadNotifications, readNotifications, visibleNotifications]);
+
   const filteredNotifications = useMemo(() => {
-    if (activeCategory === 'all') return visibleNotifications;
-    return visibleNotifications.filter(n => n.category === activeCategory);
-  }, [visibleNotifications, activeCategory]);
+    if (activeCategory === 'all') return statusFilteredNotifications;
+    return statusFilteredNotifications.filter(n => n.category === activeCategory);
+  }, [statusFilteredNotifications, activeCategory]);
 
   const handleMarkAllRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    commitNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    showToast('Todas las notificaciones marcadas como leídas · Guardadas en Leídas');
   };
 
-  const handleToggleRead = (id: string) => {
-    setNotifications(prev =>
-      prev.map(n => (n.id === id ? { ...n, read: !n.read } : n))
+  const handleMarkAsRead = (id: string, e?: React.MouseEvent, silent?: boolean) => {
+    if (e) e.stopPropagation();
+    const wasUnread = notifications.some(n => n.id === id && !n.read);
+    if (!wasUnread) return;
+    commitNotifications(prev =>
+      prev.map(n => (n.id === id ? { ...n, read: true } : n))
     );
+    if (!silent) {
+      showToast('Notificación marcada como leída · Guardada en Leídas');
+    }
+  };
+
+  const handleMarkAsUnread = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    commitNotifications(prev =>
+      prev.map(n => (n.id === id ? { ...n, read: false } : n))
+    );
+    showToast('Notificación devuelta a la campana (Sin leer)');
   };
 
   const handleDeleteNotification = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setNotifications(prev => prev.filter(n => n.id !== id));
+    commitNotifications(prev => prev.filter(n => n.id !== id));
   };
 
   const handleClearAll = () => {
-    if (window.confirm('¿Deseas vaciar todas las notificaciones?')) {
-      setNotifications([]);
+    if (!confirmClearAll) {
+      setConfirmClearAll(true);
+      return;
     }
+    commitNotifications(() => []);
+    setConfirmClearAll(false);
+    showToast('Historial de notificaciones vaciado');
   };
 
   // 🤝 Aceptar solicitud de amistad desde el Centro de Notificaciones
@@ -857,8 +923,8 @@ export default function NotificationCenterModal({
       }
     } catch (_) {}
 
-    // 5. Actualizar la notificación en el estado local
-    setNotifications(prev => prev.map(n => {
+    // 5. Actualizar la notificación en el estado local y persistir inmediatamente
+    commitNotifications(prev => prev.map(n => {
       if (n.id === item.id) {
         return {
           ...n,
@@ -1045,9 +1111,13 @@ export default function NotificationCenterModal({
                 <h3 className="font-serif font-black text-base sm:text-lg tracking-wide text-[#831843]">
                   Notificaciones
                 </h3>
-                {unreadCount > 0 && (
+                {unreadCount > 0 ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-[#fe2c55] text-white animate-pulse shadow-2xs">
-                    {unreadCount} nuevas
+                    {unreadCount} sin leer
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    ✓ Al día
                   </span>
                 )}
               </div>
@@ -1063,7 +1133,7 @@ export default function NotificationCenterModal({
                 type="button"
                 onClick={handleMarkAllRead}
                 className="custom-bg px-2.5 py-1.5 rounded-xl bg-white/85 hover:bg-white border border-[#f9a8d4] text-[#831843] text-[11px] font-bold flex items-center gap-1 transition cursor-pointer shadow-2xs"
-                title="Marcar todas como leídas"
+                title="Marcar todas como leídas (sin borrarlas)"
               >
                 <CheckCheck className="w-3.5 h-3.5 text-emerald-600" />
                 <span className="hidden sm:inline">Leer todas</span>
@@ -1077,6 +1147,64 @@ export default function NotificationCenterModal({
               title="Cerrar notificaciones"
             >
               <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Read Status Filter Bar: Sin leer (Campana) / Leídas (Historial guardado) / Todas */}
+        <div className="bg-white border-b border-[#f9a8d4]/45 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 bg-[#fdf2f8] p-1 rounded-2xl border border-[#f9a8d4]/60 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={() => setReadStatusFilter('unread')}
+              className={`custom-bg flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                readStatusFilter === 'unread'
+                  ? 'bg-[#fe2c55] text-white shadow-xs'
+                  : 'text-[#831843] hover:bg-white/70'
+              }`}
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>Sin leer</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                readStatusFilter === 'unread' ? 'bg-white/20 text-white' : 'bg-pink-200/70 text-[#831843]'
+              }`}>
+                {unreadCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReadStatusFilter('read')}
+              className={`custom-bg flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                readStatusFilter === 'read'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white/70'
+              }`}
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>Leídas</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                readStatusFilter === 'read' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {readCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReadStatusFilter('all')}
+              className={`custom-bg flex-1 sm:flex-initial px-3 py-1.5 rounded-xl text-xs font-extrabold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                readStatusFilter === 'all'
+                  ? 'bg-[#831843] text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-white/70'
+              }`}
+            >
+              <span>Todas</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+                readStatusFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {visibleNotifications.length}
+              </span>
             </button>
           </div>
         </div>
@@ -1107,7 +1235,7 @@ export default function NotificationCenterModal({
                   : 'bg-white text-slate-800 hover:bg-slate-100 border border-slate-200 shadow-2xs'
               }`}
             >
-              Todas ({visibleNotifications.length})
+              Todas ({statusFilteredNotifications.length})
             </button>
 
             <button
@@ -1121,11 +1249,11 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">👥</span>
               <span>Amigos</span>
-              {visibleNotifications.filter(n => n.category === 'amigos' && !n.read).length > 0 && (
+              {statusFilteredNotifications.filter(n => n.category === 'amigos').length > 0 && (
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
                   activeCategory === 'amigos' ? 'bg-white text-[#fe2c55]' : 'bg-[#fe2c55] text-white'
                 }`}>
-                  {visibleNotifications.filter(n => n.category === 'amigos' && !n.read).length}
+                  {statusFilteredNotifications.filter(n => n.category === 'amigos').length}
                 </span>
               )}
             </button>
@@ -1141,6 +1269,13 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">🏆</span>
               <span>Rondas</span>
+              {statusFilteredNotifications.filter(n => n.category === 'rondas').length > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeCategory === 'rondas' ? 'bg-white text-amber-700' : 'bg-amber-500 text-white'
+                }`}>
+                  {statusFilteredNotifications.filter(n => n.category === 'rondas').length}
+                </span>
+              )}
             </button>
 
             <button
@@ -1154,6 +1289,13 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">💶</span>
               <span>Comisiones</span>
+              {statusFilteredNotifications.filter(n => n.category === 'comisiones').length > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeCategory === 'comisiones' ? 'bg-white text-emerald-700' : 'bg-emerald-600 text-white'
+                }`}>
+                  {statusFilteredNotifications.filter(n => n.category === 'comisiones').length}
+                </span>
+              )}
             </button>
 
             <button
@@ -1167,6 +1309,13 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">🎁</span>
               <span>Regalos</span>
+              {statusFilteredNotifications.filter(n => n.category === 'regalos').length > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeCategory === 'regalos' ? 'bg-white text-rose-700' : 'bg-[#e11d48] text-white'
+                }`}>
+                  {statusFilteredNotifications.filter(n => n.category === 'regalos').length}
+                </span>
+              )}
             </button>
 
             <button
@@ -1180,6 +1329,13 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">🛡️</span>
               <span>Admins</span>
+              {statusFilteredNotifications.filter(n => n.category === 'administradores').length > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeCategory === 'administradores' ? 'bg-white text-purple-700' : 'bg-purple-600 text-white'
+                }`}>
+                  {statusFilteredNotifications.filter(n => n.category === 'administradores').length}
+                </span>
+              )}
             </button>
 
             <button
@@ -1193,6 +1349,13 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">💬</span>
               <span>Redes</span>
+              {statusFilteredNotifications.filter(n => n.category === 'comentarios').length > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeCategory === 'comentarios' ? 'bg-white text-sky-700' : 'bg-sky-600 text-white'
+                }`}>
+                  {statusFilteredNotifications.filter(n => n.category === 'comentarios').length}
+                </span>
+              )}
             </button>
 
             <button
@@ -1206,6 +1369,13 @@ export default function NotificationCenterModal({
             >
               <span className="text-base leading-none">✉️</span>
               <span>Mensajes</span>
+              {statusFilteredNotifications.filter(n => n.category === 'mensajes').length > 0 && (
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  activeCategory === 'mensajes' ? 'bg-white text-indigo-700' : 'bg-indigo-600 text-white'
+                }`}>
+                  {statusFilteredNotifications.filter(n => n.category === 'mensajes').length}
+                </span>
+              )}
             </button>
           </div>
 
@@ -1223,14 +1393,51 @@ export default function NotificationCenterModal({
         {/* Notifications List */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 sm:p-3 space-y-2">
           {filteredNotifications.length === 0 ? (
-            <div className="text-center py-12 px-4 space-y-2">
-              <div className="w-12 h-12 mx-auto rounded-full bg-slate-100 flex items-center justify-center text-2xl text-slate-400">
-                📭
+            <div className="text-center py-12 px-4 space-y-3">
+              <div className="w-12 h-12 mx-auto rounded-full bg-[#fdf2f8] border border-[#f9a8d4]/60 flex items-center justify-center text-2xl">
+                {readStatusFilter === 'unread' ? '✨' : '📭'}
               </div>
-              <p className="text-sm font-bold text-slate-700">No hay notificaciones en esta categoría</p>
-              <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                Las alertas sobre solicitudes de amistad, rondas, comisiones y regalos aparecerán aquí.
-              </p>
+              {readStatusFilter === 'unread' ? (
+                <>
+                  <p className="text-sm font-bold text-slate-800">
+                    {activeCategory === 'all'
+                      ? '¡Estás al día! No tienes notificaciones sin leer'
+                      : 'No hay notificaciones sin leer en esta categoría'}
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Las notificaciones que ya leíste desaparecen de la campana pero permanecen guardadas en tu historial.
+                  </p>
+                  {readCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReadStatusFilter('read');
+                        if (
+                          activeCategory !== 'all' &&
+                          readNotifications.filter(n => n.category === activeCategory).length === 0
+                        ) {
+                          setActiveCategory('all');
+                        }
+                      }}
+                      className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Ver {readCount} notificaciones leídas</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-bold text-slate-700">
+                    {readStatusFilter === 'read'
+                      ? 'Aún no tienes notificaciones leídas en esta categoría'
+                      : 'No hay notificaciones en esta categoría'}
+                  </p>
+                  <p className="text-xs text-slate-400 max-w-xs mx-auto">
+                    Las alertas sobre solicitudes de amistad, rondas, comisiones y regalos aparecerán aquí.
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             filteredNotifications.map(item => {
@@ -1239,37 +1446,67 @@ export default function NotificationCenterModal({
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleToggleRead(item.id)}
-                  className={`p-3.5 sm:p-4 rounded-2xl transition-all relative cursor-pointer group border ${
+                  onClick={() => {
+                    if (!item.read) {
+                      handleMarkAsRead(item.id);
+                    }
+                  }}
+                  className={`p-3.5 sm:p-4 rounded-2xl transition-all relative group border ${
                     !item.read
-                      ? 'bg-gradient-to-r from-pink-50/50 via-white to-slate-50 border-pink-200/70 shadow-xs'
-                      : 'bg-white hover:bg-slate-50/80 border-slate-150'
+                      ? 'bg-gradient-to-r from-pink-50/50 via-white to-slate-50 border-pink-200/70 shadow-xs cursor-pointer hover:border-pink-300'
+                      : 'bg-white hover:bg-slate-50/80 border-slate-200/80'
                   }`}
                 >
-                  {/* Category Pill and Unread indicator */}
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                  {/* Category Pill and Read/Unread controls */}
+                  <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`text-[9.5px] uppercase font-mono font-black px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
                       >
                         {meta.label}
                       </span>
-                      {!item.read && (
+                      {!item.read ? (
                         <span className="w-2 h-2 rounded-full bg-[#fe2c55] animate-ping" />
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                          Leída
+                        </span>
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <span className="text-[10.5px] font-mono text-slate-400 flex items-center gap-1">
                         <Clock className="w-3 h-3 text-slate-300" />
                         {formatTime(item.timestamp)}
                       </span>
 
+                      {!item.read ? (
+                        <button
+                          type="button"
+                          onClick={e => handleMarkAsRead(item.id, e)}
+                          className="px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-bold flex items-center gap-1 transition cursor-pointer"
+                          title="Marcar como leída (desaparece de la campana pero no se borra)"
+                        >
+                          <Check className="w-3 h-3 stroke-[2.5]" />
+                          <span>Marcar leída</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={e => handleMarkAsUnread(item.id, e)}
+                          className="px-2 py-0.5 rounded-lg bg-slate-50 hover:bg-pink-50 border border-slate-200 hover:border-pink-200 text-slate-500 hover:text-[#be185d] text-[10px] font-semibold transition cursor-pointer"
+                          title="Devolver a la campana como no leída"
+                        >
+                          Marcar sin leer
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={e => handleDeleteNotification(item.id, e)}
-                        className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1 rounded-lg transition"
-                        title="Eliminar notificación"
+                        className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 p-1 rounded-lg transition cursor-pointer"
+                        title="Eliminar notificación permanentemente"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1321,7 +1558,10 @@ export default function NotificationCenterModal({
 
                           <button
                             type="button"
-                            onClick={e => handleGoToFriendsTab('pending', e)}
+                            onClick={e => {
+                              if (!item.read) handleMarkAsRead(item.id, undefined, true);
+                              handleGoToFriendsTab('pending', e);
+                            }}
                             className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg font-bold text-xs flex items-center gap-1 transition cursor-pointer"
                           >
                             <span>Ver en Mis Amigos</span>
@@ -1335,7 +1575,10 @@ export default function NotificationCenterModal({
                         <div className="mt-2.5 flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={e => handleGoToFriendsTab('friends', e)}
+                            onClick={e => {
+                              if (!item.read) handleMarkAsRead(item.id, undefined, true);
+                              handleGoToFriendsTab('friends', e);
+                            }}
                             className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-black text-xs flex items-center gap-1.5 shadow-xs transition cursor-pointer active:scale-95"
                           >
                             <Users className="w-3.5 h-3.5 text-pink-300" />
@@ -1347,6 +1590,7 @@ export default function NotificationCenterModal({
                             type="button"
                             onClick={e => {
                               e.stopPropagation();
+                              if (!item.read) handleMarkAsRead(item.id, undefined, true);
                               if (onNavigateToTab) onNavigateToTab('chat');
                               onClose();
                             }}
@@ -1360,12 +1604,13 @@ export default function NotificationCenterModal({
 
                       {/* Acciones estándar para otras categorías */}
                       {item.category !== 'amigos' && (item.actionLabel || item.targetTab || item.actionRanking) && (
-                        <div className="mt-2.5 flex items-center gap-2">
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
                           {item.actionRanking ? (
                             <button
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
+                                if (!item.read) handleMarkAsRead(item.id, undefined, true);
                                 if (onOpenRanking) onOpenRanking();
                                 onClose();
                               }}
@@ -1379,6 +1624,7 @@ export default function NotificationCenterModal({
                               type="button"
                               onClick={e => {
                                 e.stopPropagation();
+                                if (!item.read) handleMarkAsRead(item.id, undefined, true);
                                 onNavigateToTab(item.targetTab!);
                                 onClose();
                               }}
@@ -1388,11 +1634,13 @@ export default function NotificationCenterModal({
                               <ExternalLink className="w-3 h-3" />
                             </button>
                           ) : null}
-
-                          <span className="text-[10px] text-slate-400 italic">
-                            {item.read ? '• Leída' : '• Haz clic para marcar como leída'}
-                          </span>
                         </div>
+                      )}
+
+                      {!item.read && (
+                        <p className="mt-2 text-[10px] text-slate-400 italic">
+                          • Haz clic para marcar como leída (se guardará en Leídas)
+                        </p>
                       )}
                     </div>
                   </div>
@@ -1404,16 +1652,37 @@ export default function NotificationCenterModal({
 
         {/* Footer */}
         {visibleNotifications.length > 0 && (
-          <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono">
-            <span>{visibleNotifications.length} notificaciones registradas</span>
-            <button
-              type="button"
-              onClick={handleClearAll}
-              className="text-rose-600 hover:text-rose-700 font-bold transition flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Vaciar todas</span>
-            </button>
+          <div className="p-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500 font-mono">
+            <span>
+              {unreadCount} sin leer · {readCount} leídas guardadas
+            </span>
+            {confirmClearAll ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] transition cursor-pointer"
+                >
+                  Confirmar vaciar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-[11px] transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleClearAll}
+                className="text-rose-600 hover:text-rose-700 font-bold transition flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Vaciar todas</span>
+              </button>
+            )}
           </div>
         )}
       </div>

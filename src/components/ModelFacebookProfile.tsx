@@ -471,6 +471,7 @@ export function ProfileIntroAndSponsors({
   hideIntro = false,
   hideRanking = false,
   isFriendSuggestions = false,
+  hideFriendSuggestions = false,
   hideDirectoAndRegalosBanners = false,
   hideSalonAndDirectoBanners = false,
   hideSalonBanner = false,
@@ -488,6 +489,7 @@ export function ProfileIntroAndSponsors({
   hideIntro?: boolean;
   hideRanking?: boolean;
   isFriendSuggestions?: boolean;
+  hideFriendSuggestions?: boolean;
   hideDirectoAndRegalosBanners?: boolean;
   hideSalonAndDirectoBanners?: boolean;
   hideSalonBanner?: boolean;
@@ -848,6 +850,7 @@ export function ProfileIntroAndSponsors({
       {/* 🤝 SUGERENCIAS DE AMISTAD vs BLOQUE DE ANUNCIOS (En vista Tablet y Móvil, Sugerencias de Amistad aparece DEBAJO de los Anuncios) */}
       {isFriendSuggestions ? (
         <div className="flex flex-col gap-6 w-full">
+          {!hideFriendSuggestions && (
           <div 
             className="order-2 lg:order-1 bg-white rounded-2xl border border-slate-100 p-4 sm:p-5 space-y-3.5 shadow-xs text-left max-w-md sm:max-w-2xl mx-auto w-full" 
             id="contenedor-sugerencias-de-amistad-sidebar"
@@ -998,6 +1001,7 @@ export function ProfileIntroAndSponsors({
             </button>
           </div>
         </div>
+          )}
 
         {/* 📢 BLOQUE DE ANUNCIOS: SALÓN DE LA FAMA, VÍDEOS EN DIRECTO Y REGALOS EXCLUSIVOS (En vista Tablet y Móvil aparece ARRIBA del bloque de sugerencias con order-1) */}
         {(showContenedor1 || showContenedor2 || showContenedor3) && (
@@ -1448,12 +1452,49 @@ export default function ModelFacebookProfile({
     try {
       const sender = resolveLoggedInSenderIdentity(realLoggedInUser, userProfile);
       const senderKey = sender.username.toLowerCase().replace(/^@+/, '').trim();
+
+      // 1. Unified friends list check (coll_friends + ff_accepted_extra_friends, matches by id, username/base handle, and full name)
+      const storedFriends = getFriendsFromStorage(sender);
+      if (
+        isUserInFriendsList(
+          {
+            id: userProfile.id,
+            username: userProfile.username,
+            name: userProfile.name
+          },
+          storedFriends
+        )
+      ) {
+        return 'friends';
+      }
+
+      // 2. Explicit pair / legacy friend_status keys
       const pairSaved = localStorage.getItem(`friend_status_${senderKey}_${userProfile.id}`);
-      if (pairSaved === 'pending' || pairSaved === 'friends' || pairSaved === 'none') {
+      if (pairSaved === 'friends' || pairSaved === 'pending') {
         return pairSaved;
       }
       const legacySaved = localStorage.getItem(`friend_status_${userProfile.id}`);
-      if (legacySaved === 'pending' || legacySaved === 'friends') return legacySaved;
+      if (legacySaved === 'friends' || legacySaved === 'pending') {
+        return legacySaved;
+      }
+
+      // 3. Check sent friend requests by identity
+      const savedSent = localStorage.getItem('ff_sent_friend_requests');
+      if (savedSent) {
+        const sentList = JSON.parse(savedSent);
+        if (
+          Array.isArray(sentList) &&
+          sentList.some((s: any) =>
+            isSameSocialIdentity(
+              { id: s?.id, username: s?.username, name: s?.name },
+              { id: userProfile.id, username: userProfile.username, name: userProfile.name }
+            )
+          )
+        ) {
+          return 'pending';
+        }
+      }
+
       return 'none';
     } catch {
       return 'none';
@@ -1481,7 +1522,13 @@ export default function ModelFacebookProfile({
     };
     syncState();
     window.addEventListener('sync-friend-requests', syncState);
-    return () => window.removeEventListener('sync-friend-requests', syncState);
+    window.addEventListener('sync-friends-list', syncState);
+    window.addEventListener('storage', syncState);
+    return () => {
+      window.removeEventListener('sync-friend-requests', syncState);
+      window.removeEventListener('sync-friends-list', syncState);
+      window.removeEventListener('storage', syncState);
+    };
   }, [userProfile.id, userProfile.username, userProfile.name, userProfile.referenceNumber, userProfile.role, readPairFriendshipStatus]);
   
   // Find current model's profile info
@@ -4300,34 +4347,65 @@ export default function ModelFacebookProfile({
     return saved ? JSON.parse(saved) : {};
   });
 
-  // Synced User Coins (Ages from 'casting_live_coins_qty' just like CastingLiveSection)
+  // Real Backoffice balance synced with logged-in user profile (z.png header Backoffice)
+  const readLoggedInBackofficeProfile = useCallback((): UserSessionProfile => {
+    let stored: Partial<UserSessionProfile> | null = null;
+    try {
+      const raw = localStorage.getItem('coll_userProfile');
+      if (raw) stored = JSON.parse(raw);
+    } catch {}
+    const base = (realLoggedInUser || (stored && stored.id ? stored : null) || userProfile) as UserSessionProfile;
+    const balance =
+      typeof realLoggedInUser?.balance === 'number' && !isNaN(realLoggedInUser.balance)
+        ? realLoggedInUser.balance
+        : typeof stored?.balance === 'number' && !isNaN(stored.balance)
+        ? stored.balance
+        : typeof userProfile?.balance === 'number' && !isNaN(userProfile.balance)
+        ? userProfile.balance
+        : 0;
+    return { ...base, balance: Number(Math.max(0, balance).toFixed(2)) };
+  }, [realLoggedInUser, userProfile]);
+
+  const [backofficeBalance, setBackofficeBalance] = useState<number>(() => {
+    const profile = readLoggedInBackofficeProfile();
+    return Number(profile.balance) || 0;
+  });
+  const [giftBalanceError, setGiftBalanceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncBackofficeBalance = () => {
+      const latest = readLoggedInBackofficeProfile();
+      setBackofficeBalance(Number(latest.balance) || 0);
+    };
+    syncBackofficeBalance();
+    window.addEventListener('user-profile-updated', syncBackofficeBalance);
+    window.addEventListener('wallet-updated', syncBackofficeBalance);
+    window.addEventListener('storage', syncBackofficeBalance);
+    return () => {
+      window.removeEventListener('user-profile-updated', syncBackofficeBalance);
+      window.removeEventListener('wallet-updated', syncBackofficeBalance);
+      window.removeEventListener('storage', syncBackofficeBalance);
+    };
+  }, [readLoggedInBackofficeProfile]);
+
+  useEffect(() => {
+    if (!giftBalanceError) return;
+    const t = setTimeout(() => setGiftBalanceError(null), 3500);
+    return () => clearTimeout(t);
+  }, [giftBalanceError]);
+
+  // Keep legacy liveUserCoins mirrored to Backoffice balance for compatibility
   const [liveUserCoins, setLiveUserCoins] = useState(() => {
-    const cached = localStorage.getItem('casting_live_coins_qty');
-    return cached ? parseInt(cached, 10) : 2788;
+    const profile = readLoggedInBackofficeProfile();
+    return Math.floor(Number(profile.balance) || 0);
   });
 
   useEffect(() => {
-    localStorage.setItem('casting_live_coins_qty', liveUserCoins.toString());
-  }, [liveUserCoins]);
-
-  useEffect(() => {
-    const handleStorageChange = () => {
-      const cached = localStorage.getItem('casting_live_coins_qty');
-      if (cached) {
-        const val = parseInt(cached, 10);
-        if (!isNaN(val)) {
-          setLiveUserCoins(val);
-        }
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    handleStorageChange();
-    const interval = setInterval(handleStorageChange, 1000);
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      clearInterval(interval);
-    };
-  }, []);
+    setLiveUserCoins(Math.floor(backofficeBalance));
+    try {
+      localStorage.setItem('casting_live_coins_qty', Math.floor(backofficeBalance).toString());
+    } catch {}
+  }, [backofficeBalance]);
 
   useEffect(() => {
     const handleGlobalClick = () => {
@@ -4650,52 +4728,50 @@ export default function ModelFacebookProfile({
     { name: 'Café', icon: '☕', cost: 2 }
   ];
 
-  // Gift transaction handler
+  // Gift transaction handler (strictly linked to Backoffice balance)
   const handleGiftPhoto = (photoUrl: string, gift: { name: string, icon: string, cost: number }, customMessage?: string): boolean => {
     if (!gift) return false;
-    const senderProfile = realLoggedInUser || userProfile || {
-      id: 'current-user',
-      name: 'Ernesto VS',
-      username: 'ernestovs',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
-      balance: 1500,
-      totalInvested: 300
-    };
+    const senderProfile = readLoggedInBackofficeProfile();
 
-    // 1 Coin = 1.00€ as requested (800 coins = 800€)
+    // 1 Coin = 1.00€ deducted directly from Backoffice balance
     const euroCost = Number((gift.cost * 1.0).toFixed(2));
+    const curBalance = typeof senderProfile.balance === 'number' && !isNaN(senderProfile.balance)
+      ? Number(senderProfile.balance.toFixed(2))
+      : 0;
 
-    // Ensure the user has enough coins; if coins are below cost, auto-recharge coins so action is never blocked
-    let currentCoins = liveUserCoins;
-    if (typeof currentCoins !== 'number' || isNaN(currentCoins) || currentCoins < gift.cost) {
-      currentCoins = Math.max((currentCoins || 0) + 3000, gift.cost + 500);
-      setLiveUserCoins(currentCoins);
-      localStorage.setItem('casting_live_coins_qty', currentCoins.toString());
+    // Block gift completely if Backoffice balance is insufficient
+    if (curBalance < euroCost) {
+      const errMsg = `Saldo insuficiente en Backoffice (${curBalance.toFixed(2)}€). Necesitas ${euroCost.toFixed(2)}€ para enviar "${gift.name}".`;
+      setGiftBalanceError(errMsg);
+      showSocialToast(`❌ ${errMsg}`);
+      return false;
     }
 
-    const nextCoins = Math.max(0, currentCoins - gift.cost);
-    setLiveUserCoins(nextCoins);
-    localStorage.setItem('casting_live_coins_qty', nextCoins.toString());
-
-    // Deduct Euro equivalent from sender profile balance if available
-    const curBalance = typeof senderProfile.balance === 'number' ? senderProfile.balance : 1500;
+    setGiftBalanceError(null);
+    const nextBalance = Number(Math.max(0, curBalance - euroCost).toFixed(2));
     const curInvested = typeof senderProfile.totalInvested === 'number' ? senderProfile.totalInvested : 0;
-    const updatedSender = {
+    const updatedSender: UserSessionProfile = {
       ...senderProfile,
-      balance: Math.max(0, Number((curBalance - euroCost).toFixed(2))),
+      balance: nextBalance,
       totalInvested: Number((curInvested + euroCost).toFixed(2))
     };
 
+    setBackofficeBalance(nextBalance);
+    setLiveUserCoins(Math.floor(nextBalance));
+
+    try {
+      localStorage.setItem('coll_userProfile', JSON.stringify(updatedSender));
+      localStorage.setItem('coll_current_user', JSON.stringify(updatedSender));
+      localStorage.setItem('casting_live_coins_qty', Math.floor(nextBalance).toString());
+    } catch (_) {}
+
     if (onUpdateProfile) {
       try {
-        onUpdateProfile(updatedSender as any);
+        onUpdateProfile(updatedSender);
       } catch (err) {
         console.error(err);
       }
     }
-    try {
-      localStorage.setItem('coll_userProfile', JSON.stringify(updatedSender));
-    } catch (_) {}
 
     // Close the popovers and active modal immediately upon selecting/sending a gift successfully
     setHoveredHeartAndGiftPhotoUrl(null);
@@ -5085,14 +5161,20 @@ export default function ModelFacebookProfile({
             🎁 REGALOS EXTRA
           </span>
           <div className="flex items-center gap-1.5">
-            <span className="text-[8.5px] bg-zinc-800 text-yellow-300 font-black px-1.5 py-0.5 rounded font-mono">
-              🪙 {liveUserCoins}
+            <span
+              className={`text-[8.5px] font-black px-1.5 py-0.5 rounded font-mono ${
+                backofficeBalance > 0 ? 'bg-zinc-800 text-yellow-300' : 'bg-rose-950 text-rose-300 border border-rose-700/60'
+              }`}
+              title="Saldo disponible en Backoffice"
+            >
+              🪙 {backofficeBalance.toFixed(2)}€
             </span>
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
+                setGiftBalanceError(null);
                 pinnedGiftIdRef.current = null;
                 setHoveredHeartAndGiftPhotoUrl(null);
                 setActiveGiftingPhotoUrl(null);
@@ -5105,39 +5187,60 @@ export default function ModelFacebookProfile({
           </div>
         </div>
 
+        {giftBalanceError && (
+          <div className="mb-1.5 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[8.5px] font-bold leading-snug shrink-0">
+            ⚠️ {giftBalanceError}
+          </div>
+        )}
+
         {/* Compact Grid matching Stickers proportions */}
         <div className={matchImageSize ? "grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0 overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden content-start" : "grid grid-cols-3 gap-1 sm:gap-1.5 flex-1 min-h-0 max-h-[148px] sm:max-h-[164px] overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"}>
-          {EXTRA_GIFTS.map((gift, gIdx) => (
-            <button
-              key={gIdx}
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleGiftPhoto(targetId, gift);
-                pinnedGiftIdRef.current = null;
-                setHoveredHeartAndGiftPhotoUrl(null);
-                setActiveGiftingPhotoUrl(null);
-              }}
-              className="group/gift relative flex flex-col items-center justify-center bg-white hover:bg-rose-50/70 border border-slate-200 hover:border-pink-400 p-1.5 sm:p-2 rounded-xl aspect-square w-full h-auto transition duration-150 text-center cursor-pointer select-none shadow-2xs"
-            >
-              <span className={`${matchImageSize ? 'text-[36px] sm:text-[44px]' : 'text-[28px] sm:text-[34px]'} filter drop-shadow group-hover/gift:scale-110 transition transform duration-150 leading-none`}>
-                {gift.icon}
-              </span>
-              <span className={`${matchImageSize ? 'text-[7.5px] sm:text-[8.5px] mt-1.5' : 'text-[7px] sm:text-[7.5px] mt-1'} font-black text-slate-800 truncate w-full px-0.5 leading-tight select-none uppercase`}>
-                {gift.name.length > 11 ? `${gift.name.substring(0, 10).toUpperCase()}..` : gift.name.toUpperCase()}
-              </span>
-              <div className="flex items-center gap-0.5 mt-0.5 select-none shrink-0 leading-none">
-                <span className={`${matchImageSize ? 'text-[8px] sm:text-[8.5px]' : 'text-[7.5px] sm:text-[8px]'} font-extrabold text-amber-600 font-mono`}>
-                  🪙 {gift.cost}
+          {EXTRA_GIFTS.map((gift, gIdx) => {
+            const canAfford = backofficeBalance >= gift.cost;
+            return (
+              <button
+                key={gIdx}
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const sent = handleGiftPhoto(targetId, gift);
+                  if (sent) {
+                    pinnedGiftIdRef.current = null;
+                    setHoveredHeartAndGiftPhotoUrl(null);
+                    setActiveGiftingPhotoUrl(null);
+                  }
+                }}
+                className={`group/gift relative flex flex-col items-center justify-center border p-1.5 sm:p-2 rounded-xl aspect-square w-full h-auto transition duration-150 text-center select-none shadow-2xs ${
+                  canAfford
+                    ? 'bg-white hover:bg-rose-50/70 border-slate-200 hover:border-pink-400 cursor-pointer'
+                    : 'bg-slate-100/80 border-slate-300 opacity-55 cursor-not-allowed'
+                }`}
+                title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
+              >
+                <span className={`${matchImageSize ? 'text-[36px] sm:text-[44px]' : 'text-[28px] sm:text-[34px]'} filter drop-shadow ${canAfford ? 'group-hover/gift:scale-110' : 'grayscale-[40%]'} transition transform duration-150 leading-none`}>
+                  {gift.icon}
                 </span>
-              </div>
-            </button>
-          ))}
+                <span className={`${matchImageSize ? 'text-[7.5px] sm:text-[8.5px] mt-1.5' : 'text-[7px] sm:text-[7.5px] mt-1'} font-black text-slate-800 truncate w-full px-0.5 leading-tight select-none uppercase`}>
+                  {gift.name.length > 11 ? `${gift.name.substring(0, 10).toUpperCase()}..` : gift.name.toUpperCase()}
+                </span>
+                <div className="flex items-center gap-0.5 mt-0.5 select-none shrink-0 leading-none">
+                  <span className={`${matchImageSize ? 'text-[8px] sm:text-[8.5px]' : 'text-[7.5px] sm:text-[8px]'} font-extrabold font-mono ${canAfford ? 'text-amber-600' : 'text-rose-600'}`}>
+                    🪙 {gift.cost}€
+                  </span>
+                </div>
+                {!canAfford && (
+                  <span className="text-[6.5px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                    Sin saldo
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
         
         <div className="text-[7px] sm:text-[7.5px] text-zinc-400 text-center mt-1.5 pt-1 border-t border-zinc-800/80 italic leading-tight select-none uppercase font-mono tracking-wider shrink-0">
-          Presiona para enviar · 🪙 {liveUserCoins}
+          Presiona para enviar · Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
         </div>
       </div>
     );
@@ -5561,12 +5664,17 @@ export default function ModelFacebookProfile({
                   🎁 REGALOS EXTRA DEL CANAL
                 </span>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[9px] sm:text-[10px] bg-zinc-800/80 text-yellow-350 font-black px-2 py-0.5 rounded font-mono">
-                    Saldo: 🪙 {liveUserCoins}
+                  <span className={`text-[9px] sm:text-[10px] font-black px-2 py-0.5 rounded font-mono ${
+                    backofficeBalance > 0 ? 'bg-zinc-800/80 text-yellow-350' : 'bg-rose-950 text-rose-300 border border-rose-700/60'
+                  }`}>
+                    Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
                   </span>
                   <button 
                     type="button"
-                    onClick={() => setActiveGiftingPhotoUrl(null)}
+                    onClick={() => {
+                      setGiftBalanceError(null);
+                      setActiveGiftingPhotoUrl(null);
+                    }}
                     className="w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-750 text-zinc-300 hover:text-white flex items-center justify-center transition cursor-pointer text-xs font-bold"
                     title="Cerrar ventana"
                   >
@@ -5575,37 +5683,58 @@ export default function ModelFacebookProfile({
                 </div>
               </div>
 
+              {giftBalanceError && (
+                <div className="mb-2.5 px-2.5 py-1.5 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[10px] font-bold leading-snug">
+                  ⚠️ {giftBalanceError}
+                </div>
+              )}
+
               {/* Grid matching image.png exactly with elegant items layout */}
               <div className="grid grid-cols-3 gap-2 max-h-[280px] overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-                {EXTRA_GIFTS.map((gift, gIdx) => (
-                  <button
-                    key={gIdx}
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleGiftPhoto(activeGiftingPhotoUrl || 'profile_gift_default', gift);
-                      setActiveGiftingPhotoUrl(null);
-                    }}
-                    className="group/gift relative flex flex-col items-center justify-center bg-white hover:bg-rose-50 border border-slate-200 hover:border-pink-500 p-2 rounded-lg aspect-square w-full h-auto transition-all duration-150 text-center cursor-pointer select-none shadow-[0_2px_4px_rgba(0,0,0,0.05)]"
-                  >
-                    <span className="text-2xl filter drop-shadow-md transition transform group-hover/gift:scale-110">
-                      {gift.icon}
-                    </span>
-                    <span className="text-[8.5px] font-black text-slate-800 mt-1 truncate w-full px-0.5 select-none uppercase leading-tight">
-                      {gift.name.length > 9 ? `${gift.name.substring(0, 8).toUpperCase()}...` : gift.name.toUpperCase()}
-                    </span>
-                    <div className="flex items-center gap-0.5 mt-0.5 select-none shrink-0">
-                      <span className="text-[8px] font-extrabold text-amber-600 font-mono">
-                        🪙 {gift.cost}
+                {EXTRA_GIFTS.map((gift, gIdx) => {
+                  const canAfford = backofficeBalance >= gift.cost;
+                  return (
+                    <button
+                      key={gIdx}
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const sent = handleGiftPhoto(activeGiftingPhotoUrl || 'profile_gift_default', gift);
+                        if (sent) {
+                          setActiveGiftingPhotoUrl(null);
+                        }
+                      }}
+                      className={`group/gift relative flex flex-col items-center justify-center border p-2 rounded-lg aspect-square w-full h-auto transition-all duration-150 text-center select-none shadow-[0_2px_4px_rgba(0,0,0,0.05)] ${
+                        canAfford
+                          ? 'bg-white hover:bg-rose-50 border-slate-200 hover:border-pink-500 cursor-pointer'
+                          : 'bg-slate-100/80 border-slate-300 opacity-55 cursor-not-allowed'
+                      }`}
+                      title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
+                    >
+                      <span className={`text-2xl filter drop-shadow-md transition transform ${canAfford ? 'group-hover/gift:scale-110' : 'grayscale-[40%]'}`}>
+                        {gift.icon}
                       </span>
-                    </div>
-                  </button>
-                ))}
+                      <span className="text-[8.5px] font-black text-slate-800 mt-1 truncate w-full px-0.5 select-none uppercase leading-tight">
+                        {gift.name.length > 9 ? `${gift.name.substring(0, 8).toUpperCase()}...` : gift.name.toUpperCase()}
+                      </span>
+                      <div className="flex items-center gap-0.5 mt-0.5 select-none shrink-0">
+                        <span className={`text-[8px] font-extrabold font-mono ${canAfford ? 'text-amber-600' : 'text-rose-600'}`}>
+                          🪙 {gift.cost}€
+                        </span>
+                      </div>
+                      {!canAfford && (
+                        <span className="text-[7px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                          Sin saldo
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
               
               <div className="text-[9px] text-zinc-400 text-center mt-3 pt-2.5 border-t border-zinc-800/80 italic leading-tight select-none uppercase font-mono tracking-wider">
-                Presiona para enviar instantáneamente · Tu saldo: 🪙 {liveUserCoins}
+                Presiona para enviar instantáneamente · Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
               </div>
             </>
           )}
@@ -6955,7 +7084,7 @@ export default function ModelFacebookProfile({
   };
 
   return (
-    <div ref={profileContainerRef} className="space-y-6 max-w-full overflow-x-hidden" id="facebook-profile-view">
+    <div ref={profileContainerRef} className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 max-w-full lg:max-w-[92%] xl:max-w-[1060px] 2xl:max-w-[1280px] lg:mx-auto overflow-x-hidden" id="facebook-profile-view">
       {/* 🚀 FACEBOOK PROFILE HEADER CARD */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         {/* Cover Photo */}
@@ -7375,24 +7504,19 @@ export default function ModelFacebookProfile({
                           showSocialToast(`Solicitud de amistad a ${userProfile.name} cancelada`);
                           window.dispatchEvent(new CustomEvent('sync-friend-requests'));
                         } else {
-                          setFriendshipStatus('none');
-                          try {
-                            localStorage.setItem(`friend_status_${senderKey}_${userProfile.id}`, 'none');
-                            localStorage.setItem(`friend_status_${userProfile.id}`, 'none');
-                          } catch {}
-                          window.dispatchEvent(new CustomEvent('sync-friend-requests'));
+                          showSocialToast(`✨ Tú y ${userProfile.name} ya sois amigos`);
                         }
                       }}
-                      className={`px-4 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center gap-2 transition cursor-pointer select-none shadow-xs hover:shadow-sm active:scale-[0.98] ${
+                      className={`px-4 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center gap-2 transition select-none shadow-xs ${
                         friendshipStatus === 'friends'
-                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                          ? 'bg-emerald-600 text-white border-emerald-700 cursor-default'
                           : friendshipStatus === 'pending'
-                          ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'
-                          : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200'
+                          ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 cursor-pointer hover:shadow-sm active:scale-[0.98]'
+                          : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200 cursor-pointer hover:shadow-sm active:scale-[0.98]'
                       }`}
                       title={
                         friendshipStatus === 'friends'
-                          ? "Sois amigos en la plataforma (clic para gestionar)"
+                          ? `Ya son amigos con ${userProfile.name}`
                           : friendshipStatus === 'pending'
                           ? "Solicitud enviada (clic para cancelar)"
                           : `Enviar solicitud de amistad a ${userProfile.name}`
@@ -7400,8 +7524,8 @@ export default function ModelFacebookProfile({
                     >
                       {friendshipStatus === 'friends' ? (
                         <>
-                          <Users className="w-3.5 h-3.5 text-white" />
-                          <span>Amigos</span>
+                          <UserCheck className="w-3.5 h-3.5 text-white" />
+                          <span>Ya son amigos</span>
                         </>
                       ) : friendshipStatus === 'pending' ? (
                         <>
@@ -12831,35 +12955,37 @@ export default function ModelFacebookProfile({
 
       {/* ⚙️ AJUSTES Y PRIVACIDAD DIALOG MODAL (yz.png) */}
       {showSettingsDrawer && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-[99999] bg-white flex flex-col text-slate-800 border-0 no-scrollbar scrollbar-none">
-          <div className="bg-white w-full h-full border-0 shadow-none flex flex-col overflow-hidden relative">
+        <div className="fixed inset-0 z-[99999] bg-slate-50 flex flex-col text-slate-800 border-0 no-scrollbar scrollbar-none">
+          <div className="w-full h-full border-0 shadow-none flex flex-col overflow-hidden relative">
             
-            {/* Header */}
-            <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 flex justify-between items-center bg-white shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
-                  <Edit className="w-5 h-5" />
+            {/* Header aligned with main application width */}
+            <div className="w-full border-b border-slate-100 bg-white shrink-0 shadow-2xs">
+              <div className="w-full max-w-[1720px] 2xl:max-w-[1920px] mx-auto px-2 sm:px-4 lg:px-6 py-3.5 sm:py-4 flex justify-between items-center">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg shrink-0">
+                    <Edit className="w-5 h-5" />
+                  </div>
+                  <div className="text-left">
+                    <h3 className="text-sm font-black font-display text-slate-950 leading-tight">Ajustes y Privacidad</h3>
+                    <p className="text-[10px] text-slate-400 font-mono">Configura tu perfil @{userProfile.username}</p>
+                  </div>
                 </div>
-                <div className="text-left">
-                  <h3 className="text-sm font-black font-display text-slate-950 leading-tight">Ajustes y Privacidad</h3>
-                  <p className="text-[10px] text-slate-400 font-mono">Configura tu perfil @{userProfile.username}</p>
-                </div>
+                <button 
+                  type="button"
+                  onClick={() => setShowSettingsDrawer(false)}
+                  className="text-slate-800 hover:text-slate-950 font-bold border border-slate-200 hover:bg-slate-100 px-3.5 py-1.5 rounded-xl transition text-xs sm:text-sm cursor-pointer shadow-3xs flex items-center gap-1.5 uppercase tracking-wide"
+                >
+                  <span>✕</span>
+                  <span>CERRAR</span>
+                </button>
               </div>
-              <button 
-                type="button"
-                onClick={() => setShowSettingsDrawer(false)}
-                className="text-slate-800 hover:text-slate-950 font-bold border border-slate-200 hover:bg-slate-100 px-3.5 py-1.5 rounded-xl transition text-xs sm:text-sm cursor-pointer shadow-3xs flex items-center gap-1.5 uppercase tracking-wide"
-              >
-                <span>✕</span>
-                <span>CERRAR</span>
-              </button>
             </div>
 
-            {/* Main content body: On mobile, buttons come first at full width, then detail content below at full width */}
-            <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden divide-y md:divide-y-0 md:divide-x divide-slate-100 bg-white">
+            {/* Main content body matching the exact width, padding, and sidebar/content proportions of the main layout */}
+            <div className="w-full max-w-[1720px] 2xl:max-w-[1920px] mx-auto flex-1 flex flex-col md:flex-row min-h-0 p-2 sm:p-4 lg:p-6 gap-4 lg:gap-6 overflow-y-auto md:overflow-hidden">
               
-              {/* BUTTONS NAVIGATION: Full width on mobile, left sidebar on desktop */}
-              <div id="settings-menu-nav" className="w-full md:w-[35%] lg:w-[28%] bg-white p-3.5 sm:p-4 text-left space-y-4 border-0 shrink-0 md:overflow-y-auto">
+              {/* BUTTONS NAVIGATION: Full width on mobile, left sidebar (w-64) matching main app sidebar on desktop */}
+              <div id="settings-menu-nav" className="w-full md:w-64 lg:w-64 bg-white rounded-2xl border border-slate-100 shadow-xs p-3.5 sm:p-4 text-left space-y-4 shrink-0 md:overflow-y-auto">
                 
                 {/* Section header */}
                 <div className="space-y-1.5">
@@ -13059,8 +13185,8 @@ export default function ModelFacebookProfile({
 
               </div>
 
-              {/* RIGHT DETAIL CONTENT VIEW: Full width on mobile, right panel on desktop */}
-              <div id="settings-tab-content" className="w-full flex-1 md:overflow-y-auto p-4 sm:p-7 text-left space-y-6 bg-white">
+              {/* RIGHT DETAIL CONTENT VIEW: Full width on mobile, right panel matching main content column on desktop */}
+              <div id="settings-tab-content" className="w-full flex-1 min-w-0 bg-white rounded-2xl border border-slate-100 shadow-xs md:overflow-y-auto p-4 sm:p-7 text-left space-y-6">
                 
                 {/* Mobile helper indicator to quickly jump back to top buttons if desired */}
                 <div className="md:hidden flex items-center justify-between pb-2.5 border-b border-slate-100 mb-2">
@@ -13138,8 +13264,8 @@ export default function ModelFacebookProfile({
                             Sube una foto JPG, PNG o GIF. El tamaño se ajustará automáticamente.
                           </span>
 
-                          <label className="inline-flex items-center gap-2 bg-[#ec176f] hover:bg-[#d61262] text-white px-5 py-2 rounded-full text-xs sm:text-sm font-semibold cursor-pointer shadow-sm hover:shadow transition-all active:scale-95 mt-2 select-none whitespace-nowrap">
-                            <UploadCloud className="w-4 h-4 text-white shrink-0" />
+                          <label className="inline-flex items-center gap-1.5 bg-[#ec176f] hover:bg-[#d61262] text-white px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer shadow-sm hover:shadow transition-all active:scale-95 mt-2 select-none whitespace-nowrap">
+                            <UploadCloud className="w-3.5 h-3.5 text-white shrink-0" />
                             <span>Seleccionar archivo</span>
                             <input
                               type="file"
@@ -13265,200 +13391,194 @@ export default function ModelFacebookProfile({
                         </div>
                       </div>
 
-                      {/* Botón Guardar Cambios centrado encima del contenedor de redes sociales */}
-                      <div className="flex justify-center items-center pt-4 pb-3 my-3 border-b border-pink-100 w-full">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const trimmedBio = editingBio.trim();
-                            const trimmedWebsite = editingWebsite.trim();
-                            const trimmedName = editingName.trim() || userProfile.name;
-                            const trimmedUsername = (editingUsername.trim() || userProfile.username).replace(/^@/, '');
-                            const trimmedAgency = editingFashionAgency.trim();
-                            const { nextIg, nextTt, nextTw } = persistSocialHandlesToStorage(
-                              editingInstagram,
-                              editingTikTok,
-                              editingTwitter,
-                              trimmedUsername
-                            );
-                            const updatedUser = {
-                              ...userProfile,
-                              name: trimmedName,
-                              username: trimmedUsername,
-                              fashionAgency: trimmedAgency,
-                              bio: trimmedBio,
-                              website: trimmedWebsite,
-                              avatar: editingAvatar || userProfile.avatar,
-                              instagram: nextIg,
-                              tiktok: nextTt,
-                              twitter: nextTw
-                            };
-                            setBioText(trimmedBio);
-                            setCreatorWebsite(trimmedWebsite);
-                            setFashionAgency(trimmedAgency);
-                            syncModelsSocialHandles(nextIg, nextTt, nextTw, {
-                              name: trimmedName,
-                              username: trimmedUsername,
-                              bio: trimmedBio,
-                              avatar: updatedUser.avatar,
-                              fashionAgency: trimmedAgency
-                            });
-                            try {
-                              localStorage.setItem('coll_userProfile', JSON.stringify(updatedUser));
-                              localStorage.setItem('coll_current_user', JSON.stringify(updatedUser));
-                              localStorage.setItem('custom_model_bio', trimmedBio);
-                              localStorage.setItem(`custom_model_bio_${userProfile.id}`, trimmedBio);
-                              localStorage.setItem(`custom_model_website_${userProfile.id}`, trimmedWebsite);
-                              if (userProfile.username) {
-                                localStorage.setItem(`custom_model_bio_${userProfile.username.toLowerCase()}`, trimmedBio);
-                                localStorage.setItem(`custom_model_website_${userProfile.username.toLowerCase()}`, trimmedWebsite);
-                              }
-                              localStorage.setItem('custom_model_fashion_agency', trimmedAgency);
-                              window.dispatchEvent(new CustomEvent('custom_socials_updated'));
-                            } catch (e) {}
-                            saveSynchronizedBioAndWebsite(trimmedUsername, trimmedBio, trimmedWebsite, userProfile.id);
-                            if (onUpdateProfile) {
-                              onUpdateProfile(updatedUser);
-                            }
-                            setSocialsRevision(prev => prev + 1);
-                            setSocialsSavedFeedback(true);
-                            setTimeout(() => {
-                              setSocialsSavedFeedback(false);
-                            }, 3500);
-                            showSocialToast("✅ ¡Cambios guardados con éxito!");
-                          }}
-                          className="px-8 py-3 bg-[#ec176f] hover:bg-[#d61262] active:bg-[#be0e56] text-white font-bold text-xs sm:text-sm uppercase tracking-wider rounded-full transition-all cursor-pointer shadow-sm hover:shadow-md active:scale-95 flex items-center justify-center gap-2.5 select-none whitespace-nowrap"
-                        >
-                          <Check className="w-5 h-5 stroke-[2.8] text-white" />
-                          <span>Guardar cambios</span>
-                        </button>
-                      </div>
+                      {/* 💎 PANEL GLAMUROSO DE REDES SOCIALES CON DIAMANTES (SIN BOTÓN INFERIOR DE GUARDAR REDES SOCIALES) */}
+                      <div className="my-5 w-full max-w-[720px] mx-auto">
+                        <div className="relative w-full aspect-[1750/722] rounded-[20px] sm:rounded-[26px] overflow-hidden select-none bg-transparent">
+                          <div
+                            style={{ containerType: 'inline-size' }}
+                            className="relative w-full aspect-[1750/899] select-none bg-transparent"
+                          >
+                            {/* 1. Fondo de Arte Oficial de Alta Resolución (recortado justo encima del botón eliminado) */}
+                            <img 
+                              src="/assets/aistudio/Panel_glamuroso_de_redes_sociales_blanco_difuminado.webp"
+                              alt="Panel Glamuroso de Redes Sociales con Diamantes"
+                              className="w-full h-full object-contain block pointer-events-none"
+                              referrerPolicy="no-referrer"
+                            />
 
-                      {/* 💎 PANEL GLAMUROSO DE REDES SOCIALES CON DIAMANTES (MÁS BLANCO, MENOS ROSA Y MARCO DIFUMINADO) */}
-                      <div className="my-5 w-full">
-                        <div
-                          style={{ containerType: 'inline-size' }}
-                          className="relative w-full aspect-[1750/899] rounded-[24px] sm:rounded-[32px] overflow-hidden select-none bg-transparent"
-                        >
-                          {/* 1. Fondo de Arte Oficial de Alta Resolución (blanco perlado + marco difuminado) */}
-                          <img 
-                            src="/assets/aistudio/Panel_glamuroso_de_redes_sociales_blanco_difuminado.webp"
-                            alt="Panel Glamuroso de Redes Sociales con Diamantes"
-                            className="w-full h-full object-contain block pointer-events-none"
-                            referrerPolicy="no-referrer"
-                          />
+                            {/* 2. Capa Interactiva de Entradas superpuestas con precisión milimétrica */}
+                            <div className="absolute inset-0 w-full h-full">
+                              {/* --- FILA 1: INSTAGRAM EDITABLE --- */}
+                              <label
+                                htmlFor="social-panel-instagram"
+                                style={{ top: '22.8%', left: '16.8%', width: '36%', height: '15.2%' }}
+                                className="group absolute flex flex-col justify-center gap-[0.2cqw] px-1 cursor-text z-10"
+                              >
+                                <span
+                                  style={{ fontSize: 'clamp(9px, 2.15cqw, 15px)', lineHeight: 1.05 }}
+                                  className="flex items-center gap-1 font-sans font-black tracking-wide text-slate-900 uppercase"
+                                >
+                                  <span>INSTAGRAM</span>
+                                  <Edit className="w-[1.8cqw] h-[1.8cqw] min-w-[10px] min-h-[10px] max-w-[13px] max-h-[13px] text-pink-500 opacity-75 group-hover:opacity-100 transition" />
+                                </span>
+                                <input
+                                  id="social-panel-instagram"
+                                  type="text"
+                                  value={editingInstagram}
+                                  onChange={(e) => setEditingInstagram(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveSocialsOnly();
+                                    }
+                                  }}
+                                  placeholder="@tu_instagram"
+                                  style={{ fontSize: 'clamp(10px, 2.55cqw, 17px)', lineHeight: 1.15 }}
+                                  className="w-full bg-transparent hover:bg-white/45 focus:bg-white/85 rounded-lg px-1 -mx-1 py-0.5 font-sans font-extrabold text-[#ff1b7c] placeholder:text-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-400/70 transition"
+                                />
+                              </label>
+
+                              {/* --- FILA 2: TIKTOK EDITABLE --- */}
+                              <label
+                                htmlFor="social-panel-tiktok"
+                                style={{ top: '42.6%', left: '16.8%', width: '36%', height: '15.2%' }}
+                                className="group absolute flex flex-col justify-center gap-[0.2cqw] px-1 cursor-text z-10"
+                              >
+                                <span
+                                  style={{ fontSize: 'clamp(9px, 2.15cqw, 15px)', lineHeight: 1.05 }}
+                                  className="flex items-center gap-1 font-sans font-black tracking-wide text-slate-900 uppercase"
+                                >
+                                  <span>TIKTOK</span>
+                                  <Edit className="w-[1.8cqw] h-[1.8cqw] min-w-[10px] min-h-[10px] max-w-[13px] max-h-[13px] text-pink-500 opacity-75 group-hover:opacity-100 transition" />
+                                </span>
+                                <input
+                                  id="social-panel-tiktok"
+                                  type="text"
+                                  value={editingTikTok}
+                                  onChange={(e) => setEditingTikTok(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveSocialsOnly();
+                                    }
+                                  }}
+                                  placeholder="@tu_tiktok"
+                                  style={{ fontSize: 'clamp(10px, 2.55cqw, 17px)', lineHeight: 1.15 }}
+                                  className="w-full bg-transparent hover:bg-white/45 focus:bg-white/85 rounded-lg px-1 -mx-1 py-0.5 font-sans font-extrabold text-[#ff1b7c] placeholder:text-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-400/70 transition"
+                                />
+                              </label>
+
+                              {/* --- FILA 3: X (TWITTER) EDITABLE --- */}
+                              <label
+                                htmlFor="social-panel-twitter"
+                                style={{ top: '62.0%', left: '16.8%', width: '36%', height: '15.2%' }}
+                                className="group absolute flex flex-col justify-center gap-[0.2cqw] px-1 cursor-text z-10"
+                              >
+                                <span
+                                  style={{ fontSize: 'clamp(9px, 2.15cqw, 15px)', lineHeight: 1.05 }}
+                                  className="flex items-center gap-1 font-sans font-black tracking-wide text-slate-900 uppercase"
+                                >
+                                  <span>X (TWITTER)</span>
+                                  <Edit className="w-[1.8cqw] h-[1.8cqw] min-w-[10px] min-h-[10px] max-w-[13px] max-h-[13px] text-pink-500 opacity-75 group-hover:opacity-100 transition" />
+                                </span>
+                                <input
+                                  id="social-panel-twitter"
+                                  type="text"
+                                  value={editingTwitter}
+                                  onChange={(e) => setEditingTwitter(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveSocialsOnly();
+                                    }
+                                  }}
+                                  placeholder="@tu_usuario_x"
+                                  style={{ fontSize: 'clamp(10px, 2.55cqw, 17px)', lineHeight: 1.15 }}
+                                  className="w-full bg-transparent hover:bg-white/45 focus:bg-white/85 rounded-lg px-1 -mx-1 py-0.5 font-sans font-extrabold text-[#ff1b7c] placeholder:text-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-400/70 transition"
+                                />
+                              </label>
+                            </div>
+                          </div>
 
                           {/* Marco difuminado suave en los cuatro bordes fundido con el fondo blanco */}
-                          <div className="absolute inset-0 pointer-events-none rounded-[24px] sm:rounded-[32px] shadow-[inset_0_0_32px_18px_rgba(255,255,255,0.92)]" />
-
-                          {/* 2. Capa Interactiva de Entradas y Botones superpuestos con precisión milimétrica */}
-                          <div className="absolute inset-0 w-full h-full">
-                            {/* --- FILA 1: INSTAGRAM EDITABLE --- */}
-                            <label
-                              htmlFor="social-panel-instagram"
-                              style={{ top: '22.8%', left: '16.8%', width: '36%', height: '15.2%' }}
-                              className="group absolute flex flex-col justify-center gap-[0.25cqw] px-1 cursor-text z-10"
-                            >
-                              <span
-                                style={{ fontSize: 'clamp(11px, 2.85cqw, 20px)', lineHeight: 1.05 }}
-                                className="flex items-center gap-1.5 font-sans font-black tracking-wide text-slate-900 uppercase"
-                              >
-                                <span>INSTAGRAM</span>
-                                <Edit className="w-[2.1cqw] h-[2.1cqw] min-w-[11px] min-h-[11px] max-w-[15px] max-h-[15px] text-pink-500 opacity-75 group-hover:opacity-100 transition" />
-                              </span>
-                              <input
-                                id="social-panel-instagram"
-                                type="text"
-                                value={editingInstagram}
-                                onChange={(e) => setEditingInstagram(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleSaveSocialsOnly();
-                                  }
-                                }}
-                                placeholder="@tu_instagram"
-                                style={{ fontSize: 'clamp(12px, 3.2cqw, 23px)', lineHeight: 1.15 }}
-                                className="w-full bg-transparent hover:bg-white/45 focus:bg-white/85 rounded-lg px-1 -mx-1 py-0.5 font-sans font-extrabold text-[#ff1b7c] placeholder:text-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-400/70 transition"
-                              />
-                            </label>
-
-                            {/* --- FILA 2: TIKTOK EDITABLE --- */}
-                            <label
-                              htmlFor="social-panel-tiktok"
-                              style={{ top: '42.6%', left: '16.8%', width: '36%', height: '15.2%' }}
-                              className="group absolute flex flex-col justify-center gap-[0.25cqw] px-1 cursor-text z-10"
-                            >
-                              <span
-                                style={{ fontSize: 'clamp(11px, 2.85cqw, 20px)', lineHeight: 1.05 }}
-                                className="flex items-center gap-1.5 font-sans font-black tracking-wide text-slate-900 uppercase"
-                              >
-                                <span>TIKTOK</span>
-                                <Edit className="w-[2.1cqw] h-[2.1cqw] min-w-[11px] min-h-[11px] max-w-[15px] max-h-[15px] text-pink-500 opacity-75 group-hover:opacity-100 transition" />
-                              </span>
-                              <input
-                                id="social-panel-tiktok"
-                                type="text"
-                                value={editingTikTok}
-                                onChange={(e) => setEditingTikTok(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleSaveSocialsOnly();
-                                  }
-                                }}
-                                placeholder="@tu_tiktok"
-                                style={{ fontSize: 'clamp(12px, 3.2cqw, 23px)', lineHeight: 1.15 }}
-                                className="w-full bg-transparent hover:bg-white/45 focus:bg-white/85 rounded-lg px-1 -mx-1 py-0.5 font-sans font-extrabold text-[#ff1b7c] placeholder:text-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-400/70 transition"
-                              />
-                            </label>
-
-                            {/* --- FILA 3: X (TWITTER) EDITABLE --- */}
-                            <label
-                              htmlFor="social-panel-twitter"
-                              style={{ top: '62.0%', left: '16.8%', width: '36%', height: '15.2%' }}
-                              className="group absolute flex flex-col justify-center gap-[0.25cqw] px-1 cursor-text z-10"
-                            >
-                              <span
-                                style={{ fontSize: 'clamp(11px, 2.85cqw, 20px)', lineHeight: 1.05 }}
-                                className="flex items-center gap-1.5 font-sans font-black tracking-wide text-slate-900 uppercase"
-                              >
-                                <span>X (TWITTER)</span>
-                                <Edit className="w-[2.1cqw] h-[2.1cqw] min-w-[11px] min-h-[11px] max-w-[15px] max-h-[15px] text-pink-500 opacity-75 group-hover:opacity-100 transition" />
-                              </span>
-                              <input
-                                id="social-panel-twitter"
-                                type="text"
-                                value={editingTwitter}
-                                onChange={(e) => setEditingTwitter(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleSaveSocialsOnly();
-                                  }
-                                }}
-                                placeholder="@tu_usuario_x"
-                                style={{ fontSize: 'clamp(12px, 3.2cqw, 23px)', lineHeight: 1.15 }}
-                                className="w-full bg-transparent hover:bg-white/45 focus:bg-white/85 rounded-lg px-1 -mx-1 py-0.5 font-sans font-extrabold text-[#ff1b7c] placeholder:text-pink-300 focus:outline-none focus:ring-2 focus:ring-pink-400/70 transition"
-                              />
-                            </label>
-
-                            {/* --- BOTÓN PRINCIPAL DE GUARDAR: GUARDAR REDES SOCIALES --- */}
-                            <button
-                              type="button"
-                              onClick={handleSaveSocialsOnly}
-                              style={{ top: '78.8%', left: '15.4%', width: '67.2%', height: '11.8%' }}
-                              className="absolute rounded-full cursor-pointer hover:brightness-110 active:scale-[0.98] transition-all"
-                              title="Guardar y actualizar todas tus redes sociales oficiales"
-                            />
-                          </div>
+                          <div className="absolute inset-0 pointer-events-none rounded-[20px] sm:rounded-[26px] shadow-[inset_0_0_22px_10px_rgba(255,255,255,0.92)] z-20" />
+                          <div className="absolute inset-x-0 bottom-0 h-5 pointer-events-none bg-gradient-to-t from-white via-white/75 to-transparent z-20" />
                         </div>
 
-                        {/* Mensaje de confirmación cuando se guardan las redes */}
+                        {/* Botón Guardar Cambios centrado debajo del contenedor de redes sociales */}
+                        <div className="flex justify-center items-center pt-4 pb-3 my-2 border-b border-pink-100 w-full">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const trimmedBio = editingBio.trim();
+                              const trimmedWebsite = editingWebsite.trim();
+                              const trimmedName = editingName.trim() || userProfile.name;
+                              const trimmedUsername = (editingUsername.trim() || userProfile.username).replace(/^@/, '');
+                              const trimmedAgency = editingFashionAgency.trim();
+                              const { nextIg, nextTt, nextTw } = persistSocialHandlesToStorage(
+                                editingInstagram,
+                                editingTikTok,
+                                editingTwitter,
+                                trimmedUsername
+                              );
+                              const updatedUser = {
+                                ...userProfile,
+                                name: trimmedName,
+                                username: trimmedUsername,
+                                fashionAgency: trimmedAgency,
+                                bio: trimmedBio,
+                                website: trimmedWebsite,
+                                avatar: editingAvatar || userProfile.avatar,
+                                instagram: nextIg,
+                                tiktok: nextTt,
+                                twitter: nextTw
+                              };
+                              setBioText(trimmedBio);
+                              setCreatorWebsite(trimmedWebsite);
+                              setFashionAgency(trimmedAgency);
+                              syncModelsSocialHandles(nextIg, nextTt, nextTw, {
+                                name: trimmedName,
+                                username: trimmedUsername,
+                                bio: trimmedBio,
+                                avatar: updatedUser.avatar,
+                                fashionAgency: trimmedAgency
+                              });
+                              try {
+                                localStorage.setItem('coll_userProfile', JSON.stringify(updatedUser));
+                                localStorage.setItem('coll_current_user', JSON.stringify(updatedUser));
+                                localStorage.setItem('custom_model_bio', trimmedBio);
+                                localStorage.setItem(`custom_model_bio_${userProfile.id}`, trimmedBio);
+                                localStorage.setItem(`custom_model_website_${userProfile.id}`, trimmedWebsite);
+                                if (userProfile.username) {
+                                  localStorage.setItem(`custom_model_bio_${userProfile.username.toLowerCase()}`, trimmedBio);
+                                  localStorage.setItem(`custom_model_website_${userProfile.username.toLowerCase()}`, trimmedWebsite);
+                                }
+                                localStorage.setItem('custom_model_fashion_agency', trimmedAgency);
+                                window.dispatchEvent(new CustomEvent('custom_socials_updated'));
+                              } catch (e) {}
+                              saveSynchronizedBioAndWebsite(trimmedUsername, trimmedBio, trimmedWebsite, userProfile.id);
+                              if (onUpdateProfile) {
+                                onUpdateProfile(updatedUser);
+                              }
+                              setSocialsRevision(prev => prev + 1);
+                              setSocialsSavedFeedback(true);
+                              setTimeout(() => {
+                                setSocialsSavedFeedback(false);
+                              }, 3500);
+                              showSocialToast("✅ ¡Cambios guardados con éxito!");
+                            }}
+                            className="px-5 py-2 bg-[#ec176f] hover:bg-[#d61262] active:bg-[#be0e56] text-white font-bold text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all cursor-pointer shadow-sm hover:shadow-md active:scale-95 flex items-center justify-center gap-1.5 select-none whitespace-nowrap"
+                          >
+                            <Check className="w-4 h-4 stroke-[2.6] text-white" />
+                            <span>Guardar cambios</span>
+                          </button>
+                        </div>
+
+                        {/* Mensaje de confirmación cuando se guardan los cambios */}
                         {socialsSavedFeedback && (
                           <div className="mt-3 p-3 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-300 text-emerald-800 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm animate-fade-in font-sans">
                             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>¡Redes sociales guardadas y actualizadas con éxito!</span>
+                            <span>¡Cambios y redes sociales guardados con éxito!</span>
                           </div>
                         )}
                       </div>
@@ -15813,6 +15933,52 @@ function ModelStoryLightbox({
   const [showGiftsPopup, setShowGiftsPopup] = React.useState(false);
   const giftsHoverTimeoutRef = React.useRef<any>(null);
 
+  const readLoggedInBackofficeProfile = React.useCallback((): UserSessionProfile => {
+    let stored: Partial<UserSessionProfile> | null = null;
+    try {
+      const raw = localStorage.getItem('coll_userProfile');
+      if (raw) stored = JSON.parse(raw);
+    } catch {}
+    const base = (realLoggedInUser || (stored && stored.id ? stored : null) || userProfile) as UserSessionProfile;
+    const balance =
+      typeof realLoggedInUser?.balance === 'number' && !isNaN(realLoggedInUser.balance)
+        ? realLoggedInUser.balance
+        : typeof stored?.balance === 'number' && !isNaN(stored.balance)
+        ? stored.balance
+        : typeof userProfile?.balance === 'number' && !isNaN(userProfile.balance)
+        ? userProfile.balance
+        : 0;
+    return { ...base, balance: Number(Math.max(0, balance).toFixed(2)) };
+  }, [realLoggedInUser, userProfile]);
+
+  const [backofficeBalance, setBackofficeBalance] = React.useState<number>(() => {
+    const profile = readLoggedInBackofficeProfile();
+    return Number(profile.balance) || 0;
+  });
+  const [giftBalanceError, setGiftBalanceError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    const syncBackofficeBalance = () => {
+      const latest = readLoggedInBackofficeProfile();
+      setBackofficeBalance(Number(latest.balance) || 0);
+    };
+    syncBackofficeBalance();
+    window.addEventListener('user-profile-updated', syncBackofficeBalance);
+    window.addEventListener('wallet-updated', syncBackofficeBalance);
+    window.addEventListener('storage', syncBackofficeBalance);
+    return () => {
+      window.removeEventListener('user-profile-updated', syncBackofficeBalance);
+      window.removeEventListener('wallet-updated', syncBackofficeBalance);
+      window.removeEventListener('storage', syncBackofficeBalance);
+    };
+  }, [readLoggedInBackofficeProfile]);
+
+  React.useEffect(() => {
+    if (!giftBalanceError) return;
+    const t = setTimeout(() => setGiftBalanceError(null), 3500);
+    return () => clearTimeout(t);
+  }, [giftBalanceError]);
+
   const handleGiftsMouseEnter = () => {
     if (giftsHoverTimeoutRef.current) {
       clearTimeout(giftsHoverTimeoutRef.current);
@@ -15878,41 +16044,41 @@ function ModelStoryLightbox({
     { name: 'Café', icon: '☕', cost: 2 }
   ];
 
-  const handleStoryGiftClick = (gift: { name: string, icon: string, cost: number }) => {
-    if (!gift) return;
+  const handleStoryGiftClick = (gift: { name: string, icon: string, cost: number }): boolean => {
+    if (!gift) return false;
     const euroCost = Number((gift.cost * 1.0).toFixed(2));
-    const senderProfile = realLoggedInUser || userProfile || {
-      id: 'current-user',
-      name: 'Ernesto VS',
-      username: 'ernestovs',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
-      balance: 1500,
-      totalInvested: 300
-    };
+    const senderProfile = readLoggedInBackofficeProfile();
+    const curBalance = typeof senderProfile.balance === 'number' && !isNaN(senderProfile.balance)
+      ? Number(senderProfile.balance.toFixed(2))
+      : 0;
 
-    let currentCoins = liveUserCoins;
-    if (typeof currentCoins !== 'number' || isNaN(currentCoins) || currentCoins < gift.cost) {
-      currentCoins = Math.max((currentCoins || 0) + 3000, gift.cost + 500);
-      setLiveUserCoins(currentCoins);
-      localStorage.setItem('casting_live_coins_qty', currentCoins.toString());
+    if (curBalance < euroCost) {
+      const errMsg = `Saldo insuficiente en Backoffice (${curBalance.toFixed(2)}€). Necesitas ${euroCost.toFixed(2)}€ para enviar "${gift.name}".`;
+      setGiftBalanceError(errMsg);
+      showStoryFeedback(`❌ ${errMsg}`);
+      return false;
     }
-    
-    // Deduct coins
-    const nextCoins = Math.max(0, currentCoins - gift.cost);
-    setLiveUserCoins(nextCoins);
-    localStorage.setItem('casting_live_coins_qty', nextCoins.toString());
 
-    // Deduct Euro equivalent if available
-    const curBalance = typeof senderProfile.balance === 'number' ? senderProfile.balance : 1500;
+    setGiftBalanceError(null);
+    const nextBalance = Number(Math.max(0, curBalance - euroCost).toFixed(2));
     const curInvested = typeof senderProfile.totalInvested === 'number' ? senderProfile.totalInvested : 0;
-    const updatedSender = {
+    const updatedSender: UserSessionProfile = {
       ...senderProfile,
-      balance: Math.max(0, Number((curBalance - euroCost).toFixed(2))),
+      balance: nextBalance,
       totalInvested: Number((curInvested + euroCost).toFixed(2))
     };
+
+    setBackofficeBalance(nextBalance);
+    setLiveUserCoins(Math.floor(nextBalance));
+
     try {
       localStorage.setItem('coll_userProfile', JSON.stringify(updatedSender));
+      localStorage.setItem('coll_current_user', JSON.stringify(updatedSender));
+      localStorage.setItem('casting_live_coins_qty', Math.floor(nextBalance).toString());
     } catch (_) {}
+
+    window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: updatedSender }));
+    window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { newBalance: nextBalance } }));
 
     // Trigger visual heart rain of the gift icon and celebration banner!
     try {
@@ -16011,6 +16177,7 @@ function ModelStoryLightbox({
       }
     }
     setShowGiftsPopup(false);
+    return true;
   };
 
   const resolveStoryUserProfile = (storyItem: any) => {
@@ -16878,42 +17045,62 @@ function ModelStoryLightbox({
                       <span className="text-yellow-400 font-extrabold text-[10.5px] tracking-wider uppercase flex items-center gap-1.5 select-none font-sans">
                         🎁 REGALOS EXTRA DEL CANAL
                       </span>
-                      <span className="text-[10px] bg-zinc-800 text-yellow-350 font-black px-2 py-0.5 rounded font-mono">
-                        🪙 {liveUserCoins}
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded font-mono ${
+                        backofficeBalance > 0 ? 'bg-zinc-800 text-yellow-350' : 'bg-rose-950 text-rose-300 border border-rose-700/60'
+                      }`}>
+                        🪙 {backofficeBalance.toFixed(2)}€
                       </span>
                     </div>
 
+                    {giftBalanceError && (
+                      <div className="mb-2 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[9px] font-bold leading-snug shrink-0">
+                        ⚠️ {giftBalanceError}
+                      </div>
+                    )}
+
                     {/* Grid of items (Top 9 as shown in zx.png) */}
                     <div className="grid grid-cols-3 gap-2 overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden grow h-0">
-                      {EXTRA_GIFTS_STORY.map((gift, gIdx) => (
-                        <button
-                          key={gIdx}
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleStoryGiftClick(gift);
-                          }}
-                          className="group/gift relative flex flex-col items-center justify-center bg-[#fff5f7] hover:bg-[#ffe4e8] border border-rose-250/60 hover:border-pink-400 p-2 rounded-xl transition duration-150 text-center cursor-pointer select-none shadow-[0_1px_2px_rgba(254,205,211,0.25)]"
-                        >
-                          <span className="text-2xl filter drop-shadow hover:scale-115 transition transform duration-150">
-                            {gift.icon}
-                          </span>
-                          <span className="text-[8.5px] font-bold text-slate-800 mt-1 truncate w-full px-0.5 leading-tight select-none uppercase">
-                            {gift.name}
-                          </span>
-                          <div className="flex items-center gap-0.5 mt-1 select-none shrink-0 leading-none">
-                            <span className="text-[8px] font-extrabold text-amber-700 font-mono">
-                              🪙 {gift.cost}
+                      {EXTRA_GIFTS_STORY.map((gift, gIdx) => {
+                        const canAfford = backofficeBalance >= gift.cost;
+                        return (
+                          <button
+                            key={gIdx}
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleStoryGiftClick(gift);
+                            }}
+                            className={`group/gift relative flex flex-col items-center justify-center border p-2 rounded-xl transition duration-150 text-center select-none shadow-[0_1px_2px_rgba(254,205,211,0.25)] ${
+                              canAfford
+                                ? 'bg-[#fff5f7] hover:bg-[#ffe4e8] border-rose-250/60 hover:border-pink-400 cursor-pointer'
+                                : 'bg-slate-100/80 border-slate-300 opacity-55 cursor-not-allowed'
+                            }`}
+                          >
+                            <span className={`text-2xl filter drop-shadow ${canAfford ? 'hover:scale-115' : 'grayscale-[40%]'} transition transform duration-150`}>
+                              {gift.icon}
                             </span>
-                          </div>
-                        </button>
-                      ))}
+                            <span className="text-[8.5px] font-bold text-slate-800 mt-1 truncate w-full px-0.5 leading-tight select-none uppercase">
+                              {gift.name}
+                            </span>
+                            <div className="flex items-center gap-0.5 mt-1 select-none shrink-0 leading-none">
+                              <span className={`text-[8px] font-extrabold font-mono ${canAfford ? 'text-amber-700' : 'text-rose-600'}`}>
+                                🪙 {gift.cost}€
+                              </span>
+                            </div>
+                            {!canAfford && (
+                              <span className="text-[6.5px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                                Sin saldo
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                     
                     {/* Footer */}
                     <div className="text-[8.5px] text-zinc-400 text-center mt-3 italic leading-tight select-none shrink-0 pt-2 border-t border-zinc-800/60">
-                      Presiona para enviar instantáneamente · Tu saldo: 🪙 {liveUserCoins}
+                      Presiona para enviar instantáneamente · Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
                     </div>
                   </div>
                 </div>
@@ -17250,42 +17437,62 @@ function ModelStoryLightbox({
                   <span className="text-yellow-400 font-extrabold text-[10.5px] tracking-wider uppercase flex items-center gap-1.5 select-none font-sans">
                     🎁 REGALOS EXTRA DEL CANAL
                   </span>
-                  <span className="text-[10px] bg-zinc-800 text-yellow-350 font-black px-2 py-0.5 rounded font-mono">
-                    🪙 {liveUserCoins}
+                  <span className={`text-[10px] font-black px-2 py-0.5 rounded font-mono ${
+                    backofficeBalance > 0 ? 'bg-zinc-800 text-yellow-350' : 'bg-rose-950 text-rose-300 border border-rose-700/60'
+                  }`}>
+                    🪙 {backofficeBalance.toFixed(2)}€
                   </span>
                 </div>
 
+                {giftBalanceError && (
+                  <div className="mb-2 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[9px] font-bold leading-snug shrink-0">
+                    ⚠️ {giftBalanceError}
+                  </div>
+                )}
+
                 {/* Grid of items (Top 9 as shown in zx.png) */}
                 <div className="grid grid-cols-3 gap-2 overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden grow h-0">
-                  {EXTRA_GIFTS_STORY.map((gift, gIdx) => (
-                    <button
-                      key={gIdx}
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handleStoryGiftClick(gift);
-                      }}
-                      className="group/gift relative flex flex-col items-center justify-center bg-[#fff5f7] hover:bg-[#ffe4e8] border border-rose-250/60 hover:border-pink-400 p-2 rounded-xl transition duration-150 text-center cursor-pointer select-none shadow-[0_1px_2px_rgba(254,205,211,0.25)]"
-                    >
-                      <span className="text-2xl filter drop-shadow hover:scale-115 transition transform duration-150">
-                        {gift.icon}
-                      </span>
-                      <span className="text-[8.5px] font-bold text-slate-800 mt-1 truncate w-full px-0.5 leading-tight select-none uppercase">
-                        {gift.name}
-                      </span>
-                      <div className="flex items-center gap-0.5 mt-1 select-none shrink-0 leading-none">
-                        <span className="text-[8px] font-extrabold text-amber-700 font-mono">
-                          🪙 {gift.cost}
+                  {EXTRA_GIFTS_STORY.map((gift, gIdx) => {
+                    const canAfford = backofficeBalance >= gift.cost;
+                    return (
+                      <button
+                        key={gIdx}
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleStoryGiftClick(gift);
+                        }}
+                        className={`group/gift relative flex flex-col items-center justify-center border p-2 rounded-xl transition duration-150 text-center select-none shadow-[0_1px_2px_rgba(254,205,211,0.25)] ${
+                          canAfford
+                            ? 'bg-[#fff5f7] hover:bg-[#ffe4e8] border-rose-250/60 hover:border-pink-400 cursor-pointer'
+                            : 'bg-slate-100/80 border-slate-300 opacity-55 cursor-not-allowed'
+                        }`}
+                      >
+                        <span className={`text-2xl filter drop-shadow ${canAfford ? 'hover:scale-115' : 'grayscale-[40%]'} transition transform duration-150`}>
+                          {gift.icon}
                         </span>
-                      </div>
-                    </button>
-                  ))}
+                        <span className="text-[8.5px] font-bold text-slate-800 mt-1 truncate w-full px-0.5 leading-tight select-none uppercase">
+                          {gift.name}
+                        </span>
+                        <div className="flex items-center gap-0.5 mt-1 select-none shrink-0 leading-none">
+                          <span className={`text-[8px] font-extrabold font-mono ${canAfford ? 'text-amber-700' : 'text-rose-600'}`}>
+                            🪙 {gift.cost}€
+                          </span>
+                        </div>
+                        {!canAfford && (
+                          <span className="text-[6.5px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                            Sin saldo
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
                 
                 {/* Footer */}
                 <div className="text-[8.5px] text-zinc-400 text-center mt-3 italic leading-tight select-none shrink-0 pt-2 border-t border-zinc-800/60">
-                  Presiona para enviar instantáneamente · Tu saldo: 🪙 {liveUserCoins}
+                  Presiona para enviar instantáneamente · Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
                 </div>
               </div>
             </div>

@@ -2082,29 +2082,40 @@ export default function App() {
     );
   };
 
-  const handleGiftTransaction = (giftCostInCoins: number, recipientName: string, recipientIdOrUsername: string) => {
-    if (!userProfile) return;
+  const handleGiftTransaction = (giftCostInCoins: number, recipientName: string, recipientIdOrUsername: string): boolean => {
+    const activeProfile = userProfileRef.current || userProfile;
+    if (!activeProfile) return false;
 
-    // Calculate Euro equivalent (1 Coin = 0.10€)
-    const euroCost = Number((giftCostInCoins * 0.10).toFixed(2));
+    // 1 Coin = 1.00€ deducted directly from Backoffice balance
+    const euroCost = Number((giftCostInCoins * 1.0).toFixed(2));
+    const currentBalance = Number((Number(activeProfile.balance) || 0).toFixed(2));
 
-    // 1. Deduct cost from current user's profile balance (Euros) if they have enough balance, otherwise clamp
-    let actualUserProfile = userProfile;
-    if (userProfile.balance >= euroCost) {
-      actualUserProfile = {
-        ...userProfile,
-        balance: Number((userProfile.balance - euroCost).toFixed(2)),
-        totalInvested: Number((userProfile.totalInvested + euroCost).toFixed(2))
-      };
-    } else {
-      const maxEuroCost = userProfile.balance;
-      actualUserProfile = {
-        ...userProfile,
-        balance: 0,
-        totalInvested: Number((userProfile.totalInvested + maxEuroCost).toFixed(2))
-      };
+    // Strictly block gift transaction if Backoffice balance is insufficient
+    if (currentBalance < euroCost) {
+      return false;
     }
+
+    const nextBalance = Number(Math.max(0, currentBalance - euroCost).toFixed(2));
+    const actualUserProfile: UserSessionProfile = {
+      ...activeProfile,
+      balance: nextBalance,
+      totalInvested: Number(((Number(activeProfile.totalInvested) || 0) + euroCost).toFixed(2))
+    };
+    userProfileRef.current = actualUserProfile;
     setUserProfile(actualUserProfile);
+
+    // Record financial movement in Backoffice / Mis Finanzas
+    const giftMovement: FinancialMovement = {
+      id: `mov-gift-${Date.now()}`,
+      userId: actualUserProfile.id,
+      type: 'investment',
+      amount: -euroCost,
+      date: new Date().toISOString(),
+      description: `Regalo enviado a ${recipientName || recipientIdOrUsername || 'usuario'} (${euroCost.toFixed(2)}€)`
+    };
+    const nextMovements = [giftMovement, ...movementsRef.current];
+    movementsRef.current = nextMovements;
+    setMovements(nextMovements);
 
     // 2. Increment the recipient's portfolio/earnings in patrocinadosList
     let nextPatrocinados = patrocinadosList.map(pat => {
@@ -2162,20 +2173,28 @@ export default function App() {
     }
 
     // 4. Save changes to localStorage immediately to persist state
+    try {
+      localStorage.setItem('casting_live_coins_qty', Math.floor(nextBalance).toString());
+      localStorage.setItem('coll_current_user', JSON.stringify(actualUserProfile));
+    } catch {}
     saveStateToLocalStorage(
       models, 
       actualUserProfile, 
       projects, 
       sessions, 
       messages, 
-      movements, 
+      nextMovements, 
       historyWonLog, 
       friendsList, 
       nextPatrocinados
     );
 
-    // Dispatch storage event to alert other listening hooks
+    // Dispatch sync events for all listening components
+    window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: actualUserProfile }));
+    window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { newBalance: nextBalance } }));
+    window.dispatchEvent(new CustomEvent('movements-updated', { detail: nextMovements }));
     window.dispatchEvent(new Event('storage'));
+    return true;
   };
 
   const handleSaveProfileChanges = (e: React.FormEvent) => {
@@ -3913,9 +3932,7 @@ export default function App() {
       <>
       {/* PRIMARY HEADER BRANDING (Hidden on mobile when in casting_live so the live round screen fits 100% without scrolling) */}
       <header className={`bg-white border-b border-slate-100 py-2 sm:py-4 px-3 sm:px-6 sticky top-0 z-[100] shrink-0 shadow-sm ${activeTab === 'casting_live' ? 'max-md:hidden' : ''}`}>
-        <div className={`mx-auto flex justify-between items-center transition-all ${
-          activeTab === 'chat' ? 'max-w-[1720px] 2xl:max-w-[1920px]' : 'max-w-7xl'
-        }`}>
+        <div className="mx-auto flex justify-between items-center transition-all max-w-[1720px] 2xl:max-w-[1920px]">
           <div className="flex items-center gap-3">
             <FashionsFinanceLogo mode="light" className="w-10 h-10" />
             <div>
@@ -3992,7 +4009,7 @@ export default function App() {
       {/* Visitor warning banner */}
       {userProfile.role === 'visitor' && (
         <div className="bg-amber-50 border-b border-amber-200/80 px-6 py-3 text-center animate-fade-in">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-amber-950 font-sans font-medium">
+          <div className="max-w-[1720px] 2xl:max-w-[1920px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-amber-950 font-sans font-medium">
             <span className="flex items-center gap-2">
               <span className="text-sm">🕶️</span>
               <span><strong>Estás navegando como Visitante No Registrado.</strong> Puedes explorar libremente las modelos, ranking de rentabilidad y feeds recreativos de Casting Live, pero necesitarás registrarte para chatear, patrocinar o invertir.</span>
@@ -4018,14 +4035,10 @@ export default function App() {
       )}
 
       {/* MAIN CONTAINER TABS WRAPPER */}
-      <main className={`w-full mx-auto flex-1 flex flex-col lg:flex-row min-h-0 transition-all ${
-        activeTab === 'chat'
-          ? 'max-w-[1720px] 2xl:max-w-[1920px] p-2 sm:p-4 lg:p-6 gap-6'
-          : activeTab === 'casting_live'
-          ? 'max-w-7xl p-0 max-md:p-0 sm:px-0 md:px-0 lg:p-4 max-md:h-full max-md:gap-0 max-md:overflow-hidden'
-          : activeTab === 'hashtag'
-          ? 'max-w-7xl p-2 sm:p-4 lg:p-6 gap-6'
-          : 'max-w-7xl p-4 sm:p-6 max-md:p-3 gap-6'
+      <main className={`w-full mx-auto flex-1 flex flex-col lg:flex-row min-h-0 transition-all max-w-[1720px] 2xl:max-w-[1920px] ${
+        activeTab === 'casting_live'
+          ? 'p-2 sm:p-4 lg:p-6 gap-6 max-md:p-0 max-md:h-full max-md:gap-0 max-md:overflow-hidden'
+          : 'p-2 sm:p-4 lg:p-6 gap-6'
       }`}>
         {/* LEFT NAV PANEL - Styled with high contrast and desktop responsiveness */}
         <aside className={`lg:w-64 shrink-0 flex flex-col gap-4 max-md:hidden ${activeTab === 'menu' || activeTab === 'hashtag' ? 'hidden' : ''}`}>
@@ -4239,6 +4252,7 @@ export default function App() {
               hideIntro={activeTab !== 'home'}
               hideRanking={true}
               isFriendSuggestions={true}
+              hideFriendSuggestions={activeTab === 'casting_live'}
               hideDirectoAndRegalosBanners={activeTab === 'finance' || activeTab === 'create_project' || activeTab === 'chat'}
               hideSalonAndDirectoBanners={activeTab === 'sessions' || activeTab === 'chat'}
               hideSalonBanner={activeTab === 'patrocinados' || activeTab === 'casting_live'}
@@ -4307,7 +4321,7 @@ export default function App() {
 
           {activeTab === 'home' && (
             selectedModelForView ? (
-              <div className="space-y-4 animate-fade-in">
+              <div className="flex-1 w-full flex flex-col space-y-4 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
                 {/* Volver Navigation Bar (z.png) */}
                 <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex items-center justify-between">
                   <button
@@ -4432,7 +4446,7 @@ export default function App() {
                 />
               </div>
             ) : userProfile && userProfile.role === 'model' ? (
-              <div className="space-y-6">
+              <div className="flex-1 w-full flex flex-col space-y-6 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
                 <ModelFacebookProfile
                   userProfile={userProfile}
                   models={models}
@@ -4575,7 +4589,7 @@ export default function App() {
           )}
 
           {activeTab === 'finance' && (
-            <div className="space-y-6 animate-fade-in">
+            <div className="flex-1 w-full flex flex-col space-y-6 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               <DashboardStats
                 movements={movements}
                 models={models}
@@ -4605,7 +4619,7 @@ export default function App() {
           )}
 
           {activeTab === 'sessions' && (
-            <div className="space-y-6 animate-fade-in">
+            <div className="flex-1 w-full flex flex-col space-y-6 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               {/* Alert prompt if user hasn't uploaded a project yet in standard investment cycles */}
               {(userProfile.role === 'investor' || userProfile.role === 'model') && projects.length === 0 && (
                 <div className="bg-amber-500/10 border border-amber-500/20 p-4 rounded-xl flex items-center gap-3">
@@ -4641,7 +4655,7 @@ export default function App() {
           )}
 
           {activeTab === 'create_project' && (
-            <div className="animate-fade-in">
+            <div className="flex-1 w-full flex flex-col animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               <ProjectForm
                 userProjects={projects}
                 userId={userProfile.id}
@@ -4654,7 +4668,7 @@ export default function App() {
           )}
 
           {activeTab === 'saved_projects' && (
-            <div className="space-y-6 animate-fade-in">
+            <div className="flex-1 w-full flex flex-col space-y-6 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               <SavedProjectsManager
                 userProjects={projects}
                 historyWonLog={historyWonLog}
@@ -4679,6 +4693,7 @@ export default function App() {
                 currentUserRole={userProfile.role}
                 currentUserName={userProfile.name}
                 currentUserUsername={userProfile.username}
+                currentUserBalance={userProfile.balance}
                 onSendMessage={handleSendMessage}
                 selectedContactId={activeChatTargetId}
                 sharedDraftImage={sharedDraftImage}
@@ -4707,7 +4722,7 @@ export default function App() {
           )}
 
           {activeTab === 'profile' && userProfile && (
-            <div className="space-y-6 animate-fade-in">
+            <div className="flex-1 w-full flex flex-col space-y-6 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               <ModelFacebookProfile
                 userProfile={userProfile}
                 models={models}
@@ -5356,7 +5371,7 @@ export default function App() {
           )}
 
           {activeTab === 'patrocinados' && (
-            <div className="space-y-6 animate-fade-in">
+            <div className="flex-1 w-full flex flex-col space-y-6 animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               <PatrocinadosView
                 patrocinados={patrocinadosList}
                 models={models}
@@ -5376,22 +5391,24 @@ export default function App() {
           )}
 
           {activeTab === 'contact' && (
-            <ContactPage
-              userProfile={userProfile}
-              onBack={() => {
-                const fallbackTab =
-                  previousTab && previousTab !== 'contact'
-                    ? (previousTab as any)
-                    : userProfile.role === 'model'
-                      ? 'home'
-                      : 'profile';
-                setActiveTabTab(fallbackTab);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
+            <div className="flex-1 w-full flex flex-col animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
+              <ContactPage
+                userProfile={userProfile}
+                onBack={() => {
+                  const fallbackTab =
+                    previousTab && previousTab !== 'contact'
+                      ? (previousTab as any)
+                      : userProfile.role === 'model'
+                        ? 'home'
+                        : 'profile';
+                  setActiveTabTab(fallbackTab);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            </div>
           )}
 
-          <div className={activeTab === 'casting_live' ? 'space-y-4 max-md:space-y-0 animate-fade-in pt-0 w-full max-w-full overflow-x-hidden min-w-0 max-md:h-full max-md:overflow-hidden flex-1 flex flex-col' : 'hidden'}>
+          <div className={activeTab === 'casting_live' ? 'space-y-4 max-md:space-y-0 animate-fade-in pt-0 w-full max-w-full overflow-x-hidden min-w-0 max-md:h-full max-md:overflow-hidden flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] max-md:min-h-0' : 'hidden'}>
             <CastingLiveSection
               isActiveTab={activeTab === 'casting_live'}
               models={models}

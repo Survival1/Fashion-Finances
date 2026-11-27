@@ -51,7 +51,8 @@ import {
   PieChart,
   Activity,
   History,
-  MessageSquare
+  MessageSquare,
+  KeyRound
 } from 'lucide-react';
 import { UserSessionProfile, InvestmentSession, ProjectData, ModelProfile, ChatMessage } from '../types';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
@@ -64,6 +65,12 @@ import AdminRegisteredUsersPage, { UsersHistoryPayload } from './AdminRegistered
 import AdminRegisteredModelsPage from './AdminRegisteredModelsPage';
 import AdminVideosManagementPage, { AdminVideosPayload, AdminVideoStatus } from './AdminVideosManagementPage';
 import AdminChatManagementPage, { AdminChatPayload, AdminChatMessageItem } from './AdminChatManagementPage';
+import AdminRolesPermissionsPage, {
+  AdminRbacOverviewPayload,
+  AdminCustomPermissionOverrides,
+  AdminPermissionMatrix,
+  AdminModuleKey
+} from './AdminRolesPermissionsPage';
 import { pushAllLocalCastingVotesToServer, CASTING_VOTES_SYNC_EVENT } from '../utils/castingVotesSync';
 import { syncAllAppUsersToServer, REGISTERED_USERS_SYNC_EVENT } from '../utils/registeredUsersSync';
 import {
@@ -94,8 +101,38 @@ export default function AdminPortal({
   messages: initialMessages = []
 }: AdminPortalProps) {
   // Navigation Modules
-  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history'>('dashboard');
+  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions'>('dashboard');
   const [operatorRole, setOperatorRole] = useState<'admin' | 'moderator'>('admin');
+  const [activeAdminAccountId, setActiveAdminAccountId] = useState<string>('adm-super-001');
+  const [rbacSession, setRbacSession] = useState<{
+    activeAccount: {
+      id: string;
+      name: string;
+      username: string;
+      email: string;
+      avatar: string;
+      roleId: string;
+      roleSlug: string;
+      roleName: string;
+      active: boolean;
+      lastAccessAt: string;
+    } | null;
+    isSuperAdmin: boolean;
+    effectivePermissions: AdminPermissionMatrix | null;
+    accountsSummary: Array<{
+      id: string;
+      name: string;
+      username: string;
+      roleId: string;
+      roleSlug: string;
+      roleName: string;
+      active: boolean;
+      avatar: string;
+    }>;
+  } | null>(null);
+  const [rbacData, setRbacData] = useState<AdminRbacOverviewPayload | null>(null);
+  const [isLoadingRbac, setIsLoadingRbac] = useState<boolean>(false);
+  const [rbacDeniedMsg, setRbacDeniedMsg] = useState<string | null>(null);
   const [videosData, setVideosData] = useState<AdminVideosPayload | null>(null);
   const [isLoadingVideos, setIsLoadingVideos] = useState<boolean>(false);
   const [chatData, setChatData] = useState<AdminChatPayload | null>(null);
@@ -199,18 +236,32 @@ export default function AdminPortal({
   const [ticketResolutionNote, setTicketResolutionNote] = useState<string>('');
 
   // Helper for API calls with real headers & role permissions
-  const adminFetch = async (endpoint: string, options: RequestInit = {}, roleOverride?: 'admin' | 'moderator') => {
-    const activeRole = roleOverride || operatorRole;
+  const adminFetch = async (
+    endpoint: string,
+    options: RequestInit = {},
+    roleOverride?: 'admin' | 'moderator',
+    accountIdOverride?: string
+  ) => {
+    const resolvedAccountId = accountIdOverride || activeAdminAccountId;
+    const summaryMatch = rbacSession?.accountsSummary?.find((a) => a.id === resolvedAccountId);
+    const activeRole = roleOverride || summaryMatch?.roleSlug || (operatorRole === 'moderator' ? 'moderator' : 'superadmin');
+    const activeActorName = summaryMatch?.name || currentUser.name || 'Super Admin';
     const headers = {
       'Content-Type': 'application/json',
       'x-admin-token': ADMIN_TOKEN,
+      'x-admin-account-id': resolvedAccountId,
       'x-user-role': activeRole,
       'x-admin-role': activeRole,
-      'x-admin-user': currentUser.name || 'Super Admin',
+      'x-admin-user': activeActorName,
       ...(options.headers || {})
     };
     const res = await fetch(endpoint, { ...options, headers });
     return res;
+  };
+
+  const hasModuleReadAccess = (moduleKey: AdminModuleKey): boolean => {
+    if (!rbacSession?.effectivePermissions) return true;
+    return Boolean(rbacSession.effectivePermissions[moduleKey]?.read);
   };
 
   // Fetch real data on mount or refresh
@@ -343,6 +394,31 @@ export default function AdminPortal({
         if (chatRes.ok) {
           const chatJson = await chatRes.json();
           if (isMounted) setChatData(chatJson);
+        } else if (isMounted && chatRes.status === 403) {
+          setChatData(null);
+        }
+
+        // Fetch RBAC Session & Roles/Permissions overview
+        const rbacSessRes = await adminFetch('/api/admin/rbac/session');
+        if (rbacSessRes.ok) {
+          const rbacSessJson = await rbacSessRes.json();
+          if (isMounted) {
+            setRbacSession(rbacSessJson);
+          }
+        }
+        const rbacOvRes = await adminFetch('/api/admin/rbac/overview');
+        if (rbacOvRes.ok) {
+          const rbacOvJson = await rbacOvRes.json();
+          if (isMounted) {
+            setRbacData(rbacOvJson);
+            setRbacDeniedMsg(null);
+          }
+        } else if (isMounted && rbacOvRes.status === 403) {
+          const err = await rbacOvRes.json().catch(() => ({}));
+          setRbacData(null);
+          setRbacDeniedMsg(
+            err.error || 'Solo el Superadministrador puede consultar y gestionar el módulo de Roles y Permisos.'
+          );
         }
 
         // Fetch The First 100 admin overview
@@ -372,7 +448,7 @@ export default function AdminPortal({
 
     fetchData();
     return () => { isMounted = false; };
-  }, [refreshKey, operatorRole]);
+  }, [refreshKey, operatorRole, activeAdminAccountId]);
 
   // Independent module fetch & action handlers: GESTIÓN DE VÍDEOS
   const fetchVideosData = async (roleOverride?: 'admin' | 'moderator') => {
@@ -618,6 +694,232 @@ export default function AdminPortal({
       return false;
     } catch {
       setStatusMessage({ text: 'Error de conexión al actualizar incidencia.', type: 'error' });
+      return false;
+    }
+  };
+
+  // Independent module fetch & action handlers: ROLES Y PERMISOS (RBAC)
+  const fetchRbacSession = async (accountIdOverride?: string) => {
+    try {
+      const res = await adminFetch('/api/admin/rbac/session', {}, undefined, accountIdOverride);
+      if (res.ok) {
+        const json = await res.json();
+        setRbacSession(json);
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  };
+
+  const fetchRbacData = async (accountIdOverride?: string) => {
+    setIsLoadingRbac(true);
+    try {
+      await fetchRbacSession(accountIdOverride);
+      const res = await adminFetch('/api/admin/rbac/overview', {}, undefined, accountIdOverride);
+      if (res.ok) {
+        const json = await res.json();
+        setRbacData(json);
+        setRbacDeniedMsg(null);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setRbacData(null);
+        setRbacDeniedMsg(
+          err.error || 'Solo el Superadministrador puede acceder y gestionar Roles y Permisos.'
+        );
+      }
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al cargar Roles y Permisos.', type: 'error' });
+    } finally {
+      setIsLoadingRbac(false);
+    }
+  };
+
+  const handleOpenRolesPermissions = () => {
+    setActiveModule('roles_permissions');
+    fetchRbacData();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSwitchActiveAdmin = async (accountId: string) => {
+    const selected = rbacSession?.accountsSummary?.find((a) => a.id === accountId);
+    setActiveAdminAccountId(accountId);
+    if (selected) {
+      setOperatorRole(selected.roleSlug === 'moderator' ? 'moderator' : 'admin');
+      setStatusMessage({
+        text: `Sesión administrativa activa cambiada a ${selected.name} (${selected.roleName}).`,
+        type: 'info'
+      });
+    }
+    await adminFetch(
+      '/api/admin/rbac/access-log',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          module: 'roles_permissions',
+          action: 'Cambio de sesión administrativa activa'
+        })
+      },
+      undefined,
+      accountId
+    ).catch(() => {});
+  };
+
+  const handleCreateAdminAccount = async (payload: {
+    name: string;
+    username: string;
+    email: string;
+    roleId: string;
+    notes?: string;
+    active?: boolean;
+  }): Promise<boolean> => {
+    try {
+      const res = await adminFetch('/api/admin/rbac/admins', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        setStatusMessage({ text: `Administrador "${payload.name}" creado y registrado en auditoría.`, type: 'success' });
+        await fetchRbacData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo crear el administrador.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al crear el administrador.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleUpdateAdminAccount = async (
+    adminId: string,
+    payload: {
+      roleId?: string;
+      active?: boolean;
+      customPermissions?: AdminCustomPermissionOverrides;
+      revokeAllCustomPermissions?: boolean;
+      revokeAllAccess?: boolean;
+      notes?: string;
+      reason?: string;
+    }
+  ): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/rbac/admins/${encodeURIComponent(adminId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Permisos y estado de cuenta administrativa actualizados con éxito.', type: 'success' });
+        await fetchRbacData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo actualizar la cuenta administrativa.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al actualizar la cuenta administrativa.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleDeleteAdminAccount = async (adminId: string): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/rbac/admins/${encodeURIComponent(adminId)}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Cuenta administrativa eliminada y registrada en el historial de seguridad.', type: 'info' });
+        await fetchRbacData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo eliminar la cuenta administrativa.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al eliminar el administrador.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleCreateRole = async (payload: {
+    name: string;
+    description: string;
+    accentColor: 'rose' | 'indigo' | 'emerald' | 'amber' | 'slate';
+    permissions: AdminPermissionMatrix;
+  }): Promise<boolean> => {
+    try {
+      const res = await adminFetch('/api/admin/rbac/roles', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        setStatusMessage({ text: `Rol "${payload.name}" creado correctamente.`, type: 'success' });
+        await fetchRbacData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo crear el rol.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al crear el rol.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleUpdateRole = async (
+    roleId: string,
+    payload: {
+      name?: string;
+      description?: string;
+      permissions?: AdminPermissionMatrix;
+    }
+  ): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/rbac/roles/${encodeURIComponent(roleId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Matriz de permisos del rol guardada y auditada.', type: 'success' });
+        await fetchRbacData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo actualizar el rol.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al actualizar el rol.', type: 'error' });
+      return false;
+    }
+  };
+
+  const handleDeleteRole = async (roleId: string): Promise<boolean> => {
+    try {
+      const res = await adminFetch(`/api/admin/rbac/roles/${encodeURIComponent(roleId)}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        setStatusMessage({ text: 'Rol personalizado eliminado correctamente.', type: 'info' });
+        await fetchRbacData();
+        const aRes = await adminFetch('/api/admin/audit-logs');
+        if (aRes.ok) setAuditLogsList(await aRes.json());
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      setStatusMessage({ text: err.error || 'No se pudo eliminar el rol.', type: 'error' });
+      return false;
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al eliminar el rol.', type: 'error' });
       return false;
     }
   };
@@ -1183,20 +1485,40 @@ export default function AdminPortal({
               </button>
             </div>
 
-            {/* Admin identity pill */}
+            {/* Admin identity pill & Active RBAC Role Switcher */}
             <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-1.5 flex items-center gap-2.5">
               <img
-                src={currentUser.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'}
-                alt={currentUser.name}
+                src={
+                  rbacSession?.activeAccount?.avatar ||
+                  currentUser.avatar ||
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'
+                }
+                alt={rbacSession?.activeAccount?.name || currentUser.name}
                 className="w-7 h-7 rounded-lg object-cover border border-slate-200"
               />
               <div className="text-left hidden sm:block">
                 <span className="text-[9px] uppercase font-mono font-black text-rose-600 block leading-tight">
-                  SUPER ADMINISTRADOR
+                  {(rbacSession?.activeAccount?.roleName || 'SUPERADMINISTRADOR').toUpperCase()}
                 </span>
-                <strong className="text-xs text-slate-900 font-bold block leading-tight">
-                  {currentUser.name}
-                </strong>
+                {rbacSession?.accountsSummary && rbacSession.accountsSummary.length > 1 ? (
+                  <select
+                    aria-label="Seleccionar cuenta administrativa activa"
+                    value={activeAdminAccountId}
+                    onChange={(e) => handleSwitchActiveAdmin(e.target.value)}
+                    className="text-xs text-slate-900 font-bold bg-transparent focus:outline-none cursor-pointer pr-1 max-w-[175px] truncate"
+                    title="Cambiar perfil administrativo activo para validar permisos en tiempo real"
+                  >
+                    {rbacSession.accountsSummary.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} · {acc.roleName}{!acc.active ? ' (Inactivo)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <strong className="text-xs text-slate-900 font-bold block leading-tight">
+                    {rbacSession?.activeAccount?.name || currentUser.name}
+                  </strong>
+                )}
               </div>
             </div>
 
@@ -1462,6 +1784,32 @@ export default function AdminPortal({
                 activeModule === 'chat' ? 'bg-white/20 text-white' : 'bg-pink-50 text-rose-700'
               }`}>
                 {chatData?.stats?.totalConversations ?? 0}
+              </span>
+            </button>
+
+            {/* 12. Roles y Permisos (Módulo Independiente del Sistema) */}
+            <button
+              type="button"
+              onClick={handleOpenRolesPermissions}
+              id="btn-admin-sidebar-roles-permisos"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'roles_permissions'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <KeyRound className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Roles y Permisos</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1 ${
+                activeModule === 'roles_permissions' ? 'bg-white/20 text-white' : 'bg-pink-50 text-rose-700'
+              }`}>
+                {!hasModuleReadAccess('roles_permissions') ? (
+                  <Lock className="w-2.5 h-2.5" />
+                ) : (
+                  rbacData?.stats?.activeAdmins ?? rbacSession?.accountsSummary?.filter((a) => a.active).length ?? 3
+                )}
               </span>
             </button>
 
@@ -2334,6 +2682,17 @@ export default function AdminPortal({
           {/* 6. MÓDULO: CONFIGURACIÓN GENERAL & SEGURIDAD */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {activeModule === 'config' && (
+            !hasModuleReadAccess('config') ? (
+              <div className="bg-white rounded-3xl border border-pink-100/90 p-10 text-center shadow-xs space-y-3 animate-fade-in">
+                <span className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                  <Lock className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-black text-slate-900">Acceso restringido a Configuración del Sistema</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Tu rol actual ({rbacSession?.activeAccount?.roleName || 'Operador'}) no tiene autorización para consultar ni modificar configuraciones críticas de Fashion Finances.
+                </p>
+              </div>
+            ) : (
             <div className="space-y-6 text-left animate-fade-in" id="admin-module-config">
               
               <div className="bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs">
@@ -2653,6 +3012,7 @@ export default function AdminPortal({
               </form>
 
             </div>
+            )
           )}
 
           {/* ═════════════════════════════════════════════════════════════════════════ */}
@@ -2688,6 +3048,7 @@ export default function AdminPortal({
                     <option value="contenido">Contenido</option>
                     <option value="videos">Vídeos</option>
                     <option value="chat">Chat</option>
+                    <option value="roles_permisos">Roles y Permisos</option>
                     <option value="configuracion">Configuración</option>
                     <option value="seguridad">Seguridad</option>
                   </select>
@@ -3091,34 +3452,83 @@ export default function AdminPortal({
           {/* 12. MÓDULO INDEPENDIENTE: GESTIÓN DE VÍDEOS */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {activeModule === 'videos' && (
-            <AdminVideosManagementPage
-              data={videosData}
-              isLoading={isLoadingVideos}
-              operatorRole={operatorRole}
-              onChangeOperatorRole={(role) => setOperatorRole(role)}
-              onRefresh={() => fetchVideosData()}
-              onUpdateVideoStatus={handleUpdateVideoStatus}
-              onReportVideo={handleReportVideo}
-            />
+            !hasModuleReadAccess('videos') ? (
+              <div className="bg-white rounded-3xl border border-pink-100/90 p-10 text-center shadow-xs space-y-3">
+                <span className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                  <Lock className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-black text-slate-900">Acceso restringido a Gestión de Vídeos</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Tu rol actual ({rbacSession?.activeAccount?.roleName || 'Operador'}) no dispone de permisos para consultar ni moderar vídeos.
+                </p>
+              </div>
+            ) : (
+              <AdminVideosManagementPage
+                data={videosData}
+                isLoading={isLoadingVideos}
+                operatorRole={operatorRole}
+                onChangeOperatorRole={(role) => {
+                  setOperatorRole(role);
+                  setActiveAdminAccountId(role === 'moderator' ? 'adm-mod-001' : 'adm-super-001');
+                }}
+                onRefresh={() => fetchVideosData()}
+                onUpdateVideoStatus={handleUpdateVideoStatus}
+                onReportVideo={handleReportVideo}
+              />
+            )
           )}
 
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {/* 13. MÓDULO INDEPENDIENTE: GESTIÓN DE CHAT */}
           {/* ═════════════════════════════════════════════════════════════════════════ */}
           {activeModule === 'chat' && (
-            <AdminChatManagementPage
-              data={chatData}
-              usersList={usersList}
-              isLoading={isLoadingChat}
-              operatorRole={operatorRole}
-              onChangeOperatorRole={(role) => setOperatorRole(role)}
-              onRefresh={() => fetchChatData()}
-              onUnlockConversationPrivacy={handleUnlockConversationPrivacy}
-              onModerateMessage={handleModerateChatMessage}
-              onReportMessage={handleReportChatMessage}
-              onApplyRestriction={handleApplyChatRestriction}
-              onLiftRestriction={handleLiftChatRestriction}
-              onUpdateIncident={handleUpdateChatIncident}
+            !hasModuleReadAccess('chat') ? (
+              <div className="bg-white rounded-3xl border border-pink-100/90 p-10 text-center shadow-xs space-y-3">
+                <span className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                  <Lock className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-black text-slate-900">Acceso restringido a Gestión de Chat</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Tu rol actual ({rbacSession?.activeAccount?.roleName || 'Operador'}) no dispone de permisos para acceder ni moderar conversaciones.
+                </p>
+              </div>
+            ) : (
+              <AdminChatManagementPage
+                data={chatData}
+                usersList={usersList}
+                isLoading={isLoadingChat}
+                operatorRole={operatorRole}
+                onChangeOperatorRole={(role) => {
+                  setOperatorRole(role);
+                  setActiveAdminAccountId(role === 'moderator' ? 'adm-mod-001' : 'adm-super-001');
+                }}
+                onRefresh={() => fetchChatData()}
+                onUnlockConversationPrivacy={handleUnlockConversationPrivacy}
+                onModerateMessage={handleModerateChatMessage}
+                onReportMessage={handleReportChatMessage}
+                onApplyRestriction={handleApplyChatRestriction}
+                onLiftRestriction={handleLiftChatRestriction}
+                onUpdateIncident={handleUpdateChatIncident}
+              />
+            )
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 14. MÓDULO INDEPENDIENTE: ROLES Y PERMISOS (CONTROL RBAC) */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'roles_permissions' && (
+            <AdminRolesPermissionsPage
+              data={rbacData}
+              isLoading={isLoadingRbac}
+              accessDeniedMessage={rbacDeniedMsg}
+              activeSessionRoleName={rbacSession?.activeAccount?.roleName}
+              onRefresh={() => fetchRbacData()}
+              onCreateAdmin={handleCreateAdminAccount}
+              onUpdateAdmin={handleUpdateAdminAccount}
+              onDeleteAdmin={handleDeleteAdminAccount}
+              onCreateRole={handleCreateRole}
+              onUpdateRole={handleUpdateRole}
+              onDeleteRole={handleDeleteRole}
             />
           )}
 

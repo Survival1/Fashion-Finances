@@ -303,7 +303,7 @@ export default function PatrocinadosView({
   const pendingMembersCount = patrocinados.filter(p => p.status === 'pending').length;
 
   return (
-    <div className="bg-white rounded-3xl border border-pink-100 shadow-sm p-6 sm:p-8 space-y-8 relative overflow-hidden" id="patrocinados-section" style={{ backgroundImage: 'linear-gradient(to bottom, #fffdfd 0%, #ffffff 100%)' }}>
+    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] bg-white rounded-3xl border border-pink-100 shadow-sm p-6 sm:p-8 space-y-8 relative overflow-hidden" id="patrocinados-section" style={{ backgroundImage: 'linear-gradient(to bottom, #fffdfd 0%, #ffffff 100%)' }}>
       
       {/* Floating Sparkles Commissions Animation list overlay */}
       <AnimatePresence>

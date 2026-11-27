@@ -3608,7 +3608,7 @@ export default function SessionSimulator({
   }
 
   return (
-    <div className="bg-white rounded-3xl border border-slate-900/80 p-6 sm:p-8 space-y-6 shadow-sm relative overflow-hidden no-scrollbar scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden" id="automated-sessions-section">
+    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] bg-white rounded-3xl border border-slate-900/80 p-6 sm:p-8 space-y-6 shadow-sm relative overflow-hidden no-scrollbar scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden" id="automated-sessions-section">
       
       {/* 👑 HEADER BANNER LIMPIO: CORONA DORADA SIN TELA NI DIAMANTES + CAPA DE TEXTO TRADUCIBLE Y BOTONES A LA DERECHA */}
       <div className="w-full mb-6 sm:mb-8 bg-white py-4 sm:py-6 px-2 sm:px-6 flex flex-col lg:flex-row items-center justify-between gap-6 sm:gap-8">
@@ -4744,7 +4744,8 @@ export default function SessionSimulator({
                 selectedProject.team.some(m => m.name === userProfile.name)
               );
               const isLobbyFullAndVoting = currentSession && currentSession.participants.length >= 10 && currentSession.status === 'voting';
-              const showVoteButton = !isMyOwnProject && isLobbyFullAndVoting;
+              const isUserParticipantInSession = Boolean(currentSession && currentSession.participants.some(p => p.userId === userProfile.id));
+              const showVoteButton = !isMyOwnProject && isLobbyFullAndVoting && isUserParticipantInSession;
               return (
                 <div className={showVoteButton ? "grid grid-cols-2 gap-4 mt-6" : "mt-6"}>
                   <button

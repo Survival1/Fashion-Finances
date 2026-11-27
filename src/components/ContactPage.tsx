@@ -188,7 +188,7 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
   return (
     <div
       id="contact-page-container"
-      className="w-full max-w-4xl mx-auto rounded-[32px] overflow-hidden relative bg-gradient-to-b from-[#fff7fa] via-[#ffffff] to-[#ffe6f0] border border-pink-100/90 shadow-[0_20px_60px_-20px_rgba(219,22,108,0.14)] animate-fade-in mb-10"
+      className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] rounded-[32px] overflow-hidden relative bg-gradient-to-b from-[#fff7fa] via-[#ffffff] to-[#ffe6f0] border border-pink-100/90 shadow-[0_20px_60px_-20px_rgba(219,22,108,0.14)] animate-fade-in"
     >
       {/* Decorative soft silk rose glows */}
       <div

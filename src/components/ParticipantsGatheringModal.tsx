@@ -351,16 +351,6 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
             >
               <Maximize2 className="w-4 h-4" />
             </button>
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 bg-slate-100 hover:bg-rose-100 text-slate-400 hover:text-[#9E2A4B] rounded-lg transition cursor-pointer border border-slate-200"
-                title="Cerrar"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -409,20 +399,9 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className="bg-gradient-to-r from-[#FFF0F3] to-[#FFE4E8] border border-[#F4A8B9] text-[#9E2A4B] font-mono font-black text-xs sm:text-sm px-2.5 py-1 rounded-xl shadow-xs">
+            <span className="bg-gradient-to-r from-[#FFF0F3] to-[#FFE4E8] border border-[#F4A8B9] text-[#9E2A4B] font-mono font-black text-xs sm:text-sm px-2.5 py-1 rounded-xl shadow-xs whitespace-nowrap">
               {totalGathered.toFixed(2).replace('.', ',')} € / {targetTotal.toFixed(2).replace('.', ',')} €
             </span>
-
-            {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-100 hover:bg-rose-100/70 text-slate-400 hover:text-[#9E2A4B] flex items-center justify-center transition border border-slate-200 cursor-pointer"
-                title="Cerrar y ver página"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
           </div>
         </div>
 
@@ -455,9 +434,14 @@ export const ParticipantsGatheringModal: React.FC<ParticipantsGatheringModalProp
           <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold">
             <span>Cuota por participante: {entryFee},00 €</span>
             <span className="text-[#C23B65] font-bold">
-              {isCompleted ? 'Mesa Completa • Abriendo Canal' : `Faltan ${10 - joinedCount} por entrar`}
+              {isCompleted ? 'Mesa Completa (10/10) • Iniciando Ronda' : `Faltan ${10 - joinedCount} por entrar`}
             </span>
           </div>
+          {!isCompleted && (
+            <div className="text-[10px] sm:text-[11px] font-bold text-[#9E2A4B] bg-[#FFE9EE]/70 border border-[#F4A8B9]/70 rounded-xl px-2.5 py-1.5 text-center">
+              ⏳ La ronda no empezará hasta que los 10 participantes estén dentro de esta sala.
+            </div>
+          )}
         </div>
 
         {/* 10-Participants Visual Grid (2 Rows of 5) */}

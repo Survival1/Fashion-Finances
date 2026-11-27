@@ -19,10 +19,24 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isSuperAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'vs.ernesto@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.roleSlug == 'superadmin'
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        )
+      );
+    }
+
     function isAdmin() {
       return isVerifiedUser() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'vs.ernesto@gmail.com'
+        request.auth.token.email == 'vs.ernesto@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        )
       );
     }
 
@@ -86,10 +100,203 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Trusted admin directory (read-only by self/admin; no client writes)
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'roleId',
+          'roleSlug',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'roleId',
+          'roleSlug',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.roleId is string && data.roleId.size() >= 1 && data.roleId.size() <= 64
+        && data.roleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.roleSlug is string && data.roleSlug.size() >= 1 && data.roleSlug.size() <= 64
+        && data.roleSlug.matches('^[a-z0-9_\\-]+$')
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data, roleId) {
+      return data.keys().hasAll([
+          'id',
+          'slug',
+          'name',
+          'description',
+          'isSystem',
+          'permissionsJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'slug',
+          'name',
+          'description',
+          'isSystem',
+          'permissionsJson',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 64
+        && data.id == roleId
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
+        && data.slug.matches('^[a-z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 400
+        && data.isSystem is bool
+        && data.permissionsJson is string && data.permissionsJson.size() >= 2 && data.permissionsJson.size() <= 4000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAccessLog(data, logId) {
+      return data.keys().hasAll([
+          'id',
+          'adminUid',
+          'roleSlug',
+          'module',
+          'action',
+          'status',
+          'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'adminUid',
+          'roleSlug',
+          'module',
+          'action',
+          'status',
+          'timestamp'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.id == logId
+        && data.adminUid is string && data.adminUid.size() >= 1 && data.adminUid.size() <= 128
+        && data.roleSlug is string && data.roleSlug.size() >= 1 && data.roleSlug.size() <= 64
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 64
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 160
+        && data.status is string && data.status in ['granted', 'denied']
+        && data.timestamp is timestamp;
+    }
+
+    function isValidAdminPermissionLog(data, logId) {
+      return data.keys().hasAll([
+          'id',
+          'actorUid',
+          'targetType',
+          'targetId',
+          'changeType',
+          'summary',
+          'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'actorUid',
+          'targetType',
+          'targetId',
+          'changeType',
+          'summary',
+          'timestamp'
+        ])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.id == logId
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.targetType is string && data.targetType in ['admin_account', 'role']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.changeType is string && data.changeType.size() >= 1 && data.changeType.size() <= 80
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.timestamp is timestamp;
+    }
+
+    // Trusted RBAC administrator directory (strictly managed by Superadministrador; blocks self-escalation)
     match /admins/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list, create, update, delete: if false;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSuperAdmin()
+        && isValidId(userId)
+        && request.auth.uid != userId;
+    }
+
+    // RBAC administrative roles & permission matrices (strictly managed by Superadministrador)
+    match /admin_roles/{roleId} {
+      allow get: if isAdmin() && isValidId(roleId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isValidId(roleId)
+        && isValidAdminRole(incoming(), roleId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin()
+        && isValidId(roleId)
+        && isValidAdminRole(incoming(), roleId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSuperAdmin()
+        && isValidId(roleId)
+        && existing().isSystem == false;
+    }
+
+    // Immutable RBAC administrative access logs
+    match /admin_access_logs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAccessLog(incoming(), logId)
+        && incoming().adminUid == request.auth.uid
+        && incoming().timestamp == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // Immutable RBAC permission modification audit trail
+    match /admin_permission_logs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+
+      allow create: if isSuperAdmin()
+        && isValidId(logId)
+        && isValidAdminPermissionLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().timestamp == request.time;
+
+      allow update, delete: if false;
     }
 
     // Public non-PII user profiles keyed by Firebase Auth UID

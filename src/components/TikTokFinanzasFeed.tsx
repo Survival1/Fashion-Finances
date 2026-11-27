@@ -56,7 +56,6 @@ import {
   MILLONARIOS_USERS,
   getParticipantLiveCameraVideo
 } from './CastingLiveSection';
-import pearlHeelsBg from '../assets/images/pearl_heels_bg_1794559301641.jpg';
 import { SoundTrackSheetModal, SoundVideoReference } from './SoundTrackSheetModal';
 import VideoShareModal, { ShareableVideoInfo } from './VideoShareModal';
 import { clearAllContestParticipationStorage } from '../utils/roundsDatabase';
@@ -272,6 +271,7 @@ interface TikTokFinanzasFeedProps {
   renderVotingProjectsContent?: () => React.ReactNode;
   setShowVotingProjectsModal: (show: boolean) => void;
   setVotingProjectSlideIndex?: (idx: number) => void;
+  showParticipantsGatheringModal?: boolean;
   setShowParticipantsGatheringModal?: (show: boolean) => void;
   onExecutePaymentAndJoinSession?: (session: any) => void;
   setDetailProjectUser: (user: any) => void;
@@ -421,6 +421,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   renderVotingProjectsContent,
   setShowVotingProjectsModal,
   setVotingProjectSlideIndex,
+  showParticipantsGatheringModal = false,
   setShowParticipantsGatheringModal,
   onExecutePaymentAndJoinSession,
   setDetailProjectUser,
@@ -464,11 +465,45 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   // 🎛️ Channels menu hover & toggle state
   const [activeChannelsMenuSessionId, setActiveChannelsMenuSessionId] = useState<string | null>(null);
   const channelsMenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const [hoveredBottomPanelSessionId, setHoveredBottomPanelSessionId] = useState<string | null>(null);
+  const bottomPanelHoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleBottomParticipantsEnter = (sessionId: string) => {
+    if (bottomPanelHoverTimeoutRef.current) {
+      clearTimeout(bottomPanelHoverTimeoutRef.current);
+      bottomPanelHoverTimeoutRef.current = null;
+    }
+    setHoveredBottomPanelSessionId(sessionId);
+  };
+
+  const handleBottomParticipantsLeave = (sessionId: string) => {
+    if (bottomPanelHoverTimeoutRef.current) {
+      clearTimeout(bottomPanelHoverTimeoutRef.current);
+    }
+    bottomPanelHoverTimeoutRef.current = setTimeout(() => {
+      setHoveredBottomPanelSessionId(prev => (prev === sessionId ? null : prev));
+    }, 180);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (bottomPanelHoverTimeoutRef.current) {
+        clearTimeout(bottomPanelHoverTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const liveChannelsSliderRef = useRef<HTMLDivElement | null>(null);
   const [showCameraParticipantsGrid, setShowCameraParticipantsGrid] = useState<Record<string, boolean>>({});
   const [isContestPendingClose, setIsContestPendingClose] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('finanzas_contest_pending_close') === 'true' || Boolean(showFinanzasResults);
+      const isUnlockedByVote = localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+      const isPending = localStorage.getItem('finanzas_contest_pending_close') === 'true';
+      if (isPending && !isUnlockedByVote) {
+        localStorage.removeItem('finanzas_contest_pending_close');
+        return false;
+      }
+      return isUnlockedByVote && (isPending || Boolean(showFinanzasResults));
     } catch (e) {
       return false;
     }
@@ -479,6 +514,9 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   useEffect(() => {
     const handleContestClosed = () => {
       clearAllContestParticipationStorage(userProfile);
+      try {
+        localStorage.removeItem('finanzas_results_unlocked_by_vote_v1');
+      } catch (e) {}
       setIsContestPendingClose(false);
       if (setShowFinanzasResults) setShowFinanzasResults(false);
       setContestClosedTick(prev => prev + 1);
@@ -486,7 +524,8 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     const handleStorageChange = () => {
       try {
         const isPending = localStorage.getItem('finanzas_contest_pending_close') === 'true';
-        if (isPending) {
+        const isUnlockedByVote = localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+        if (isPending && isUnlockedByVote) {
           setIsContestPendingClose(true);
           if (setShowFinanzasResults) setShowFinanzasResults(true);
         } else {
@@ -511,8 +550,10 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       } catch (e) {}
       return;
     }
-    if (showFinanzasResults) {
+    if (showFinanzasResults && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') {
       setIsContestPendingClose(true);
+      setShowTenWindowsVotingLive(false);
+      setLocalCameraFullscreenOverride(false);
       try {
         localStorage.setItem('finanzas_contest_pending_close', 'true');
       } catch (e) {}
@@ -3798,8 +3839,22 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   const showVotingProjectsModalRef = useRef<boolean>(showVotingProjectsModal);
   showVotingProjectsModalRef.current = showVotingProjectsModal;
 
-  // Active 1-second timer interval
+  // Reset exposition timer cleanly to 5:00 (300s) right when all 10 participants complete the waiting room
   useEffect(() => {
+    const handleRoundStarted = (e: any) => {
+      const sId = e?.detail?.sessionId || activeSessionsOnly[activeFinanzasSessionIndex]?.id;
+      if (sId) {
+        setSessionExpositionTimerMap(prev => ({ ...prev, [sId]: 300 }));
+      }
+    };
+    window.addEventListener('finanzas-round-started', handleRoundStarted);
+    return () => window.removeEventListener('finanzas-round-started', handleRoundStarted);
+  }, [activeSessionsOnly, activeFinanzasSessionIndex]);
+
+  // Active 1-second timer interval (paused while waiting for all 10 participants in Sala de Espera)
+  useEffect(() => {
+    if (showParticipantsGatheringModal) return;
+
     const interval = setInterval(() => {
       const currentSession = activeSessionsOnly[activeFinanzasSessionIndex];
       if (!currentSession) return;
@@ -3821,11 +3876,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
           setVotingPhaseTimer(nextSecs);
         }
 
-        if (nextSecs === 0 && (sessionVotingTimerMap[sId] !== undefined && sessionVotingTimerMap[sId] > 0) && !showVotingProjectsModalRef.current) {
-          if (triggerScrutinyAndRecount) {
-            triggerScrutinyAndRecount();
-          }
-        }
+        // 🛑 Do NOT auto-redirect to scrutiny/results when voting timer hits 0; user must vote for a project.
       } else {
         // In 5-minute exposition phase:
         const currentSecs = sessionExpositionTimerMapRef.current[sId] !== undefined ? sessionExpositionTimerMapRef.current[sId] : 300;
@@ -3864,9 +3915,9 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [activeSessionsOnly, activeFinanzasSessionIndex, sessionVotingPhaseMap, isVotingPhaseActive]);
+  }, [activeSessionsOnly, activeFinanzasSessionIndex, sessionVotingPhaseMap, isVotingPhaseActive, showParticipantsGatheringModal]);
 
-  // 🎙️ Effect to start presenter (Alessia Vance / Lucas Torres) live exposition speech as soon as page opens and countdown begins (Micro ON)
+  // 🎙️ Effect to start presenter (Alessia Vance / Lucas Torres) live exposition speech ONLY once all 10 participants are in the room (not during waiting room)
   useEffect(() => {
     const curSession = activeSessionsOnly[activeFinanzasSessionIndex];
     const isVoting = Boolean(curSession && sessionVotingPhaseMap[curSession.id]);
@@ -3881,13 +3932,13 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       channelVolume > 0
     );
 
-    if (!isVoting && !showTenWindowsVotingLive && !enlargedWindowUser && !showFinanzasResults && !showFinanzasRecount && (isLucas || isAlessia) && isMicOn) {
+    if (!showParticipantsGatheringModal && !isVoting && !showTenWindowsVotingLive && !enlargedWindowUser && !showFinanzasResults && !showFinanzasRecount && (isLucas || isAlessia) && isMicOn) {
       isSpeechActiveRef.current = true;
       speakLucasTorresSegment();
 
       // In case browser requires a gesture to unlock speech synthesis on cold start:
       const handleUserGesture = () => {
-        if (!showTenWindowsVotingLive && !enlargedWindowUser) {
+        if (!showParticipantsGatheringModal && !showTenWindowsVotingLive && !enlargedWindowUser) {
           resumeOrStartLucasSpeech();
         }
       };
@@ -3910,7 +3961,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     return () => {
       stopLucasTorresSpeech();
     };
-  }, [activeFinanzasSessionIndex, isVotingPhaseActive, showFinanzasResults, showFinanzasRecount, sessionVotingPhaseMap, activeSessionsOnly, isBroadcastMicOn, isMuted, isPresenterLiveMicActive, isPresenterCameraAudioMuted, channelVolume]);
+  }, [activeFinanzasSessionIndex, isVotingPhaseActive, showFinanzasResults, showFinanzasRecount, showParticipantsGatheringModal, sessionVotingPhaseMap, activeSessionsOnly, isBroadcastMicOn, isMuted, isPresenterLiveMicActive, isPresenterCameraAudioMuted, channelVolume]);
 
   // Synchronize speech synthesis volume when channelVolume or microphone changes
   useEffect(() => {
@@ -4104,18 +4155,36 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
     else if (sId.includes('millonarios') || fee === 1000000) list = [...MILLONARIOS_USERS.slice(0, 10)];
     else list = [...FINANZAS_USERS.slice(0, 10)];
 
-    const isEnrolled = Boolean(
-      userPaidSessions[session.id] ||
-      (typeof window !== 'undefined' && (
-        localStorage.getItem(`user_paid_session_${session.id}`) === 'true' ||
-        ((session.id === 'sess-trabajadores-1' || session?.entryFee === 10) && (
-          localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
-          localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+    const isEnrolled = (() => {
+      if (!session?.id || session.id === 'sess-streetwear-ref-2') return false;
+      if (typeof window !== 'undefined') {
+        const rawTarget = localStorage.getItem('finanzas_target_session_id');
+        const normalizedTarget = rawTarget === 'sess-streetwear-ref-2' ? 'sess-trabajadores-1' : rawTarget;
+        const isParticipatingFlag =
           localStorage.getItem('finanzas_user_participating') === 'true' ||
-          localStorage.getItem('user_paid_finanzas_session') === 'true'
-        ))
-      ))
-    );
+          localStorage.getItem('user_paid_finanzas_session') === 'true';
+        if (normalizedTarget) {
+          return (
+            session.id === normalizedTarget &&
+            Boolean(
+              userPaidSessions[session.id] ||
+              localStorage.getItem(`user_paid_session_${session.id}`) === 'true' ||
+              isParticipatingFlag
+            )
+          );
+        }
+        if (userPaidSessions[session.id] || localStorage.getItem(`user_paid_session_${session.id}`) === 'true') {
+          return true;
+        }
+        return Boolean(
+          session.id === 'sess-trabajadores-1' &&
+          (localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
+            localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+            isParticipatingFlag)
+        );
+      }
+      return Boolean(userPaidSessions[session.id]);
+    })();
 
     // If NOT enrolled in this round: Adriana Lima must NEVER appear in the list!
     if (!isEnrolled) {
@@ -4477,8 +4546,8 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
           onMouseEnter={() => handleMouseEnterRonda(session?.id || 'fashion-overlay')}
           onMouseLeave={handleMouseLeaveRonda}
         >
-          {/* Top Row: Volver, current channel badge, and Close */}
-          <div className="flex items-center justify-between gap-1.5 w-full">
+          {/* Top Row: Volver and centered current channel badge */}
+          <div className="relative flex items-center justify-center w-full min-h-[32px]">
             <button
               type="button"
               onClick={() => {
@@ -4488,7 +4557,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 }
                 window.dispatchEvent(new CustomEvent('navigate-to-tab', { detail: 'menu' }));
               }}
-              className="custom-bg flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-b from-[#f4e1e9] to-[#e9ced9] hover:brightness-105 text-[#b80c57] text-xs font-extrabold rounded-full transition cursor-pointer border border-[#c9a3b2] active:scale-95 shadow-2xs shrink-0"
+              className="custom-bg absolute left-0 flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-b from-[#f4e1e9] to-[#e9ced9] hover:brightness-105 text-[#b80c57] text-xs font-extrabold rounded-full transition cursor-pointer border border-[#c9a3b2] active:scale-95 shadow-2xs shrink-0"
               title="Volver"
               id="btn-channels-menu-volver"
             >
@@ -4501,15 +4570,6 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
               <span className="text-[#1a1216] font-semibold">Canal:</span>
               <span className="text-[#d81b60] font-extrabold">{getChannelCleanName(currentChannel)}</span>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveChannelsMenuSessionId(null)}
-              className="custom-bg w-8 h-8 rounded-full bg-[#fcf7f9] hover:bg-[#f6e8ee] text-[#3a2831] flex items-center justify-center transition cursor-pointer border border-[#c9aeb8] active:scale-95 shrink-0 shadow-2xs"
-              title="Cerrar menú"
-            >
-              <X className="w-3.5 h-3.5 stroke-[2.25]" />
-            </button>
           </div>
 
           {/* Controls Row: Regalos (Izquierda), + En Grande (Centro), Ranking (Derecha) */}
@@ -5689,7 +5749,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       >
         {currentChannel !== 'Finanzas' || activeSubTab === 'amigos' ? (
           renderMultimediaChannelVideoFeed()
-        ) : (!showFinanzasRecount && (isContestPendingClose || (typeof window !== 'undefined' && localStorage.getItem('finanzas_contest_pending_close') === 'true') || showFinanzasResults)) ? (
+        ) : (!showFinanzasRecount && (typeof window !== 'undefined' && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') && (isContestPendingClose || localStorage.getItem('finanzas_contest_pending_close') === 'true' || showFinanzasResults)) ? (
           /* 🏆 ESTADO: PENDIENTE DE CERRAR CONCURSO -> MOSTRAR PÁGINA IMAGE.PNG BLOQUEADA HASTA PULSAR CERRAR CONCURSO */
           <div 
             className="w-full max-w-[480px] h-[calc(100dvh-50px)] min-h-[580px] bg-[#fff0f3] rounded-none sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col z-[300] pointer-events-auto border border-pink-200"
@@ -5713,24 +5773,47 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
             ) : null}
           </div>
         ) : (
-          activeSessionsOnly.map((session, index) => {
+          activeSessionsOnly
+            .filter((session, idx, arr) =>
+              session?.id !== 'sess-streetwear-ref-2' &&
+              arr.findIndex(s => s.id === session.id || s.entryFee === session.entryFee) === idx
+            )
+            .map((session, index) => {
           const roundRef = getFinanzasRoundRef(session, index);
           const roundTitle = getRoundTitle(session, index);
           const feeInfo = getSessionFeeInfo(session);
           const presenter = getSessionPresenter(session, index);
           const participants = getSessionParticipants(session);
-          const isUserEnrolledInThisRound = Boolean(
-            userPaidSessions[session.id] ||
-            (typeof window !== 'undefined' && (
-              localStorage.getItem(`user_paid_session_${session.id}`) === 'true' ||
-              ((session.id === 'sess-trabajadores-1' || session?.entryFee === 10) && (
-                localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
-                localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+          const isUserEnrolledInThisRound = (() => {
+            if (!session?.id || session.id === 'sess-streetwear-ref-2') return false;
+            if (typeof window !== 'undefined') {
+              const rawTarget = localStorage.getItem('finanzas_target_session_id');
+              const normalizedTarget = rawTarget === 'sess-streetwear-ref-2' ? 'sess-trabajadores-1' : rawTarget;
+              const isParticipatingFlag =
                 localStorage.getItem('finanzas_user_participating') === 'true' ||
-                localStorage.getItem('user_paid_finanzas_session') === 'true'
-              ))
-            ))
-          );
+                localStorage.getItem('user_paid_finanzas_session') === 'true';
+              if (normalizedTarget) {
+                return (
+                  session.id === normalizedTarget &&
+                  Boolean(
+                    userPaidSessions[session.id] ||
+                    localStorage.getItem(`user_paid_session_${session.id}`) === 'true' ||
+                    isParticipatingFlag
+                  )
+                );
+              }
+              if (userPaidSessions[session.id] || localStorage.getItem(`user_paid_session_${session.id}`) === 'true') {
+                return true;
+              }
+              return Boolean(
+                session.id === 'sess-trabajadores-1' &&
+                (localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
+                  localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+                  isParticipatingFlag)
+              );
+            }
+            return Boolean(userPaidSessions[session.id]);
+          })();
           // Comprobar si el usuario está participando en esta ronda estrictamente (solo en la que pagó)
           const isUserParticipating = isUserEnrolledInThisRound;
           const isCurrentlyActiveRound = index === activeFinanzasSessionIndex;
@@ -5753,13 +5836,15 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
           const vSec = (Math.max(0, currentVotingSecs) % 60).toString().padStart(2, '0');
           const displayVotingTimer = `${vMin}:${vSec}`;
 
-          const timerVal = isCurrentlyActiveRound
-            ? (isSpeakingPresenterIntro 
-                ? 300 
-                : (sessionExpositionTimerMap[session.id] !== undefined 
-                    ? sessionExpositionTimerMap[session.id] 
-                    : (finanzasTimers[presenter.id] !== undefined ? finanzasTimers[presenter.id] : 297)))
-            : 297;
+          const timerVal = showParticipantsGatheringModal
+            ? 300
+            : isCurrentlyActiveRound
+              ? (isSpeakingPresenterIntro 
+                  ? 300 
+                  : (sessionExpositionTimerMap[session.id] !== undefined 
+                      ? sessionExpositionTimerMap[session.id] 
+                      : (finanzasTimers[presenter.id] !== undefined ? finanzasTimers[presenter.id] : 297)))
+              : 297;
           const timerMinutes = Math.floor(timerVal / 60);
           const timerSeconds = (timerVal % 60).toString().padStart(2, '0');
           const formattedTimer = `${timerMinutes}:${timerSeconds}`;
@@ -5798,16 +5883,16 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                   style={{ height: 'calc(680px + 4cm)', maxHeight: 'calc(680px + 4cm)', minHeight: 'calc(660px + 4cm)' }}
                   id={`round-container-box-${session.id}`}
                 >
-                {/* 🌸 Subtle Pearl Pink Stiletto Heels Editorial Backdrop (image.png) */}
+                {/* 🌸 Sparkling Pink Runway Boots Editorial Backdrop */}
                 {!isLiveActive && (
                   <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden select-none">
                     <img
-                      src={pearlHeelsBg}
+                      src="/assets/aistudio/Botas_rosas_brillantes_en_la_pasarela_92e4bf89.png"
                       alt=""
                       aria-hidden="true"
-                      className="w-full h-full object-cover object-center opacity-80"
+                      className="w-full h-full object-cover object-center opacity-100"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-b from-[#faf0f3]/65 via-[#faf0f3]/15 to-[#f5e3e8]/65" />
+                    <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#faf0f3]/85 via-[#faf0f3]/40 to-transparent" />
                   </div>
                 )}
 
@@ -5886,7 +5971,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 )}
 
                 {/* 🏆 RESULTADOS FINALES (captura zr.png) EN EL MISMO DISEÑO Y FORMATO DE za.png */}
-                {showFinanzasResults && isCurrentlyActiveRound && (!completedSessionToDisplay?.id || completedSessionToDisplay.id === session.id) && (
+                {showFinanzasResults && (typeof window !== 'undefined' && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') && isCurrentlyActiveRound && (!completedSessionToDisplay?.id || completedSessionToDisplay.id === session.id) && (
                   <div 
                     className="absolute inset-0 z-[140] bg-[#070b14] w-full h-full max-h-full rounded-none overflow-hidden flex flex-col min-h-0 shadow-2xl animate-fade-in text-white font-sans pointer-events-auto"
                     id={`finanzas-results-in-channel-${session.id}`}
@@ -5942,7 +6027,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 )}
 
                 {/* 👥 10 VENTANAS DE LOS PARTICIPANTES EN VIVO (Strictly matching captura z.png) */}
-                {showTenWindowsVotingLive && isCurrentlyActiveRound && (
+                {showTenWindowsVotingLive && !showFinanzasResults && isCurrentlyActiveRound && (
                   <div 
                     className="absolute inset-0 z-[230] bg-[#070b14] w-full h-full rounded-none overflow-hidden flex flex-col shadow-2xl animate-fade-in text-white font-sans pointer-events-auto select-none"
                     id={`ten-windows-live-modal-${session.id}`}
@@ -5978,6 +6063,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                           <div
                             key={u.id || i}
                             onClick={() => {
+                              setActiveFinanzasSessionIndex(index);
                               const clickedUser = {
                                 id: u.id,
                                 name: u.name,
@@ -6049,7 +6135,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 )}
 
                 {/* 🪟 VENTANA EN GRANDE DEL PARTICIPANTE CON COMENTARIOS Y REGALOS EN VIVO */}
-                {enlargedWindowUser && isCurrentlyActiveRound && renderEnlargedParticipantWindow && (
+                {enlargedWindowUser && !showFinanzasResults && isCurrentlyActiveRound && renderEnlargedParticipantWindow && (
                   <div 
                     className="absolute inset-0 z-[260] bg-[#070b14] w-full h-full rounded-none overflow-hidden flex flex-col shadow-2xl animate-fade-in text-white font-sans pointer-events-auto"
                     id={`enlarged-window-in-channel-${session.id}`}
@@ -6783,7 +6869,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                   </button>
 
                   {/* Main Round Title (Elegant Dark Serif matching image.png) */}
-                  <h3 className="text-sm sm:text-base md:text-lg font-serif font-extrabold text-[#1a1416] uppercase tracking-wide leading-tight m-0 mt-0.5 flex items-center justify-center gap-1.5 flex-wrap">
+                  <h3 className="text-sm sm:text-base md:text-lg font-serif font-extrabold text-[#1a1416] drop-shadow-[0_1px_6px_rgba(255,255,255,0.95)] uppercase tracking-wide leading-tight m-0 mt-0.5 flex items-center justify-center gap-1.5 flex-wrap">
                     <span>{roundTitle}</span>
                   </h3>
 
@@ -6801,7 +6887,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
 
                 {/* 🌸 CENTRAL STAGE CARD (Crisp White Pearl Luxury Card matching image.png) */}
                 <div 
-                  className="w-full relative z-20 bg-white/95 backdrop-blur-sm border-[1.5px] border-[#cbb1b6] rounded-2xl sm:rounded-3xl p-2 sm:p-3 shadow-[0_12px_32px_rgba(135,90,105,0.14)] flex flex-col items-center text-center my-0.5 transition-all shrink min-h-0"
+                  className="w-full relative z-20 bg-white/95 backdrop-blur-sm border-[1.5px] border-[#cbb1b6] rounded-2xl sm:rounded-3xl p-2 sm:p-3 shadow-[0_12px_32px_rgba(135,90,105,0.14)] flex flex-col items-center text-center mt-1 mb-auto transition-all shrink min-h-0"
                   id={`central-stage-card-${session.id}`}
                 >
                   {isSessionInVoting ? (
@@ -6876,40 +6962,43 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                         </div>
                       </div>
 
-                      {/* Action Buttons: Magenta "📁 VOTAR PROYECTOS" and White "📷 LIVE" */}
+                      {/* Action Buttons: Magenta "📁 VOTAR PROYECTOS" (only if user paid/enrolled in this round) and White "📷 LIVE" */}
                       <div className="w-full flex flex-col gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const lucasIdx = participants.findIndex(p => 
-                              p.name?.toLowerCase().includes('lucas') || 
-                              p.id === 'trab-1' || 
-                              p.id === 'lucas' || 
-                              p.username?.toLowerCase().includes('lucas')
-                            );
-                            const targetIdx = lucasIdx !== -1 ? lucasIdx : 0;
-                            if (setVotingProjectSlideIndex) {
-                              setVotingProjectSlideIndex(targetIdx);
-                            }
-                            const lucasUser = participants[targetIdx] || participants[0];
-                            if (setSelectedFinanzasUser && lucasUser) {
-                              setSelectedFinanzasUser(lucasUser);
-                            }
-                            setSessionSelectedPresenterMap(prev => ({ ...prev, [session.id]: lucasUser }));
-                            setShowVotingProjectsModal(true);
-                            if (setSystemVoiceNotification) {
-                              setSystemVoiceNotification({
-                                show: true,
-                                message: '🗳️ Abriendo panel de votación: selecciona tu proyecto favorito entre los 10 participantes.'
-                              });
-                            }
-                          }}
-                          className="custom-bg w-full bg-gradient-to-r from-[#df1773] to-[#ec167f] hover:brightness-110 text-white font-black text-xs sm:text-[13px] py-2 sm:py-2.5 px-4 rounded-full uppercase tracking-wider transition active:scale-95 shadow-sm border border-[#be185d]/20 flex items-center justify-center gap-2 cursor-pointer font-sans"
-                          id={`btn-votar-proyectos-${session.id}`}
-                        >
-                          <span className="text-sm">📁</span>
-                          <span>VOTAR PROYECTOS</span>
-                        </button>
+                        {isUserEnrolledInThisRound && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveFinanzasSessionIndex(index);
+                              const lucasIdx = participants.findIndex(p => 
+                                p.name?.toLowerCase().includes('lucas') || 
+                                p.id === 'trab-1' || 
+                                p.id === 'lucas' || 
+                                p.username?.toLowerCase().includes('lucas')
+                              );
+                              const targetIdx = lucasIdx !== -1 ? lucasIdx : 0;
+                              if (setVotingProjectSlideIndex) {
+                                setVotingProjectSlideIndex(targetIdx);
+                              }
+                              const lucasUser = participants[targetIdx] || participants[0];
+                              if (setSelectedFinanzasUser && lucasUser) {
+                                setSelectedFinanzasUser(lucasUser);
+                              }
+                              setSessionSelectedPresenterMap(prev => ({ ...prev, [session.id]: lucasUser }));
+                              setShowVotingProjectsModal(true);
+                              if (setSystemVoiceNotification) {
+                                setSystemVoiceNotification({
+                                  show: true,
+                                  message: '🗳️ Abriendo panel de votación: selecciona tu proyecto favorito entre los 10 participantes.'
+                                });
+                              }
+                            }}
+                            className="custom-bg w-full bg-gradient-to-r from-[#df1773] to-[#ec167f] hover:brightness-110 text-white font-black text-xs sm:text-[13px] py-2 sm:py-2.5 px-4 rounded-full uppercase tracking-wider transition active:scale-95 shadow-sm border border-[#be185d]/20 flex items-center justify-center gap-2 cursor-pointer font-sans"
+                            id={`btn-votar-proyectos-${session.id}`}
+                          >
+                            <span className="text-sm">📁</span>
+                            <span>VOTAR PROYECTOS</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -6970,7 +7059,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                           <span className="w-2 h-2 rounded-full bg-pink-200 animate-pulse" />
                           <span className="w-2 h-2 rounded-full bg-[#fb7185]" />
                         </span>
-                        <span>TURNO {turnNumber} DE 10 • EN EXPOSICIÓN</span>
+                        <span>{showParticipantsGatheringModal ? 'SALA DE ESPERA • ESPERANDO 10 PARTICIPANTES' : `TURNO ${turnNumber} DE 10 • EN EXPOSICIÓN`}</span>
                       </button>
 
                       {/* Presenter Profile Spotlight */}
@@ -6983,7 +7072,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                             referrerPolicy="no-referrer"
                           />
                           <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-[#e11d74] text-white text-[6.5px] sm:text-[7.5px] font-black px-2 py-0.2 rounded-full uppercase tracking-wider whitespace-nowrap shadow-sm">
-                            EN VIVO
+                            {showParticipantsGatheringModal ? 'EN ESPERA' : 'EN VIVO'}
                           </span>
                         </div>
 
@@ -7164,10 +7253,29 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                   )}
                 </div>
 
-                {/* 👥 10 PARTICIPANTES PANEL DIRECTAMENTE VISIBLE (Frosted White Pearl Panel matching image.png) */}
+                {/* 🎛️ SENSOR INFERIOR DE LA PANTALLA: muestra el panel de participantes y botones solo al pasar el puntero por la parte inferior */}
+                <div
+                  className="absolute inset-x-0 bottom-0 h-24 z-25 pointer-events-auto cursor-pointer select-none"
+                  id={`finanzas-bottom-hover-sensor-${session.id}`}
+                  onMouseEnter={() => handleBottomParticipantsEnter(session.id)}
+                  onMouseLeave={() => handleBottomParticipantsLeave(session.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHoveredBottomPanelSessionId(prev => (prev === session.id ? null : session.id));
+                  }}
+                />
+
+                {/* 👥 10 PARTICIPANTES PANEL (Solo visible al pasar el puntero por la parte inferior de la pantalla) */}
                 <div 
-                  className="w-full relative z-20 bg-white/85 backdrop-blur-md border border-[#dfccd0] rounded-2xl sm:rounded-3xl p-2 sm:p-2.5 shadow-[0_8px_28px_rgba(135,90,105,0.12)] flex flex-col gap-1.5 box-border mt-auto shrink-0"
+                  className={`absolute inset-x-2 xs:inset-x-2.5 sm:inset-x-3.5 bottom-2 sm:bottom-2.5 z-30 bg-white/92 backdrop-blur-md border border-[#dfccd0] rounded-2xl sm:rounded-3xl p-2 sm:p-2.5 shadow-[0_10px_32px_rgba(135,90,105,0.18)] flex flex-col gap-1.5 box-border transition-all duration-200 ease-out ${
+                    hoveredBottomPanelSessionId === session.id
+                      ? 'opacity-100 translate-y-0 pointer-events-auto'
+                      : 'opacity-0 translate-y-6 pointer-events-none'
+                  }`}
                   id={`finanzas-live-participants-panel-${session.id}`}
+                  onMouseEnter={() => handleBottomParticipantsEnter(session.id)}
+                  onMouseLeave={() => handleBottomParticipantsLeave(session.id)}
+                  onClick={(e) => e.stopPropagation()}
                 >
                   {/* Header: Magenta pulsing dot + Round Title (left) & 10 ONLINE (right) */}
                   <div className="flex items-center justify-between px-1 w-full gap-2">
@@ -7257,11 +7365,13 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                     onClick={(e) => {
                       e.stopPropagation();
 
-                      const isPendingClose = 
-                        isContestPendingClose || 
-                        localStorage.getItem('finanzas_contest_pending_close') === 'true' || 
-                        showFinanzasResults || 
-                        Boolean(completedSessionToDisplay);
+                      const isUnlockedByVote = localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+                      const isPendingClose =
+                        isUnlockedByVote && (
+                          isContestPendingClose ||
+                          localStorage.getItem('finanzas_contest_pending_close') === 'true' ||
+                          showFinanzasResults
+                        );
 
                       if (isPendingClose) {
                         setIsContestPendingClose(true);

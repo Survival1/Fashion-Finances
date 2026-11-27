@@ -25,6 +25,20 @@ import {
   AdminChatRestrictionRecord,
   AdminChatIncidentRecord,
   AdminChatInterventionRecord,
+  AdminPermissionAction,
+  AdminModuleKey,
+  AdminRoleRecord,
+  AdminAccountRecord,
+  AdminAccessLogRecord,
+  AdminPermissionChangeLogRecord,
+  ADMIN_MODULE_CATALOG,
+  ADMIN_MODULE_KEYS,
+  ADMIN_PERMISSION_ACTIONS,
+  computeEffectivePermissions,
+  sanitizePermissionMatrix,
+  sanitizeCustomPermissionOverrides,
+  createEmptyPermissionMatrix,
+  createFullPermissionMatrix,
   analyzeMessageForSuspicion,
   sanitizeAdminMediaUrl
 } from './adminBackend';
@@ -86,7 +100,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   const authHeader = req.headers['x-admin-token'] || req.headers['authorization'];
   const queryToken = params.get('token');
   const userRoleHeader = String(req.headers['x-user-role'] || '').toLowerCase();
-  const adminRoleHeader = String(req.headers['x-admin-role'] || userRoleHeader || 'admin').toLowerCase();
+  const adminRoleHeader = String(req.headers['x-admin-role'] || userRoleHeader || 'superadmin').toLowerCase();
+  const adminAccountIdHeader = String(req.headers['x-admin-account-id'] || '').trim();
   const operatorRole: 'admin' | 'moderator' = adminRoleHeader === 'moderator' ? 'moderator' : 'admin';
 
   const hasValidToken =
@@ -96,7 +111,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   const isAuthenticated =
     hasValidToken ||
-    userRoleHeader === 'admin';
+    userRoleHeader === 'admin' ||
+    userRoleHeader === 'superadmin';
 
   // 1. Auth verification endpoint
   if (pathname === '/api/admin/auth/verify' && req.method === 'POST') {
@@ -566,26 +582,194 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   }
 
   // Enforce auth check for all administrative endpoints
-  if (!isAuthenticated && !pathname.includes('/overview')) {
-    // Return 403 Forbidden with detailed explanation
-    sendJson(res, 403, { 
-      error: 'Acceso Denegado. Se requiere rol de Administrador y autorización válida.',
+  if (!isAuthenticated) {
+    sendJson(res, 403, {
+      error: 'Acceso Denegado. Se requiere cuenta administrativa activa y autorización válida.',
       requiresAdmin: true
     });
     return true;
   }
 
   const db = loadAdminDatabase();
-  const adminActor = (req.headers['x-admin-user'] as string) || 'Super Admin';
+  const adminRoles: AdminRoleRecord[] = Array.isArray(db.adminRoles) ? db.adminRoles : [];
+  const adminAccounts: AdminAccountRecord[] = Array.isArray(db.adminAccounts) ? db.adminAccounts : [];
+  if (!Array.isArray(db.adminAccessLogs)) db.adminAccessLogs = [];
+  if (!Array.isArray(db.adminPermissionLogs)) db.adminPermissionLogs = [];
+
+  // Resolve real active admin account from database
+  let activeAccount: AdminAccountRecord | undefined;
+  if (adminAccountIdHeader) {
+    activeAccount = adminAccounts.find((a) => a.id === adminAccountIdHeader);
+  }
+  if (!activeAccount && adminRoleHeader === 'moderator') {
+    activeAccount = adminAccounts.find((a) => a.roleSlug === 'moderator' && a.active) || adminAccounts.find((a) => a.roleSlug === 'moderator');
+  } else if (!activeAccount && adminRoleHeader === 'financial_supervisor') {
+    activeAccount = adminAccounts.find((a) => a.roleSlug === 'financial_supervisor' && a.active) || adminAccounts.find((a) => a.roleSlug === 'financial_supervisor');
+  }
+  if (!activeAccount) {
+    activeAccount = adminAccounts.find((a) => a.roleSlug === 'superadmin' && a.active) || adminAccounts[0];
+  }
+
+  const activeRoleRecord: AdminRoleRecord | undefined = activeAccount
+    ? adminRoles.find((r) => r.id === activeAccount!.roleId || r.slug === activeAccount!.roleSlug)
+    : undefined;
+
+  const adminActor = activeAccount?.name || (req.headers['x-admin-user'] as string) || 'Super Admin';
+  const adminActorUsername = activeAccount?.username || 'adrianalima';
+  const resolvedRoleSlug = activeRoleRecord?.slug || 'superadmin';
+  const resolvedRoleName = activeRoleRecord?.name || 'Superadministrador';
+  const isSuperAdmin = Boolean(activeAccount?.active && resolvedRoleSlug === 'superadmin');
+  const effectivePermissions = computeEffectivePermissions(activeAccount, activeRoleRecord);
+
+  const pushAccessLog = (entry: Omit<AdminAccessLogRecord, 'id' | 'timestamp'>) => {
+    const rec: AdminAccessLogRecord = {
+      id: `alog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      ...entry
+    };
+    db.adminAccessLogs.unshift(rec);
+    if (db.adminAccessLogs.length > 300) db.adminAccessLogs.length = 300;
+  };
+
+  const pushPermissionLog = (entry: Omit<AdminPermissionChangeLogRecord, 'id' | 'timestamp'>) => {
+    const rec: AdminPermissionChangeLogRecord = {
+      id: `plog-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      ...entry
+    };
+    db.adminPermissionLogs.unshift(rec);
+    if (db.adminPermissionLogs.length > 300) db.adminPermissionLogs.length = 300;
+    return rec;
+  };
+
+  // Block deactivated administrative accounts immediately (except session check so UI can display notice)
+  if (activeAccount && !activeAccount.active && pathname !== '/api/admin/rbac/session') {
+    pushAccessLog({
+      adminId: activeAccount.id,
+      adminName: activeAccount.name,
+      adminUsername: activeAccount.username,
+      roleSlug: resolvedRoleSlug,
+      roleName: resolvedRoleName,
+      module: 'seguridad',
+      action: `${req.method} ${pathname}`,
+      endpoint: pathname,
+      status: 'denied',
+      reason: 'Cuenta administrativa desactivada'
+    });
+    saveAdminDatabase(db);
+    sendJson(res, 403, {
+      error: `La cuenta administrativa de ${activeAccount.name} (@${activeAccount.username}) se encuentra desactivada. Contacta con el Superadministrador.`,
+      accountDeactivated: true
+    });
+    return true;
+  }
+
+  // Real RBAC permission gate enforced server-side
+  const requirePermission = (
+    moduleKey: AdminModuleKey,
+    action: AdminPermissionAction,
+    actionDescription: string,
+    superAdminOnly: boolean = false
+  ): boolean => {
+    const allowed = superAdminOnly
+      ? isSuperAdmin
+      : Boolean(effectivePermissions?.[moduleKey]?.[action]);
+
+    if (!allowed) {
+      const reasonMsg = superAdminOnly
+        ? `Solo el Superadministrador puede ${actionDescription}.`
+        : `Tu rol (${resolvedRoleName}) no dispone del permiso "${action}" en este módulo para ${actionDescription}.`;
+      pushAccessLog({
+        adminId: activeAccount?.id || 'unknown',
+        adminName: adminActor,
+        adminUsername: adminActorUsername,
+        roleSlug: resolvedRoleSlug,
+        roleName: resolvedRoleName,
+        module: moduleKey,
+        action: actionDescription,
+        endpoint: `${req.method} ${pathname}`,
+        status: 'denied',
+        reason: reasonMsg
+      });
+      saveAdminDatabase(db);
+      recordAuditLog({
+        adminUser: `${adminActor} (${resolvedRoleName})`,
+        action: 'Acceso Denegado por Permisos RBAC',
+        module: 'roles_permisos',
+        targetId: moduleKey,
+        details: `Intento bloqueado en ${req.method} ${pathname}: ${reasonMsg}`,
+        severity: 'warning'
+      });
+      sendJson(res, 403, {
+        error: reasonMsg,
+        code: 'RBAC_PERMISSION_DENIED',
+        requiredModule: moduleKey,
+        requiredAction: action,
+        roleName: resolvedRoleName
+      });
+      return false;
+    }
+    return true;
+  };
+
+  // Update lastAccessAt periodically for active account
+  if (activeAccount && activeAccount.active) {
+    const lastMs = activeAccount.lastAccessAt ? new Date(activeAccount.lastAccessAt).getTime() : 0;
+    if (Date.now() - lastMs > 60_000) {
+      activeAccount.lastAccessAt = new Date().toISOString();
+      saveAdminDatabase(db);
+    }
+  }
+
+  // 1f. RBAC SESSION CONTEXT (Available to any authenticated admin to inspect their own effective permissions)
+  if (pathname === '/api/admin/rbac/session' && req.method === 'GET') {
+    sendJson(res, 200, {
+      activeAccount: activeAccount
+        ? {
+            id: activeAccount.id,
+            name: activeAccount.name,
+            username: activeAccount.username,
+            email: activeAccount.email,
+            avatar: activeAccount.avatar,
+            roleId: activeAccount.roleId,
+            roleSlug: resolvedRoleSlug,
+            roleName: resolvedRoleName,
+            active: activeAccount.active,
+            lastAccessAt: activeAccount.lastAccessAt
+          }
+        : null,
+      isSuperAdmin,
+      effectivePermissions,
+      accountsSummary: adminAccounts.map((a) => {
+        const r = adminRoles.find((role) => role.id === a.roleId || role.slug === a.roleSlug);
+        return {
+          id: a.id,
+          name: a.name,
+          username: a.username,
+          roleId: a.roleId,
+          roleSlug: r?.slug || a.roleSlug,
+          roleName: r?.name || a.roleSlug,
+          active: a.active,
+          avatar: a.avatar
+        };
+      })
+    });
+    return true;
+  }
 
   // 2. OVERVIEW / DASHBOARD STATS
   if (pathname === '/api/admin/overview' && req.method === 'GET') {
+    if (!requirePermission('dashboard', 'read', 'consultar el panel principal')) return true;
     ensureDerivedUsersInDatabase(db);
     const users: AdminUserRecord[] = db.users || [];
     const projects: AdminProjectRecord[] = db.projects || [];
     const sessions: AdminSessionRecord[] = db.sessions || [];
     const tickets: AdminTicketRecord[] = db.tickets || [];
     const auditLogs = loadAdminAuditLogs();
+
+    const canViewFinancials = Boolean(
+      effectivePermissions.payments?.read || effectivePermissions.commissions_profits?.read
+    );
 
     // Real calculations from active database
     const totalUsers = users.length;
@@ -608,8 +792,12 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     const completedRounds = sessions.filter(s => s.status === 'completed').length;
 
     const totalVotes = projects.reduce((acc, p) => acc + (p.votesReceived || 0), 0);
-    const totalPoolInEscrow = sessions.reduce((acc, s) => acc + (s.totalPoolGathered || 0), 0);
-    const totalCommissionsEarned = sessions.reduce((acc, s) => acc + ((s.totalPoolGathered || 0) * (s.commissionRate || 0.10)), 0);
+    const totalPoolInEscrow = canViewFinancials
+      ? sessions.reduce((acc, s) => acc + (s.totalPoolGathered || 0), 0)
+      : 0;
+    const totalCommissionsEarned = canViewFinancials
+      ? sessions.reduce((acc, s) => acc + ((s.totalPoolGathered || 0) * (s.commissionRate || 0.10)), 0)
+      : 0;
 
     const openTickets = tickets.filter(t => t.status === 'abierta').length;
     const inProgressTickets = tickets.filter(t => t.status === 'en_progreso').length;
@@ -619,7 +807,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         users: { total: totalUsers, active: activeUsers, suspended: suspendedUsers, new7Days: newUsersLast7Days },
         projects: { total: totalProjects, approved: approvedProjects, pending: pendingProjects, rejected: rejectedProjects, completed: completedProjects },
         rounds: { total: totalRounds, active: activeRounds, scheduled: scheduledRounds, completed: completedRounds },
-        financials: { totalPoolInEscrow, totalCommissionsEarned, totalVotes },
+        financials: { totalPoolInEscrow, totalCommissionsEarned, totalVotes, restricted: !canViewFinancials },
         tickets: { open: openTickets, inProgress: inProgressTickets, total: tickets.length }
       },
       recentLogs: auditLogs.slice(0, 10),
@@ -631,6 +819,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 3. USERS CRUD
   if (pathname === '/api/admin/users') {
     if (req.method === 'GET') {
+      if (!requirePermission('users', 'read', 'consultar usuarios')) return true;
       ensureDerivedUsersInDatabase(db);
       const searchQ = (params.get('search') || '').toLowerCase();
       const roleFilter = params.get('role');
@@ -656,13 +845,19 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (req.method === 'POST') {
+      if (!requirePermission('users', 'create', 'crear nuevos usuarios')) return true;
       const body = await readJsonBody(req);
+      const requestedRole = String(body.role || 'investor');
+      if (requestedRole === 'admin' && !isSuperAdmin) {
+        sendJson(res, 403, { error: 'Solo el Superadministrador puede asignar privilegios de administrador.' });
+        return true;
+      }
       const newUser: AdminUserRecord = {
         id: `usr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         name: body.name || 'Nuevo Usuario',
         username: (body.username || `user_${Date.now()}`).toLowerCase().replace(/[^a-z0-9_]/g, ''),
         email: body.email || 'usuario@fashionfinances.com',
-        role: body.role || 'investor',
+        role: (['admin', 'investor', 'model', 'visitor'].includes(requestedRole) ? requestedRole : 'investor') as AdminUserRecord['role'],
         status: 'active',
         balance: Number(body.balance || 0),
         totalEarnings: 0,
@@ -705,13 +900,23 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (req.method === 'GET') {
+      if (!requirePermission('users', 'read', 'consultar detalle de usuario')) return true;
       sendJson(res, 200, db.users[userIndex]);
       return true;
     }
 
     if (req.method === 'PUT') {
+      if (!requirePermission('users', 'edit', 'editar perfiles de usuario')) return true;
       const body = await readJsonBody(req);
       const oldRole = db.users[userIndex].role;
+      if (body.role === 'admin' && oldRole !== 'admin' && !isSuperAdmin) {
+        sendJson(res, 403, { error: 'Solo el Superadministrador puede promover cuentas a rol administrativo.' });
+        return true;
+      }
+      if (body.balance !== undefined && Number(body.balance) !== db.users[userIndex].balance && !effectivePermissions.payments?.edit && !isSuperAdmin) {
+        sendJson(res, 403, { error: `Tu rol (${resolvedRoleName}) no tiene permiso para modificar saldos financieros.` });
+        return true;
+      }
       db.users[userIndex] = {
         ...db.users[userIndex],
         name: body.name ?? db.users[userIndex].name,
@@ -738,6 +943,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (req.method === 'DELETE') {
+      if (!requirePermission('users', 'delete', 'eliminar usuarios permanentemente')) return true;
       const targetUser = db.users[userIndex];
       if (targetUser.id === 'usr-admin-001') {
         sendJson(res, 400, { error: 'No se puede eliminar la cuenta principal de Super Admin.' });
@@ -769,6 +975,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Status toggle (suspend/reactivate with optional suspension dates)
   const userStatusMatch = pathname.match(/^\/api\/admin\/users\/([a-zA-Z0-9_-]+)\/status$/);
   if (userStatusMatch && req.method === 'PATCH') {
+    if (!requirePermission('users', 'edit', 'suspender o reactivar cuentas de usuario')) return true;
     const userId = userStatusMatch[1];
     const body = await readJsonBody(req);
     const { status, reason, suspendedAt, suspendedUntil } = body;
@@ -824,6 +1031,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 4. PROJECTS CRUD
   if (pathname === '/api/admin/projects') {
     if (req.method === 'GET') {
+      if (!requirePermission('projects_rounds', 'read', 'consultar proyectos')) return true;
       const searchQ = (params.get('search') || '').toLowerCase();
       const statusFilter = params.get('status');
       let list: AdminProjectRecord[] = db.projects || [];
@@ -843,6 +1051,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (req.method === 'POST') {
+      if (!requirePermission('projects_rounds', 'create', 'crear proyectos')) return true;
       const body = await readJsonBody(req);
       const newProj: AdminProjectRecord = {
         id: `proj-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -879,6 +1088,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Project status / update / delete
   const projStatusMatch = pathname.match(/^\/api\/admin\/projects\/([a-zA-Z0-9_-]+)\/status$/);
   if (projStatusMatch && req.method === 'PATCH') {
+    if (!requirePermission('projects_rounds', 'edit', 'aprobar o rechazar proyectos')) return true;
     const projId = projStatusMatch[1];
     const body = await readJsonBody(req);
     const { status, reason } = body;
@@ -922,6 +1132,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (req.method === 'PUT') {
+      if (!requirePermission('projects_rounds', 'edit', 'editar proyectos')) return true;
       const body = await readJsonBody(req);
       db.projects[projIndex] = {
         ...db.projects[projIndex],
@@ -949,6 +1160,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     if (req.method === 'DELETE') {
+      if (!requirePermission('projects_rounds', 'delete', 'retirar o eliminar proyectos')) return true;
       const removed = db.projects.splice(projIndex, 1)[0];
       saveAdminDatabase(db);
 
@@ -969,6 +1181,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 5. FINANCING ROUNDS / SESSIONS
   if (pathname === '/api/admin/sessions') {
     if (req.method === 'GET') {
+      if (!requirePermission('projects_rounds', 'read', 'consultar rondas de financiación')) return true;
       sendJson(res, 200, db.sessions || []);
       return true;
     }
@@ -976,6 +1189,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   // All celebrated rounds history (optionally filtered by sessionId)
   if (pathname === '/api/admin/sessions/history' && req.method === 'GET') {
+    if (!requirePermission('projects_rounds', 'read', 'consultar historial de rondas')) return true;
     const sessionIdFilter = params.get('sessionId');
     let list: AdminRoundHistoryRecord[] = Array.isArray(db.roundHistory) ? [...db.roundHistory] : [];
     if (sessionIdFilter) {
@@ -989,6 +1203,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Celebrated rounds history for a specific round session
   const sessionHistoryMatch = pathname.match(/^\/api\/admin\/sessions\/([a-zA-Z0-9_-]+)\/history$/);
   if (sessionHistoryMatch && req.method === 'GET') {
+    if (!requirePermission('projects_rounds', 'read', 'consultar detalle histórico de ronda')) return true;
     const sId = sessionHistoryMatch[1];
     const session = (db.sessions || []).find((s: AdminSessionRecord) => s.id === sId);
     if (!session) {
@@ -1013,6 +1228,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   const sessionMatch = pathname.match(/^\/api\/admin\/sessions\/([a-zA-Z0-9_-]+)$/);
   if (sessionMatch && req.method === 'PUT') {
+    if (!requirePermission('projects_rounds', 'edit', 'modificar parámetros de rondas')) return true;
     const sId = sessionMatch[1];
     const body = await readJsonBody(req);
     const sIdx = db.sessions.findIndex((s: AdminSessionRecord) => s.id === sId);
@@ -1049,10 +1265,12 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 6. TICKETS / INCIDENCIAS / DENUNCIAS
   if (pathname === '/api/admin/tickets') {
     if (req.method === 'GET') {
+      if (!requirePermission('content', 'read', 'consultar incidencias y denuncias')) return true;
       sendJson(res, 200, db.tickets || []);
       return true;
     }
     if (req.method === 'POST') {
+      if (!requirePermission('content', 'create', 'crear incidencias')) return true;
       const body = await readJsonBody(req);
       const newTicket: AdminTicketRecord = {
         id: `tkt-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -1084,6 +1302,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   const ticketMatch = pathname.match(/^\/api\/admin\/tickets\/([a-zA-Z0-9_-]+)$/);
   if (ticketMatch && req.method === 'PATCH') {
+    if (!requirePermission('content', 'edit', 'resolver o actualizar incidencias')) return true;
     const tId = ticketMatch[1];
     const body = await readJsonBody(req);
     const tIdx = db.tickets.findIndex((t: AdminTicketRecord) => t.id === tId);
@@ -1118,10 +1337,12 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 7. NOTIFICATIONS BROADCAST
   if (pathname === '/api/admin/notifications') {
     if (req.method === 'GET') {
+      if (!requirePermission('content', 'read', 'consultar avisos y notificaciones')) return true;
       sendJson(res, 200, db.notifications || []);
       return true;
     }
     if (req.method === 'POST') {
+      if (!requirePermission('content', 'create', 'emitir avisos y notificaciones')) return true;
       const body = await readJsonBody(req);
       const newNotif: AdminNotificationRecord = {
         id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -1151,6 +1372,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   const notifMatch = pathname.match(/^\/api\/admin\/notifications\/([a-zA-Z0-9_-]+)$/);
   if (notifMatch && req.method === 'DELETE') {
+    if (!requirePermission('content', 'delete', 'eliminar avisos publicados')) return true;
     const nId = notifMatch[1];
     const nIdx = db.notifications.findIndex((n: AdminNotificationRecord) => n.id === nId);
     if (nIdx !== -1) {
@@ -1164,10 +1386,12 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 8. CONFIGURATION
   if (pathname === '/api/admin/config') {
     if (req.method === 'GET') {
+      if (!requirePermission('config', 'read', 'consultar la configuración crítica del sistema')) return true;
       sendJson(res, 200, db.config);
       return true;
     }
     if (req.method === 'PUT') {
+      if (!requirePermission('config', 'edit', 'modificar la configuración crítica y comisiones de plataforma')) return true;
       const body = await readJsonBody(req);
       const nextRoundEntryFees = Array.isArray(body?.roundEntryFees)
         ? body.roundEntryFees.map((item: any) => ({
@@ -1223,6 +1447,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   // 9. AUDIT LOGS
   if (pathname === '/api/admin/audit-logs' && req.method === 'GET') {
+    if (!requirePermission('audit', 'read', 'consultar los registros de auditoría')) return true;
     const logs = loadAdminAuditLogs();
     sendJson(res, 200, logs);
     return true;
@@ -1230,6 +1455,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   // 10. VOTES REGISTRY (per-user obtained votes + chronological timeline)
   if (pathname === '/api/admin/votes' && req.method === 'GET') {
+    if (!requirePermission('votes', 'read', 'consultar el registro de votos')) return true;
     const users: AdminUserRecord[] = Array.isArray(db.users) ? db.users : [];
     const projects: AdminProjectRecord[] = Array.isArray(db.projects) ? db.projects : [];
     const roundHistory: AdminRoundHistoryRecord[] = Array.isArray(db.roundHistory) ? db.roundHistory : [];
@@ -1457,6 +1683,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   // 11. REGISTERED USERS HISTORY & GLOBAL CHARTS
   if (pathname === '/api/admin/users-history' && req.method === 'GET') {
+    if (!requirePermission('users', 'read', 'consultar historial de usuarios registrados')) return true;
     ensureDerivedUsersInDatabase(db);
     const users: AdminUserRecord[] = Array.isArray(db.users) ? db.users : [];
     const projects: AdminProjectRecord[] = Array.isArray(db.projects) ? db.projects : [];
@@ -1679,6 +1906,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 12. GESTIÓN DE VÍDEOS (INDEPENDENT MODULE)
   // ═══════════════════════════════════════════════════════════════════════════
   if (pathname === '/api/admin/videos' && req.method === 'GET') {
+    if (!requirePermission('videos', 'read', 'consultar la gestión de vídeos')) return true;
     const videos: AdminVideoRecord[] = Array.isArray(db.videos) ? db.videos : [];
     const moderationHistory: AdminVideoModerationEntry[] = Array.isArray(db.videoModerationHistory)
       ? db.videoModerationHistory
@@ -1730,6 +1958,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Update video status (approve, reject, withdraw, pending_review, reported)
   const videoStatusMatch = pathname.match(/^\/api\/admin\/videos\/([^/]+)\/status$/);
   if (videoStatusMatch && req.method === 'PATCH') {
+    if (!requirePermission('videos', 'edit', 'moderar o cambiar el estado de vídeos')) return true;
     const videoId = decodeURIComponent(videoStatusMatch[1]);
     const body = await readJsonBody(req);
     const allowedStatuses: AdminVideoStatus[] = ['pending_review', 'published', 'rejected', 'reported', 'withdrawn'];
@@ -1808,6 +2037,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Register a report on a video
   const videoReportMatch = pathname.match(/^\/api\/admin\/videos\/([^/]+)\/report$/);
   if (videoReportMatch && req.method === 'POST') {
+    if (!requirePermission('videos', 'edit', 'registrar denuncias de vídeos')) return true;
     const videoId = decodeURIComponent(videoReportMatch[1]);
     const body = await readJsonBody(req);
     const reason = String(body?.reason || '').trim().slice(0, 400);
@@ -1870,6 +2100,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // 13. GESTIÓN DE CHAT (INDEPENDENT MODULE WITH PRIVACY & RBAC)
   // ═══════════════════════════════════════════════════════════════════════════
   if (pathname === '/api/admin/chat' && req.method === 'GET') {
+    if (!requirePermission('chat', 'read', 'consultar la gestión de chat')) return true;
     const rawMessages: AdminChatMessageRecord[] = Array.isArray(db.chatMessages) ? db.chatMessages : [];
     const restrictions: AdminChatRestrictionRecord[] = Array.isArray(db.chatRestrictions) ? db.chatRestrictions : [];
     const incidents: AdminChatIncidentRecord[] = Array.isArray(db.chatIncidents) ? db.chatIncidents : [];
@@ -1996,6 +2227,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Audited privacy unlock for a specific conversation
   const chatUnlockMatch = pathname.match(/^\/api\/admin\/chat\/conversations\/([^/]+)\/unlock-privacy$/);
   if (chatUnlockMatch && req.method === 'POST') {
+    if (!requirePermission('chat', 'edit', 'inspeccionar conversaciones privadas')) return true;
     const conversationId = decodeURIComponent(chatUnlockMatch[1]);
     const body = await readJsonBody(req);
     const reason = String(body?.reason || '').trim().slice(0, 300);
@@ -2051,6 +2283,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Moderate a chat message (hide, remove, restore, dismiss_report)
   const chatModerateMatch = pathname.match(/^\/api\/admin\/chat\/messages\/([^/]+)\/moderate$/);
   if (chatModerateMatch && req.method === 'PATCH') {
+    if (!requirePermission('chat', 'edit', 'moderar mensajes de chat')) return true;
     const messageId = decodeURIComponent(chatModerateMatch[1]);
     const body = await readJsonBody(req);
     const action = String(body?.action || '').trim();
@@ -2061,8 +2294,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
 
-    if (action === 'restore' && operatorRole !== 'admin') {
-      sendJson(res, 403, { error: 'Solo un Administrador puede restaurar mensajes retirados u ocultados.' });
+    if (action === 'restore' && !isSuperAdmin && !effectivePermissions.chat?.delete) {
+      sendJson(res, 403, { error: 'Solo un Superadministrador o un operador con permiso de eliminación en Chat puede restaurar mensajes retirados.' });
       return true;
     }
 
@@ -2136,6 +2369,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Report a chat message
   const chatReportMatch = pathname.match(/^\/api\/admin\/chat\/messages\/([^/]+)\/report$/);
   if (chatReportMatch && req.method === 'POST') {
+    if (!requirePermission('chat', 'edit', 'registrar denuncias de mensajes de chat')) return true;
     const messageId = decodeURIComponent(chatReportMatch[1]);
     const body = await readJsonBody(req);
     const reason = String(body?.reason || '').trim().slice(0, 400);
@@ -2209,6 +2443,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
   // Apply chat restriction / block
   if (pathname === '/api/admin/chat/restrictions' && req.method === 'POST') {
+    if (!requirePermission('chat', 'edit', 'aplicar restricciones de mensajería')) return true;
     const body = await readJsonBody(req);
     const userId = String(body?.userId || '').trim().slice(0, 100);
     const username = String(body?.username || '').trim().replace(/^@+/, '').toLowerCase().slice(0, 64);
@@ -2226,8 +2461,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       sendJson(res, 400, { error: 'Debe especificar el motivo del bloqueo o restricción.' });
       return true;
     }
-    if (restrictionType === 'blocked' && operatorRole !== 'admin') {
-      sendJson(res, 403, { error: 'Solo un Administrador puede aplicar un bloqueo permanente de chat. Los moderadores pueden aplicar silenciamientos o restricciones temporales.' });
+    if (restrictionType === 'blocked' && !isSuperAdmin && !effectivePermissions.chat?.delete) {
+      sendJson(res, 403, { error: 'Solo un Superadministrador puede aplicar un bloqueo permanente de chat. Los moderadores pueden aplicar silenciamientos o restricciones temporales.' });
       return true;
     }
 
@@ -2314,6 +2549,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Lift an active chat restriction
   const chatLiftMatch = pathname.match(/^\/api\/admin\/chat\/restrictions\/([^/]+)$/);
   if (chatLiftMatch && req.method === 'DELETE') {
+    if (!requirePermission('chat', 'edit', 'levantar restricciones de mensajería')) return true;
     const restrictionId = decodeURIComponent(chatLiftMatch[1]);
     const restrictions: AdminChatRestrictionRecord[] = Array.isArray(db.chatRestrictions) ? db.chatRestrictions : [];
     const target = restrictions.find((r) => r.id === restrictionId);
@@ -2322,8 +2558,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       return true;
     }
 
-    if (target.restrictionType === 'blocked' && operatorRole !== 'admin') {
-      sendJson(res, 403, { error: 'Solo un Administrador puede levantar un bloqueo permanente de chat.' });
+    if (target.restrictionType === 'blocked' && !isSuperAdmin && !effectivePermissions.chat?.delete) {
+      sendJson(res, 403, { error: 'Solo un Superadministrador puede levantar un bloqueo permanente de chat.' });
       return true;
     }
 
@@ -2361,6 +2597,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   // Update chat incident status
   const chatIncidentMatch = pathname.match(/^\/api\/admin\/chat\/incidents\/([^/]+)$/);
   if (chatIncidentMatch && req.method === 'PATCH') {
+    if (!requirePermission('chat', 'edit', 'gestionar incidencias de chat')) return true;
     const incidentId = decodeURIComponent(chatIncidentMatch[1]);
     const body = await readJsonBody(req);
     const nextStatus = body?.status as 'abierta' | 'en_revision' | 'resuelta';
@@ -2400,7 +2637,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     saveAdminDatabase(db);
 
     recordAuditLog({
-      adminUser: `${adminActor} (${operatorRole === 'admin' ? 'Admin' : 'Moderador'})`,
+      adminUser: `${adminActor} (${resolvedRoleName})`,
       action: 'Gestión de Incidencia de Chat',
       module: 'chat',
       targetId: target.id,
@@ -2410,6 +2647,520 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
     sendJson(res, 200, { success: true, incident: target, intervention });
     return true;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 14. ROLES Y PERMISOS (INDEPENDENT SYSTEM GOVERNANCE MODULE — SUPERADMIN ONLY)
+  // ═══════════════════════════════════════════════════════════════════════════
+  if (pathname === '/api/admin/rbac/overview' && req.method === 'GET') {
+    if (!requirePermission('roles_permissions', 'read', 'consultar el módulo de Roles y Permisos', true)) return true;
+
+    const enrichedAccounts = adminAccounts.map((acc) => {
+      const role = adminRoles.find((r) => r.id === acc.roleId || r.slug === acc.roleSlug) || null;
+      return {
+        ...acc,
+        roleName: role?.name || acc.roleSlug,
+        roleAccent: role?.accentColor || 'slate',
+        effectivePermissions: computeEffectivePermissions(acc, role)
+      };
+    });
+
+    sendJson(res, 200, {
+      activeAccount: activeAccount
+        ? {
+            id: activeAccount.id,
+            name: activeAccount.name,
+            username: activeAccount.username,
+            roleSlug: resolvedRoleSlug,
+            roleName: resolvedRoleName,
+            active: activeAccount.active
+          }
+        : null,
+      isSuperAdmin,
+      moduleCatalog: ADMIN_MODULE_CATALOG,
+      roles: adminRoles,
+      accounts: enrichedAccounts,
+      accessLogs: db.adminAccessLogs || [],
+      permissionLogs: db.adminPermissionLogs || [],
+      stats: {
+        totalAdmins: adminAccounts.length,
+        activeAdmins: adminAccounts.filter((a) => a.active).length,
+        inactiveAdmins: adminAccounts.filter((a) => !a.active).length,
+        totalRoles: adminRoles.length,
+        permissionChanges: (db.adminPermissionLogs || []).length,
+        accessEvents: (db.adminAccessLogs || []).length,
+        deniedAccesses: (db.adminAccessLogs || []).filter((l: AdminAccessLogRecord) => l.status === 'denied').length
+      }
+    });
+    return true;
+  }
+
+  // Record explicit module / operator access event
+  if (pathname === '/api/admin/rbac/access-log' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const moduleName = String(body?.module || 'dashboard').trim().slice(0, 64);
+    const actionLabel = String(body?.action || 'Acceso a módulo').trim().slice(0, 140);
+    if (activeAccount) {
+      activeAccount.lastAccessAt = new Date().toISOString();
+      pushAccessLog({
+        adminId: activeAccount.id,
+        adminName: activeAccount.name,
+        adminUsername: activeAccount.username,
+        roleSlug: resolvedRoleSlug,
+        roleName: resolvedRoleName,
+        module: moduleName,
+        action: actionLabel,
+        endpoint: `/admin/${moduleName}`,
+        status: 'granted'
+      });
+      saveAdminDatabase(db);
+    }
+    sendJson(res, 200, { success: true });
+    return true;
+  }
+
+  // Create new administrator account (SUPERADMIN ONLY)
+  if (pathname === '/api/admin/rbac/admins' && req.method === 'POST') {
+    if (!requirePermission('roles_permissions', 'create', 'crear nuevos administradores', true)) return true;
+    const body = await readJsonBody(req);
+    const name = String(body?.name || '').trim().slice(0, 120);
+    const username = String(body?.username || '').trim().replace(/^@+/, '').toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 64);
+    const email = String(body?.email || '').trim().toLowerCase().slice(0, 140);
+    const roleId = String(body?.roleId || '').trim();
+    const notes = String(body?.notes || '').trim().slice(0, 300);
+    const avatar = sanitizeAdminMediaUrl(body?.avatar) || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200';
+    const customPermissions = sanitizeCustomPermissionOverrides(body?.customPermissions);
+
+    if (name.length < 2 || username.length < 2 || !email.includes('@')) {
+      sendJson(res, 400, { error: 'Debe completar nombre, @usuario válido y correo electrónico del nuevo administrador.' });
+      return true;
+    }
+
+    const targetRole = adminRoles.find((r) => r.id === roleId || r.slug === roleId);
+    if (!targetRole) {
+      sendJson(res, 400, { error: 'Debe seleccionar un rol válido para el nuevo administrador.' });
+      return true;
+    }
+
+    if (adminAccounts.some((a) => a.username.toLowerCase() === username || a.email.toLowerCase() === email)) {
+      sendJson(res, 409, { error: 'Ya existe una cuenta administrativa con ese usuario o correo electrónico.' });
+      return true;
+    }
+
+    const nowIso = new Date().toISOString();
+    const created: AdminAccountRecord = {
+      id: `adm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      username,
+      email,
+      avatar,
+      roleId: targetRole.id,
+      roleSlug: targetRole.slug,
+      active: body?.active !== false,
+      customPermissions: targetRole.slug === 'superadmin' ? {} : customPermissions,
+      createdAt: nowIso,
+      createdBy: adminActor,
+      updatedAt: nowIso,
+      lastAccessAt: nowIso,
+      notes: notes || undefined
+    };
+
+    adminAccounts.push(created);
+    const logEntry = pushPermissionLog({
+      actorId: activeAccount?.id || 'adm-super-001',
+      actorName: adminActor,
+      actorUsername: adminActorUsername,
+      actorRole: resolvedRoleName,
+      targetType: 'admin_account',
+      targetId: created.id,
+      targetLabel: `${created.name} (@${created.username})`,
+      changeType: 'create_admin',
+      summary: `Alta de administrador ${created.name} (@${created.username}, ${created.email}) con rol "${targetRole.name}" y estado ${created.active ? 'Activo' : 'Inactivo'}.`
+    });
+    pushAccessLog({
+      adminId: activeAccount?.id || 'adm-super-001',
+      adminName: adminActor,
+      adminUsername: adminActorUsername,
+      roleSlug: resolvedRoleSlug,
+      roleName: resolvedRoleName,
+      module: 'roles_permissions',
+      action: `Creación de administrador @${created.username}`,
+      endpoint: 'POST /api/admin/rbac/admins',
+      status: 'granted'
+    });
+    saveAdminDatabase(db);
+
+    recordAuditLog({
+      adminUser: `${adminActor} (${resolvedRoleName})`,
+      action: 'Creación de Administrador',
+      module: 'roles_permisos',
+      targetId: created.id,
+      details: logEntry.summary,
+      severity: 'warning'
+    });
+
+    sendJson(res, 201, {
+      success: true,
+      account: {
+        ...created,
+        roleName: targetRole.name,
+        roleAccent: targetRole.accentColor,
+        effectivePermissions: computeEffectivePermissions(created, targetRole)
+      }
+    });
+    return true;
+  }
+
+  // Update administrator account (role, custom permissions, revoke permissions, activate/deactivate) — SUPERADMIN ONLY
+  const rbacAdminMatch = pathname.match(/^\/api\/admin\/rbac\/admins\/([a-zA-Z0-9_-]+)$/);
+  if (rbacAdminMatch) {
+    const targetAdminId = rbacAdminMatch[1];
+    const targetIdx = adminAccounts.findIndex((a) => a.id === targetAdminId);
+
+    if (req.method === 'PATCH') {
+      if (!requirePermission('roles_permissions', 'edit', 'modificar administradores o sus permisos', true)) return true;
+      if (targetIdx === -1) {
+        sendJson(res, 404, { error: 'Cuenta administrativa no encontrada.' });
+        return true;
+      }
+
+      const target = adminAccounts[targetIdx];
+      const body = await readJsonBody(req);
+      const changes: string[] = [];
+      let changeType: AdminPermissionChangeLogRecord['changeType'] = 'update_permissions';
+
+      const activeSuperAdmins = adminAccounts.filter((a) => a.active && a.roleSlug === 'superadmin');
+      const isLastActiveSuperAdmin =
+        target.active && target.roleSlug === 'superadmin' && activeSuperAdmins.length <= 1;
+
+      if (typeof body?.roleId === 'string' && body.roleId.trim()) {
+        const nextRole = adminRoles.find((r) => r.id === body.roleId || r.slug === body.roleId);
+        if (!nextRole) {
+          sendJson(res, 400, { error: 'El rol seleccionado no existe.' });
+          return true;
+        }
+        if (isLastActiveSuperAdmin && nextRole.slug !== 'superadmin') {
+          sendJson(res, 400, { error: 'No se puede cambiar el rol del último Superadministrador activo de la plataforma.' });
+          return true;
+        }
+        if (target.roleId !== nextRole.id) {
+          const prevRoleName = adminRoles.find((r) => r.id === target.roleId)?.name || target.roleSlug;
+          target.roleId = nextRole.id;
+          target.roleSlug = nextRole.slug;
+          if (nextRole.slug === 'superadmin') {
+            target.customPermissions = {};
+          }
+          changeType = 'assign_role';
+          changes.push(`Rol cambiado de "${prevRoleName}" a "${nextRole.name}"`);
+        }
+      }
+
+      if (typeof body?.active === 'boolean' && body.active !== target.active) {
+        if (isLastActiveSuperAdmin && !body.active) {
+          sendJson(res, 400, { error: 'No se puede desactivar el último Superadministrador activo.' });
+          return true;
+        }
+        target.active = body.active;
+        changeType = 'toggle_status';
+        changes.push(`Cuenta ${body.active ? 'activada' : 'desactivada'}`);
+      }
+
+      if (body?.revokeAllCustomPermissions === true) {
+        target.customPermissions = {};
+        changeType = 'revoke_permissions';
+        changes.push('Permisos personalizados revocados (restablecido a permisos base del rol)');
+      } else if (body?.revokeAllAccess === true) {
+        if (isLastActiveSuperAdmin) {
+          sendJson(res, 400, { error: 'No se pueden revocar todos los permisos del último Superadministrador activo.' });
+          return true;
+        }
+        target.customPermissions = createEmptyPermissionMatrix();
+        changeType = 'revoke_permissions';
+        changes.push('Todos los permisos operativos revocados individualmente');
+      } else if (body?.customPermissions !== undefined && target.roleSlug !== 'superadmin') {
+        target.customPermissions = sanitizeCustomPermissionOverrides(body.customPermissions);
+        changeType = 'update_permissions';
+        changes.push('Matriz individual de permisos por módulo/acción actualizada');
+      }
+
+      if (typeof body?.name === 'string' && body.name.trim().length >= 2) {
+        target.name = body.name.trim().slice(0, 120);
+      }
+      if (typeof body?.notes === 'string') {
+        target.notes = body.notes.trim().slice(0, 300);
+      }
+      target.updatedAt = new Date().toISOString();
+
+      const summaryText = changes.length > 0
+        ? `${target.name} (@${target.username}): ${changes.join(' · ')}.${body?.reason ? ` Motivo: ${String(body.reason).slice(0, 200)}` : ''}`
+        : `Datos administrativos de ${target.name} (@${target.username}) actualizados.`;
+
+      pushPermissionLog({
+        actorId: activeAccount?.id || 'adm-super-001',
+        actorName: adminActor,
+        actorUsername: adminActorUsername,
+        actorRole: resolvedRoleName,
+        targetType: 'admin_account',
+        targetId: target.id,
+        targetLabel: `${target.name} (@${target.username})`,
+        changeType,
+        summary: summaryText
+      });
+      saveAdminDatabase(db);
+
+      recordAuditLog({
+        adminUser: `${adminActor} (${resolvedRoleName})`,
+        action: 'Modificación de Permisos Administrativos',
+        module: 'roles_permisos',
+        targetId: target.id,
+        details: summaryText,
+        severity: changeType === 'revoke_permissions' || changeType === 'toggle_status' ? 'critical' : 'warning'
+      });
+
+      const resolvedRole = adminRoles.find((r) => r.id === target.roleId) || null;
+      sendJson(res, 200, {
+        success: true,
+        account: {
+          ...target,
+          roleName: resolvedRole?.name || target.roleSlug,
+          roleAccent: resolvedRole?.accentColor || 'slate',
+          effectivePermissions: computeEffectivePermissions(target, resolvedRole)
+        }
+      });
+      return true;
+    }
+
+    if (req.method === 'DELETE') {
+      if (!requirePermission('roles_permissions', 'delete', 'eliminar cuentas administrativas', true)) return true;
+      if (targetIdx === -1) {
+        sendJson(res, 404, { error: 'Cuenta administrativa no encontrada.' });
+        return true;
+      }
+      const target = adminAccounts[targetIdx];
+      const activeSuperAdmins = adminAccounts.filter((a) => a.active && a.roleSlug === 'superadmin');
+      if (target.roleSlug === 'superadmin' && activeSuperAdmins.length <= 1) {
+        sendJson(res, 400, { error: 'No se puede eliminar el último Superadministrador activo de la plataforma.' });
+        return true;
+      }
+      if (activeAccount && target.id === activeAccount.id) {
+        sendJson(res, 400, { error: 'No puedes eliminar tu propia cuenta administrativa mientras está en sesión.' });
+        return true;
+      }
+
+      const [removed] = adminAccounts.splice(targetIdx, 1);
+      const summaryText = `Cuenta administrativa ${removed.name} (@${removed.username}) eliminada y todos sus accesos revocados permanentemente.`;
+      pushPermissionLog({
+        actorId: activeAccount?.id || 'adm-super-001',
+        actorName: adminActor,
+        actorUsername: adminActorUsername,
+        actorRole: resolvedRoleName,
+        targetType: 'admin_account',
+        targetId: removed.id,
+        targetLabel: `${removed.name} (@${removed.username})`,
+        changeType: 'delete_admin',
+        summary: summaryText
+      });
+      saveAdminDatabase(db);
+
+      recordAuditLog({
+        adminUser: `${adminActor} (${resolvedRoleName})`,
+        action: 'Revocación y Eliminación de Administrador',
+        module: 'roles_permisos',
+        targetId: removed.id,
+        details: summaryText,
+        severity: 'critical'
+      });
+
+      sendJson(res, 200, { success: true, deletedId: removed.id });
+      return true;
+    }
+  }
+
+  // Create custom role (SUPERADMIN ONLY)
+  if (pathname === '/api/admin/rbac/roles' && req.method === 'POST') {
+    if (!requirePermission('roles_permissions', 'create', 'crear nuevos roles administrativos', true)) return true;
+    const body = await readJsonBody(req);
+    const name = String(body?.name || '').trim().slice(0, 80);
+    const description = String(body?.description || '').trim().slice(0, 400);
+    const slug = String(body?.slug || name)
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 50);
+
+    if (name.length < 2 || !slug) {
+      sendJson(res, 400, { error: 'Debe proporcionar un nombre válido para el nuevo rol.' });
+      return true;
+    }
+    if (adminRoles.some((r) => r.slug === slug || r.name.toLowerCase() === name.toLowerCase())) {
+      sendJson(res, 409, { error: 'Ya existe un rol con ese nombre o identificador.' });
+      return true;
+    }
+
+    const sanitizedMatrix = sanitizePermissionMatrix(body?.permissions);
+    // Custom roles can NEVER hold write privileges over roles_permissions (reserved exclusively for Superadministrador)
+    sanitizedMatrix.roles_permissions = { read: false, create: false, edit: false, delete: false };
+
+    const accentColor: AdminRoleRecord['accentColor'] = ['rose', 'indigo', 'emerald', 'amber', 'slate'].includes(body?.accentColor)
+      ? body.accentColor
+      : 'amber';
+
+    const nowIso = new Date().toISOString();
+    const newRole: AdminRoleRecord = {
+      id: `role-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      slug,
+      name,
+      description: description || 'Rol administrativo personalizado con matriz granular.',
+      isSystem: false,
+      accentColor,
+      permissions: sanitizedMatrix,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    adminRoles.push(newRole);
+    const summaryText = `Nuevo rol personalizado "${newRole.name}" creado con matriz granular de permisos.`;
+    pushPermissionLog({
+      actorId: activeAccount?.id || 'adm-super-001',
+      actorName: adminActor,
+      actorUsername: adminActorUsername,
+      actorRole: resolvedRoleName,
+      targetType: 'role',
+      targetId: newRole.id,
+      targetLabel: newRole.name,
+      changeType: 'create_role',
+      summary: summaryText
+    });
+    saveAdminDatabase(db);
+
+    recordAuditLog({
+      adminUser: `${adminActor} (${resolvedRoleName})`,
+      action: 'Creación de Rol Administrativo',
+      module: 'roles_permisos',
+      targetId: newRole.id,
+      details: summaryText,
+      severity: 'warning'
+    });
+
+    sendJson(res, 201, { success: true, role: newRole });
+    return true;
+  }
+
+  // Update or delete a role (SUPERADMIN ONLY)
+  const rbacRoleMatch = pathname.match(/^\/api\/admin\/rbac\/roles\/([a-zA-Z0-9_-]+)$/);
+  if (rbacRoleMatch) {
+    const roleId = rbacRoleMatch[1];
+    const rIdx = adminRoles.findIndex((r) => r.id === roleId);
+
+    if (req.method === 'PATCH') {
+      if (!requirePermission('roles_permissions', 'edit', 'modificar roles y permisos del sistema', true)) return true;
+      if (rIdx === -1) {
+        sendJson(res, 404, { error: 'Rol no encontrado.' });
+        return true;
+      }
+      const targetRole = adminRoles[rIdx];
+      const body = await readJsonBody(req);
+
+      if (targetRole.slug === 'superadmin') {
+        // Superadministrador always keeps full access to prevent system lockout
+        targetRole.permissions = createFullPermissionMatrix();
+        if (typeof body?.description === 'string' && body.description.trim()) {
+          targetRole.description = body.description.trim().slice(0, 400);
+        }
+      } else {
+        if (typeof body?.name === 'string' && body.name.trim().length >= 2 && !targetRole.isSystem) {
+          targetRole.name = body.name.trim().slice(0, 80);
+        }
+        if (typeof body?.description === 'string') {
+          targetRole.description = body.description.trim().slice(0, 400);
+        }
+        if (body?.permissions && typeof body.permissions === 'object') {
+          const nextMatrix = sanitizePermissionMatrix(body.permissions, targetRole.permissions);
+          // Enforce security invariant: only Superadministrador can create/edit/delete roles & permissions
+          nextMatrix.roles_permissions = {
+            read: Boolean(nextMatrix.roles_permissions.read),
+            create: false,
+            edit: false,
+            delete: false
+          };
+          targetRole.permissions = nextMatrix;
+        }
+      }
+      targetRole.updatedAt = new Date().toISOString();
+
+      const summaryText = `Matriz de permisos del rol "${targetRole.name}" actualizada por ${adminActor}.`;
+      pushPermissionLog({
+        actorId: activeAccount?.id || 'adm-super-001',
+        actorName: adminActor,
+        actorUsername: adminActorUsername,
+        actorRole: resolvedRoleName,
+        targetType: 'role',
+        targetId: targetRole.id,
+        targetLabel: targetRole.name,
+        changeType: 'update_role',
+        summary: summaryText
+      });
+      saveAdminDatabase(db);
+
+      recordAuditLog({
+        adminUser: `${adminActor} (${resolvedRoleName})`,
+        action: 'Actualización de Matriz de Rol',
+        module: 'roles_permisos',
+        targetId: targetRole.id,
+        details: summaryText,
+        severity: 'warning'
+      });
+
+      sendJson(res, 200, { success: true, role: targetRole });
+      return true;
+    }
+
+    if (req.method === 'DELETE') {
+      if (!requirePermission('roles_permissions', 'delete', 'eliminar roles del sistema', true)) return true;
+      if (rIdx === -1) {
+        sendJson(res, 404, { error: 'Rol no encontrado.' });
+        return true;
+      }
+      const targetRole = adminRoles[rIdx];
+      if (targetRole.isSystem) {
+        sendJson(res, 400, { error: `El rol base del sistema "${targetRole.name}" no puede eliminarse.` });
+        return true;
+      }
+      const assignedCount = adminAccounts.filter((a) => a.roleId === targetRole.id).length;
+      if (assignedCount > 0) {
+        sendJson(res, 400, { error: `No se puede eliminar "${targetRole.name}" porque tiene ${assignedCount} administrador(es) asignado(s). Reasigna su rol primero.` });
+        return true;
+      }
+
+      const [removed] = adminRoles.splice(rIdx, 1);
+      const summaryText = `Rol personalizado "${removed.name}" eliminado permanentemente.`;
+      pushPermissionLog({
+        actorId: activeAccount?.id || 'adm-super-001',
+        actorName: adminActor,
+        actorUsername: adminActorUsername,
+        actorRole: resolvedRoleName,
+        targetType: 'role',
+        targetId: removed.id,
+        targetLabel: removed.name,
+        changeType: 'delete_role',
+        summary: summaryText
+      });
+      saveAdminDatabase(db);
+
+      recordAuditLog({
+        adminUser: `${adminActor} (${resolvedRoleName})`,
+        action: 'Eliminación de Rol Personalizado',
+        module: 'roles_permisos',
+        targetId: removed.id,
+        details: summaryText,
+        severity: 'critical'
+      });
+
+      sendJson(res, 200, { success: true, deletedId: removed.id });
+      return true;
+    }
   }
 
   // Default fallback for unmatched admin endpoints

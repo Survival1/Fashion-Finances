@@ -129,11 +129,12 @@ interface DirectMessageChatProps {
   currentUserRole?: string;
   currentUserName?: string;
   currentUserUsername?: string;
+  currentUserBalance?: number;
   onSendMessage: (msg: ChatMessage) => void;
   selectedContactId?: string;
   onSelectModel?: (model: ModelProfile) => void;
   onPatrocinateClick?: (modelId: string) => void;
-  onGiftTransaction?: (giftCostInCoins: number, recipientName: string, recipientIdOrUsername: string) => void;
+  onGiftTransaction?: (giftCostInCoins: number, recipientName: string, recipientIdOrUsername: string) => boolean | void;
   onBack?: () => void;
   sharedDraftImage?: string | null;
   onClearSharedDraftImage?: () => void;
@@ -156,6 +157,7 @@ export default function DirectMessageChat({
   currentUserRole,
   currentUserName,
   currentUserUsername,
+  currentUserBalance,
   onSendMessage,
   selectedContactId,
   onSelectModel,
@@ -327,34 +329,46 @@ export default function DirectMessageChat({
       window.removeEventListener('keydown', handleEsc);
     };
   }, [showEmojiPicker]);
-  const [liveUserCoins, setLiveUserCoins] = useState(() => {
-    const cached = localStorage.getItem('casting_live_coins_qty');
-    return cached ? parseInt(cached, 10) : 2788;
-  });
+  const readBackofficeBalance = (): number => {
+    if (typeof currentUserBalance === 'number' && !isNaN(currentUserBalance)) {
+      return Number(Math.max(0, currentUserBalance).toFixed(2));
+    }
+    try {
+      const rawUser = localStorage.getItem('coll_userProfile');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (typeof parsed?.balance === 'number' && !isNaN(parsed.balance)) {
+          return Number(Math.max(0, parsed.balance).toFixed(2));
+        }
+      }
+    } catch {}
+    return 0;
+  };
+
+  const [backofficeBalance, setBackofficeBalance] = useState<number>(() => readBackofficeBalance());
+  const [giftBalanceError, setGiftBalanceError] = useState<string | null>(null);
   const [fallingEmojis, setFallingEmojis] = useState<Array<{ id: number; char: string; x: number; delay: number; duration: number; size: number }>>([]);
 
   useEffect(() => {
-    localStorage.setItem('casting_live_coins_qty', liveUserCoins.toString());
-  }, [liveUserCoins]);
+    const syncBalance = () => {
+      setBackofficeBalance(readBackofficeBalance());
+    };
+    syncBalance();
+    window.addEventListener('user-profile-updated', syncBalance);
+    window.addEventListener('wallet-updated', syncBalance);
+    window.addEventListener('storage', syncBalance);
+    return () => {
+      window.removeEventListener('user-profile-updated', syncBalance);
+      window.removeEventListener('wallet-updated', syncBalance);
+      window.removeEventListener('storage', syncBalance);
+    };
+  }, [currentUserBalance]);
 
   useEffect(() => {
-    const handleStorageChange = () => {
-      const cached = localStorage.getItem('casting_live_coins_qty');
-      if (cached) {
-        const val = parseInt(cached, 10);
-        if (!isNaN(val)) {
-          setLiveUserCoins(val);
-        }
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    handleStorageChange();
-    const interval = setInterval(handleStorageChange, 1000);
-    return () => {
-      window.removeEventListener('storage', handleStorageChange);
-      clearInterval(interval);
-    };
-  }, []);
+    if (!giftBalanceError) return;
+    const t = setTimeout(() => setGiftBalanceError(null), 3500);
+    return () => clearTimeout(t);
+  }, [giftBalanceError]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'models' | 'referred' | 'others'>('all');
@@ -624,25 +638,54 @@ export default function DirectMessageChat({
     e.target.value = '';
   };
 
-  const handleSendGiftDirect = (gift: { name: string; icon: string; cost: number }) => {
+  const handleSendGiftDirect = (gift: { name: string; icon: string; cost: number }): boolean => {
     if (isBlocked) {
       setChatFeedback('⚠️ No puedes enviar regalos a un usuario bloqueado.');
       setTimeout(() => setChatFeedback(null), 3000);
-      return;
+      return false;
     }
 
-    if (liveUserCoins < gift.cost) {
-      setChatFeedback(`⚠️ No tienes suficientes monedas para enviar ${gift.name} (necesitas 🪙 ${gift.cost}, tienes 🪙 ${liveUserCoins}).`);
-      setTimeout(() => setChatFeedback(null), 3500);
-      return;
-    }
+    // 1 Coin = 1.00€ deducted directly from Backoffice balance
+    const euroCost = Number((gift.cost * 1.0).toFixed(2));
+    const currentBalance = readBackofficeBalance();
 
-    // Deduct from balance
-    setLiveUserCoins(prev => prev - gift.cost);
+    // Strictly block gift if Backoffice balance is insufficient
+    if (currentBalance < euroCost) {
+      const errMsg = `Saldo insuficiente en Backoffice (${currentBalance.toFixed(2)}€). Necesitas ${euroCost.toFixed(2)}€ para enviar "${gift.name}".`;
+      setGiftBalanceError(errMsg);
+      setChatFeedback(`⚠️ ${errMsg}`);
+      setTimeout(() => setChatFeedback(null), 4000);
+      return false;
+    }
 
     if (onGiftTransaction) {
-      onGiftTransaction(gift.cost, activeContact?.name || '', activeContact?.id || activeContact?.username || '');
+      const result = onGiftTransaction(gift.cost, activeContact?.name || '', activeContact?.id || activeContact?.username || '');
+      if (result === false) {
+        const errMsg = `Saldo insuficiente en Backoffice (${currentBalance.toFixed(2)}€). Necesitas ${euroCost.toFixed(2)}€ para enviar "${gift.name}".`;
+        setGiftBalanceError(errMsg);
+        setChatFeedback(`⚠️ ${errMsg}`);
+        setTimeout(() => setChatFeedback(null), 4000);
+        return false;
+      }
+    } else {
+      // Fallback deduction directly on coll_userProfile if no handler provided
+      const nextBalance = Number(Math.max(0, currentBalance - euroCost).toFixed(2));
+      try {
+        const rawUser = localStorage.getItem('coll_userProfile');
+        if (rawUser) {
+          const parsed = JSON.parse(rawUser);
+          const updated = { ...parsed, balance: nextBalance };
+          localStorage.setItem('coll_userProfile', JSON.stringify(updated));
+          localStorage.setItem('coll_current_user', JSON.stringify(updated));
+          localStorage.setItem('casting_live_coins_qty', Math.floor(nextBalance).toString());
+          window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: updated }));
+          window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { newBalance: nextBalance } }));
+        }
+      } catch {}
     }
+
+    setGiftBalanceError(null);
+    setBackofficeBalance(Number(Math.max(0, currentBalance - euroCost).toFixed(2)));
 
     // Trigger falling emojis rain effect!
     const rain: Array<{ id: number; char: string; x: number; delay: number; duration: number; size: number }> = [];
@@ -745,6 +788,7 @@ export default function DirectMessageChat({
       };
       onSendMessage(replyMsg);
     }, 1800);
+    return true;
   };
 
   // Filter contacts by selection & text search
@@ -922,11 +966,6 @@ export default function DirectMessageChat({
                       <div className="truncate flex-1 min-w-0 pr-4">
                         <div className="flex justify-between items-baseline gap-1">
                           <p className="text-xs sm:text-[13px] font-bold text-pink-950 truncate leading-snug">{contact.name}</p>
-                          
-                          {/* Label Category badge */}
-                          <span className="text-[8.5px] sm:text-[9px] font-mono tracking-wider text-pink-700 capitalize bg-pink-100/80 border border-pink-200 px-1.5 py-0.5 rounded font-bold shrink-0">
-                            {contact.role === 'model' ? 'Sponsor' : 'User'}
-                          </span>
                         </div>
                         
                         {lastMsg ? (
@@ -1340,39 +1379,68 @@ export default function DirectMessageChat({
                               <span>💋</span>
                               <span>Regalos & Besos (Sponsor)</span>
                             </span>
-                            <div className="bg-pink-50 border border-pink-150 px-2.5 py-1 rounded-lg text-pink-700 text-[10px] font-black font-mono tracking-wide">
-                              Saldo: 🪙 {liveUserCoins}
+                            <div
+                              className={`border px-2.5 py-1 rounded-lg text-[10px] font-black font-mono tracking-wide ${
+                                backofficeBalance > 0
+                                  ? 'bg-pink-50 border-pink-150 text-pink-700'
+                                  : 'bg-rose-50 border-rose-300 text-rose-600'
+                              }`}
+                              title="Saldo real disponible en tu Backoffice"
+                            >
+                              Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
                             </div>
                           </div>
+
+                          {giftBalanceError && (
+                            <div className="mb-2.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 text-[10px] font-bold leading-snug">
+                              ⚠️ {giftBalanceError}
+                            </div>
+                          )}
 
                           <div 
                             className="grid grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-0.5 scrollbar-none no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
                             style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                           >
-                            {EXTRA_GIFTS.map((gift, idx) => (
-                              <button
-                                key={idx}
-                                type="button"
-                                onClick={() => {
-                                  handleSendGiftDirect(gift);
-                                  setShowGiftsHoverMenu(false);
-                                }}
-                                className="flex flex-col items-center justify-center p-2 rounded-2xl hover:bg-pink-50/70 border border-pink-100 hover:border-pink-250 bg-white transition duration-150 cursor-pointer text-center relative group shadow-3xs hover:shadow"
-                                title={`${gift.name} (🪙 ${gift.cost})`}
-                              >
-                                <span className="text-3xl select-none mb-1 text-center transform transition-all group-hover:scale-110 active:scale-90 duration-200">{gift.icon}</span>
-                                <span className="text-[10px] text-pink-950 font-bold leading-tight truncate w-full text-center" title={gift.name}>
-                                  {gift.name}
-                                </span>
-                                <span className="text-[10px] text-pink-600 font-extrabold font-mono mt-0.5 whitespace-nowrap leading-none flex items-center justify-center gap-0.5">
-                                  🪙 {gift.cost}
-                                </span>
-                              </button>
-                            ))}
+                            {EXTRA_GIFTS.map((gift, idx) => {
+                              const canAfford = backofficeBalance >= gift.cost;
+                              return (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  onClick={() => {
+                                    const sent = handleSendGiftDirect(gift);
+                                    if (sent) {
+                                      setShowGiftsHoverMenu(false);
+                                    }
+                                  }}
+                                  className={`flex flex-col items-center justify-center p-2 rounded-2xl border transition duration-150 text-center relative group shadow-3xs ${
+                                    canAfford
+                                      ? 'hover:bg-pink-50/70 border-pink-100 hover:border-pink-250 bg-white cursor-pointer hover:shadow'
+                                      : 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed'
+                                  }`}
+                                  title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
+                                >
+                                  <span className={`text-3xl select-none mb-1 text-center transform transition-all duration-200 ${canAfford ? 'group-hover:scale-110 active:scale-90' : 'grayscale-[40%]'}`}>
+                                    {gift.icon}
+                                  </span>
+                                  <span className="text-[10px] text-pink-950 font-bold leading-tight truncate w-full text-center" title={gift.name}>
+                                    {gift.name}
+                                  </span>
+                                  <span className={`text-[10px] font-extrabold font-mono mt-0.5 whitespace-nowrap leading-none flex items-center justify-center gap-0.5 ${canAfford ? 'text-pink-600' : 'text-rose-600'}`}>
+                                    🪙 {gift.cost}€
+                                  </span>
+                                  {!canAfford && (
+                                    <span className="text-[8px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                                      Sin saldo
+                                    </span>
+                                  )}
+                                </button>
+                              );
+                            })}
                           </div>
 
                           <div className="text-[9px] text-pink-400 mt-3 text-center border-t border-pink-100 pt-2.5 leading-none">
-                            Presiona para enviar instantáneamente · Tu saldo: <span className="font-mono text-pink-600 font-bold">🪙 {liveUserCoins}</span>
+                            Presiona para enviar instantáneamente · Backoffice: <span className="font-mono text-pink-600 font-bold">🪙 {backofficeBalance.toFixed(2)}€</span>
                           </div>
                         </div>
                       )}

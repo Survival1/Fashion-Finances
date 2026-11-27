@@ -354,7 +354,7 @@ export default function DashboardStats({
       : '';
 
   return (
-    <div className="rounded-[28px] border border-pink-200/90 overflow-hidden shadow-xl shadow-pink-900/5 bg-gradient-to-b from-[#FFF5F8] via-[#FDF2F8] to-[#FCE7F3] transition-all">
+    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] rounded-[28px] border border-pink-200/90 overflow-hidden shadow-xl shadow-pink-900/5 bg-gradient-to-b from-[#FFF5F8] via-[#FDF2F8] to-[#FCE7F3] transition-all">
       {/* Upper Metrics Header */}
       <div className="border-b border-pink-200/80 bg-white/75 backdrop-blur-md p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

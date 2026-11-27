@@ -439,7 +439,7 @@ export default function ProjectForm({
 
   return (
     <div 
-      className="w-full min-h-screen bg-gradient-to-br from-[#FEF5F6] via-[#FDF2F4] to-[#FCE7F3] rounded-[32px] sm:rounded-[40px] border border-pink-200/80 p-5 sm:p-8 lg:p-12 relative overflow-hidden text-left shadow-2xl shadow-pink-950/10 font-sans"
+      className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] bg-gradient-to-br from-[#FEF5F6] via-[#FDF2F4] to-[#FCE7F3] rounded-[32px] sm:rounded-[40px] border border-pink-200/80 p-5 sm:p-8 lg:p-12 relative overflow-hidden text-left shadow-2xl shadow-pink-950/10 font-sans"
       id="luxury-fashion-finances-portal"
     >
       {/* GLAMOROUS MODEL BACKGROUND ACCENT AT TOP-RIGHT */}

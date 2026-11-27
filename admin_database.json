@@ -475,7 +475,41 @@
     "platformCommissionPercent": 10,
     "escrowCustodyEnabled": true,
     "activeAnnouncementBanner": "✨ ¡Bienvenido a Fashion Finances! Rondas de financiación de moda abiertas con garantía Escrow.",
-    "showAnnouncementBanner": true
+    "showAnnouncementBanner": true,
+    "modelsCommissionPercent": 10,
+    "winnersCommissionPercent": 80,
+    "roundEntryFees": [
+      {
+        "sessionId": "sess-workers-1",
+        "roundTitle": "Round STREETWEAR & URBAN",
+        "entryFee": 10
+      },
+      {
+        "sessionId": "sess-entrepreneurs-1",
+        "roundTitle": "Round CASUAL & LIFESTYLE",
+        "entryFee": 100
+      },
+      {
+        "sessionId": "sess-businessmen-1",
+        "roundTitle": "Ronda Glamour ✨",
+        "entryFee": 1000
+      },
+      {
+        "sessionId": "sess-topmodels-1",
+        "roundTitle": "Ronda Elegant & Classic 🤍",
+        "entryFee": 10000
+      },
+      {
+        "sessionId": "sess-investors-1",
+        "roundTitle": "Ronda High Fashion 👠 (100k)",
+        "entryFee": 100000
+      },
+      {
+        "sessionId": "sess-millionaires-1",
+        "roundTitle": "Ronda Elite Millionaires 💎 (1M)",
+        "entryFee": 1000000
+      }
+    ]
   },
   "roundHistory": [
     {
@@ -1502,5 +1536,469 @@
     }
   ],
   "castingVotes": [],
-  "deletedUsernames": []
+  "deletedUsernames": [],
+  "videos": [],
+  "videoModerationHistory": [],
+  "chatMessages": [],
+  "chatRestrictions": [],
+  "chatIncidents": [],
+  "chatInterventions": [],
+  "adminRoles": [
+    {
+      "id": "role-superadmin",
+      "slug": "superadmin",
+      "name": "Superadministrador",
+      "description": "Acceso completo a todos los módulos, configuraciones, usuarios, datos, operaciones financieras y permisos. Es el único rol autorizado para crear, modificar o eliminar roles y asignar privilegios administrativos.",
+      "isSystem": true,
+      "accentColor": "rose",
+      "permissions": {
+        "dashboard": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "users": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "models": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "projects_rounds": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "videos": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "chat": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "content": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "moderation": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "payments": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "commissions_profits": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "votes": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "first100": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "config": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "audit": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "roles_permissions": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        }
+      },
+      "createdAt": "2026-01-10T08:00:00.000Z",
+      "updatedAt": "2026-01-10T08:00:00.000Z"
+    },
+    {
+      "id": "role-moderator",
+      "slug": "moderator",
+      "name": "Moderador",
+      "description": "Acceso a Gestión de Usuarios, Gestión de Modelos, Gestión de Vídeos, Gestión de Chat, Proyectos y Rondas, Contenido y Avisos, y Moderación. Sin acceso a pagos, comisiones, beneficios ni configuraciones críticas.",
+      "isSystem": true,
+      "accentColor": "indigo",
+      "permissions": {
+        "dashboard": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "users": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "models": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "projects_rounds": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "videos": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "chat": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "content": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": true
+        },
+        "moderation": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "payments": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "commissions_profits": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "votes": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "first100": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "config": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "audit": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "roles_permissions": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        }
+      },
+      "createdAt": "2026-01-10T08:00:00.000Z",
+      "updatedAt": "2026-01-10T08:00:00.000Z"
+    },
+    {
+      "id": "role-financial-supervisor",
+      "slug": "financial_supervisor",
+      "name": "Supervisor Financiero",
+      "description": "Acceso a Gestión de Pagos, Transacciones, Comisiones, Beneficios y estadísticas económicas. Puede consultar información general, pero no modificar usuarios, vídeos ni conversaciones.",
+      "isSystem": true,
+      "accentColor": "emerald",
+      "permissions": {
+        "dashboard": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "users": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "models": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "projects_rounds": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "videos": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "chat": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "content": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "moderation": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "payments": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "commissions_profits": {
+          "read": true,
+          "create": true,
+          "edit": true,
+          "delete": false
+        },
+        "votes": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "first100": {
+          "read": true,
+          "create": false,
+          "edit": true,
+          "delete": false
+        },
+        "config": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "audit": {
+          "read": true,
+          "create": false,
+          "edit": false,
+          "delete": false
+        },
+        "roles_permissions": {
+          "read": false,
+          "create": false,
+          "edit": false,
+          "delete": false
+        }
+      },
+      "createdAt": "2026-01-10T08:00:00.000Z",
+      "updatedAt": "2026-01-10T08:00:00.000Z"
+    }
+  ],
+  "adminAccounts": [
+    {
+      "id": "adm-super-001",
+      "name": "Adriana Lima",
+      "username": "adrianalima",
+      "email": "vs.ernesto@gmail.com",
+      "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200",
+      "roleId": "role-superadmin",
+      "roleSlug": "superadmin",
+      "active": true,
+      "customPermissions": {},
+      "createdAt": "2025-01-10T08:00:00.000Z",
+      "createdBy": "Sistema Fashion Finances",
+      "updatedAt": "2026-11-26T09:29:26.810Z",
+      "lastAccessAt": "2026-11-26T09:29:26.810Z",
+      "notes": "Titular principal de la plataforma con control total de gobierno y seguridad."
+    },
+    {
+      "id": "adm-mod-001",
+      "name": "Elena Navarro",
+      "username": "elena_mod",
+      "email": "moderacion@fashionfinances.com",
+      "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=200",
+      "roleId": "role-moderator",
+      "roleSlug": "moderator",
+      "active": true,
+      "customPermissions": {},
+      "createdAt": "2026-02-01T10:30:00.000Z",
+      "createdBy": "Adriana Lima",
+      "updatedAt": "2026-11-26T09:29:26.810Z",
+      "lastAccessAt": "2026-11-26T09:29:26.842Z",
+      "notes": "Responsable de moderación de vídeos, chat, comunidad y validación de modelos."
+    },
+    {
+      "id": "adm-fin-001",
+      "name": "Carlos Mendoza",
+      "username": "carlos_finanzas",
+      "email": "finanzas@fashionfinances.com",
+      "avatar": "https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&q=80&w=200",
+      "roleId": "role-financial-supervisor",
+      "roleSlug": "financial_supervisor",
+      "active": true,
+      "customPermissions": {},
+      "createdAt": "2026-02-12T09:00:00.000Z",
+      "createdBy": "Adriana Lima",
+      "updatedAt": "2026-11-26T09:29:26.810Z",
+      "lastAccessAt": "2026-11-26T09:29:26.866Z",
+      "notes": "Auditoría de custodia Escrow, liquidaciones de rondas y comisiones 10%/10%/80%."
+    }
+  ],
+  "adminAccessLogs": [
+    {
+      "id": "alog-1795685366878-rf1c",
+      "timestamp": "2026-11-26T09:29:26.878Z",
+      "adminId": "adm-fin-001",
+      "adminName": "Carlos Mendoza",
+      "adminUsername": "carlos_finanzas",
+      "roleSlug": "financial_supervisor",
+      "roleName": "Supervisor Financiero",
+      "module": "users",
+      "action": "editar perfiles de usuario",
+      "endpoint": "PUT /api/admin/users/usr-investor-001",
+      "status": "denied",
+      "reason": "Tu rol (Supervisor Financiero) no dispone del permiso \"edit\" en este módulo para editar perfiles de usuario."
+    },
+    {
+      "id": "alog-1795685366873-xbcm",
+      "timestamp": "2026-11-26T09:29:26.873Z",
+      "adminId": "adm-fin-001",
+      "adminName": "Carlos Mendoza",
+      "adminUsername": "carlos_finanzas",
+      "roleSlug": "financial_supervisor",
+      "roleName": "Supervisor Financiero",
+      "module": "chat",
+      "action": "consultar la gestión de chat",
+      "endpoint": "GET /api/admin/chat",
+      "status": "denied",
+      "reason": "Tu rol (Supervisor Financiero) no dispone del permiso \"read\" en este módulo para consultar la gestión de chat."
+    },
+    {
+      "id": "alog-1795685366868-1gfk",
+      "timestamp": "2026-11-26T09:29:26.868Z",
+      "adminId": "adm-fin-001",
+      "adminName": "Carlos Mendoza",
+      "adminUsername": "carlos_finanzas",
+      "roleSlug": "financial_supervisor",
+      "roleName": "Supervisor Financiero",
+      "module": "videos",
+      "action": "moderar o cambiar el estado de vídeos",
+      "endpoint": "PATCH /api/admin/videos/test-id/status",
+      "status": "denied",
+      "reason": "Tu rol (Supervisor Financiero) no dispone del permiso \"edit\" en este módulo para moderar o cambiar el estado de vídeos."
+    },
+    {
+      "id": "alog-1795685366849-9r9e",
+      "timestamp": "2026-11-26T09:29:26.849Z",
+      "adminId": "adm-mod-001",
+      "adminName": "Elena Navarro",
+      "adminUsername": "elena_mod",
+      "roleSlug": "moderator",
+      "roleName": "Moderador",
+      "module": "config",
+      "action": "modificar la configuración crítica y comisiones de plataforma",
+      "endpoint": "PUT /api/admin/config",
+      "status": "denied",
+      "reason": "Tu rol (Moderador) no dispone del permiso \"edit\" en este módulo para modificar la configuración crítica y comisiones de plataforma."
+    },
+    {
+      "id": "alog-1795685366843-oh9e",
+      "timestamp": "2026-11-26T09:29:26.843Z",
+      "adminId": "adm-mod-001",
+      "adminName": "Elena Navarro",
+      "adminUsername": "elena_mod",
+      "roleSlug": "moderator",
+      "roleName": "Moderador",
+      "module": "roles_permissions",
+      "action": "crear nuevos administradores",
+      "endpoint": "POST /api/admin/rbac/admins",
+      "status": "denied",
+      "reason": "Solo el Superadministrador puede crear nuevos administradores."
+    },
+    {
+      "id": "alog-init-1",
+      "adminId": "adm-super-001",
+      "adminName": "Adriana Lima",
+      "adminUsername": "adrianalima",
+      "roleSlug": "superadmin",
+      "roleName": "Superadministrador",
+      "module": "roles_permissions",
+      "action": "Inicialización de Gobierno RBAC",
+      "endpoint": "/api/admin/rbac/overview",
+      "status": "granted",
+      "timestamp": "2026-11-26T09:29:26.810Z"
+    }
+  ],
+  "adminPermissionLogs": [
+    {
+      "id": "plog-init-1",
+      "timestamp": "2026-11-26T09:29:26.810Z",
+      "actorId": "adm-super-001",
+      "actorName": "Adriana Lima",
+      "actorUsername": "adrianalima",
+      "actorRole": "Superadministrador",
+      "targetType": "role",
+      "targetId": "role-superadmin",
+      "targetLabel": "Superadministrador / Moderador / Supervisor Financiero",
+      "changeType": "create_role",
+      "summary": "Estructura inicial de 3 roles base configurada con control granular por módulo y acción."
+    }
+  ]
 }

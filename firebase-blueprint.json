@@ -112,7 +112,7 @@
     },
     "AdminRecord": {
       "title": "AdminRecord",
-      "description": "Trusted admin marker document managed outside client self-registration.",
+      "description": "Trusted administrator account with RBAC role assignment managed strictly by a Superadministrador.",
       "type": "object",
       "properties": {
         "uid": {
@@ -125,9 +125,203 @@
           "type": "string",
           "format": "email",
           "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "roleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roleSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
         }
       },
-      "required": ["uid", "email"]
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "roleId",
+        "roleSlug",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Administrative role definition (Superadministrador, Moderador, Supervisor Financiero, or custom role) with serialized permission matrix.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "isSystem": {
+          "type": "boolean"
+        },
+        "permissionsJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 4000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "description",
+        "isSystem",
+        "permissionsJson",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminAccessLog": {
+      "title": "AdminAccessLog",
+      "description": "Immutable record of administrative access events and denied privilege attempts.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roleSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "module": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "status": {
+          "type": "string",
+          "enum": ["granted", "denied"]
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "adminUid",
+        "roleSlug",
+        "module",
+        "action",
+        "status",
+        "timestamp"
+      ]
+    },
+    "AdminPermissionLog": {
+      "title": "AdminPermissionLog",
+      "description": "Immutable audit trail of role and permission modifications performed by a Superadministrador.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["admin_account", "role"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "changeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "actorUid",
+        "targetType",
+        "targetId",
+        "changeType",
+        "summary",
+        "timestamp"
+      ]
     }
   },
   "firestore": {
@@ -141,7 +335,19 @@
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Trusted administrator directory."
+      "description": "Trusted administrator directory managed strictly by Superadministrador."
+    },
+    "/admin_roles/{roleId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Administrative role catalog and granular permission matrices."
+    },
+    "/admin_access_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAccessLog" },
+      "description": "Immutable administrative access history."
+    },
+    "/admin_permission_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminPermissionLog" },
+      "description": "Immutable role and permission modification audit trail."
     }
   }
 }

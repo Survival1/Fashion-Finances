@@ -3524,10 +3524,29 @@ export default function CastingLiveSection({
     return ['user']; // 1 vote initially by default
   });
 
+  // Strict gate: results screen (image.png) can ONLY be unlocked by voting for a project
+  const hasVotedToUnlockResultsRef = useRef<boolean>((() => {
+    try {
+      const unlockedByVote = localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+      const pendingClose = localStorage.getItem('finanzas_contest_pending_close') === 'true';
+      if (pendingClose && !unlockedByVote) {
+        // Clear any stale pending-close lock not produced by an actual user vote
+        localStorage.removeItem('finanzas_contest_pending_close');
+        return false;
+      }
+      return unlockedByVote && pendingClose;
+    } catch (e) {
+      return false;
+    }
+  })());
+
   // States for vote recount and final results podium overlay inside this channel
   const [showFinanzasResults, setShowFinanzasResults] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('finanzas_contest_pending_close') === 'true';
+      return (
+        localStorage.getItem('finanzas_contest_pending_close') === 'true' &&
+        localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true'
+      );
     } catch (e) {
       return false;
     }
@@ -3561,7 +3580,10 @@ export default function CastingLiveSection({
   })());
   const [isContestPendingClose, setIsContestPendingClose] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('finanzas_contest_pending_close') === 'true';
+      return (
+        localStorage.getItem('finanzas_contest_pending_close') === 'true' &&
+        localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true'
+      );
     } catch (e) {
       return false;
     }
@@ -3569,17 +3591,21 @@ export default function CastingLiveSection({
 
   useEffect(() => {
     const handleContestClosed = () => {
+      hasVotedToUnlockResultsRef.current = false;
       setIsContestPendingClose(false);
       setShowFinanzasResults(false);
       setCompletedSessionToDisplay(null);
       try {
         localStorage.removeItem('finanzas_contest_pending_close');
+        localStorage.removeItem('finanzas_results_unlocked_by_vote_v1');
       } catch (e) {}
     };
     const handleStorageChange = () => {
       try {
         const isPending = localStorage.getItem('finanzas_contest_pending_close') === 'true';
-        if (isPending) {
+        const isUnlockedByVote = localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+        if (isPending && isUnlockedByVote) {
+          hasVotedToUnlockResultsRef.current = true;
           setIsContestPendingClose(true);
           setShowFinanzasResults(true);
         }
@@ -3739,9 +3765,13 @@ export default function CastingLiveSection({
     return () => window.removeEventListener('open-round-database-modal', handleOpenRoundDb);
   }, []);
 
-  // Auto-redirect from vote count/scrutiny page (zxcv.png) to final results page (zas.png) when countdown hits 0 / last vote in
+  // Auto-redirect from vote count/scrutiny page (zxcv.png) to final results page (zas.png) ONLY after the user actually voted for a project
   useEffect(() => {
     if (!showFinanzasRecount || selectedCategoryFilter !== 'Finanzas') return;
+    if (!hasVotedToUnlockResultsRef.current && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') !== 'true') {
+      setShowFinanzasRecount(false);
+      return;
+    }
 
     let currentCount = scrutinyVotesCount > 1 && scrutinyVotesCount < 10 ? scrutinyVotesCount : 7;
     setScrutinyVotesCount(currentCount);
@@ -4155,14 +4185,28 @@ export default function CastingLiveSection({
   const [userPaidSessions, setUserPaidSessions] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     try {
+      // Migrate any legacy duplicate sess-streetwear-ref-2 enrollment onto the single sess-trabajadores-1 round
+      if (localStorage.getItem('user_paid_session_sess-streetwear-ref-2') === 'true') {
+        localStorage.setItem('user_paid_session_sess-trabajadores-1', 'true');
+        localStorage.removeItem('user_paid_session_sess-streetwear-ref-2');
+      }
+      if (localStorage.getItem('finanzas_target_session_id') === 'sess-streetwear-ref-2') {
+        localStorage.setItem('finanzas_target_session_id', 'sess-trabajadores-1');
+      }
+      const targetId = localStorage.getItem('finanzas_target_session_id');
       Object.keys(localStorage).forEach(key => {
         if (key.startsWith('user_paid_session_') && localStorage.getItem(key) === 'true') {
           const sId = key.replace('user_paid_session_', '');
-          initial[sId] = true;
+          if (sId !== 'sess-streetwear-ref-2' && sId !== 'sess-workers') {
+            initial[sId] = true;
+          }
         }
       });
-      if (localStorage.getItem('finanzas_user_participating') === 'true' || localStorage.getItem('user_paid_finanzas_session') === 'true') {
-        initial['sess-trabajadores-1'] = true;
+      if (
+        Object.keys(initial).length === 0 &&
+        (localStorage.getItem('finanzas_user_participating') === 'true' || localStorage.getItem('user_paid_finanzas_session') === 'true')
+      ) {
+        initial[targetId && targetId !== 'sess-streetwear-ref-2' ? targetId : 'sess-trabajadores-1'] = true;
       }
     } catch (e) {}
     return initial;
@@ -4201,15 +4245,28 @@ export default function CastingLiveSection({
 
   useEffect(() => {
     try {
+      if (localStorage.getItem('user_paid_session_sess-streetwear-ref-2') === 'true') {
+        localStorage.setItem('user_paid_session_sess-trabajadores-1', 'true');
+        localStorage.removeItem('user_paid_session_sess-streetwear-ref-2');
+      }
+      if (localStorage.getItem('finanzas_target_session_id') === 'sess-streetwear-ref-2') {
+        localStorage.setItem('finanzas_target_session_id', 'sess-trabajadores-1');
+      }
+      const targetId = localStorage.getItem('finanzas_target_session_id');
       const initial: Record<string, boolean> = {};
       Object.keys(localStorage).forEach(k => {
         if (k.startsWith('user_paid_session_') && localStorage.getItem(k) === 'true') {
           const sId = k.replace('user_paid_session_', '');
-          initial[sId] = true;
+          if (sId !== 'sess-streetwear-ref-2' && sId !== 'sess-workers') {
+            initial[sId] = true;
+          }
         }
       });
-      if (localStorage.getItem('finanzas_user_participating') === 'true' || localStorage.getItem('user_paid_finanzas_session') === 'true') {
-        initial['sess-trabajadores-1'] = true;
+      if (
+        Object.keys(initial).length === 0 &&
+        (localStorage.getItem('finanzas_user_participating') === 'true' || localStorage.getItem('user_paid_finanzas_session') === 'true')
+      ) {
+        initial[targetId && targetId !== 'sess-streetwear-ref-2' ? targetId : 'sess-trabajadores-1'] = true;
       }
       setUserPaidSessions(prev => ({ ...prev, ...initial }));
       if (Object.keys(initial).length > 0) {
@@ -4218,46 +4275,93 @@ export default function CastingLiveSection({
     } catch (e) {}
   }, []);
 
-  // Active open sessions only: guarantee that all default sessions are present and active, preserving multiple rounds per fee
+  // Active open sessions only: guarantee strictly ONE active session per round tier (never duplicate 10€ rounds)
   const activeSessionsOnly = useMemo(() => {
-    const list = [...openFinanzasSessions.filter(s => s.status === 'active')];
+    const rawList = [...openFinanzasSessions.filter(s => s.status === 'active' && s.id !== 'sess-streetwear-ref-2')];
     DEFAULT_FINANZAS_TABLE_SESSIONS.forEach(defSess => {
-      if (!list.some(s => s.id === defSess.id)) {
-        list.push(defSess);
+      if (!rawList.some(s => s.id === defSess.id)) {
+        rawList.push(defSess);
       }
     });
-    return list.sort((a, b) => {
+    const sorted = rawList.sort((a, b) => {
       if (a.entryFee !== b.entryFee) {
         return a.entryFee - b.entryFee;
       }
       return (a.roundNumber || 1) - (b.roundNumber || 1);
     });
+    const seenIds = new Set<string>();
+    const seenFees = new Set<number>();
+    return sorted.filter(s => {
+      if (seenIds.has(s.id) || seenFees.has(s.entryFee)) {
+        return false;
+      }
+      seenIds.add(s.id);
+      seenFees.add(s.entryFee);
+      return true;
+    });
   }, [openFinanzasSessions]);
   const currentFinanzasSession = activeSessionsOnly[activeFinanzasSessionIndex] || activeSessionsOnly[0] || openFinanzasSessions[0];
 
-  // Determine whether current authenticated user is formally participating/enrolled in this session
+  // Determine whether current authenticated user is formally participating/enrolled in THIS exact session only
   const isCurrentUserParticipatingInCurrentSession = useMemo(() => {
-    if (!currentFinanzasSession?.id) return false;
+    if (!currentFinanzasSession?.id || currentFinanzasSession.id === 'sess-streetwear-ref-2') return false;
     const sessId = currentFinanzasSession.id;
 
-    if (userPaidSessions[sessId]) {
-      return true;
-    }
-
-    if (typeof window !== 'undefined' && (
-      localStorage.getItem(`user_paid_session_${sessId}`) === 'true' ||
-      ((sessId === 'sess-trabajadores-1' || currentFinanzasSession?.entryFee === 10) && (
-        localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
-        localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+    if (typeof window !== 'undefined') {
+      const rawTarget = localStorage.getItem('finanzas_target_session_id');
+      const normalizedTarget = rawTarget === 'sess-streetwear-ref-2' ? 'sess-trabajadores-1' : rawTarget;
+      const isParticipatingFlag =
         localStorage.getItem('finanzas_user_participating') === 'true' ||
-        localStorage.getItem('user_paid_finanzas_session') === 'true'
-      ))
-    )) {
-      return true;
+        localStorage.getItem('user_paid_finanzas_session') === 'true';
+
+      if (normalizedTarget) {
+        return (
+          sessId === normalizedTarget &&
+          Boolean(
+            userPaidSessions[sessId] ||
+            localStorage.getItem(`user_paid_session_${sessId}`) === 'true' ||
+            isParticipatingFlag
+          )
+        );
+      }
+
+      if (userPaidSessions[sessId] || localStorage.getItem(`user_paid_session_${sessId}`) === 'true') {
+        return true;
+      }
+
+      if (
+        sessId === 'sess-trabajadores-1' &&
+        (localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
+          localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+          isParticipatingFlag)
+      ) {
+        return true;
+      }
     }
 
-    return false;
-  }, [currentFinanzasSession?.id, currentFinanzasSession?.entryFee, userPaidSessions, isFinanzasUserParticipatingState]);
+    return Boolean(userPaidSessions[sessId]);
+  }, [currentFinanzasSession?.id, userPaidSessions, isFinanzasUserParticipatingState]);
+
+  // Strict voting eligibility: user MUST have paid & enrolled in THIS exact round AND submitted/have a project
+  const canVoteInCurrentRound = useMemo(() => {
+    if (!isCurrentUserParticipatingInCurrentSession || !currentFinanzasSession?.id) {
+      return false;
+    }
+    const sessId = currentFinanzasSession.id;
+    const hasProjectForRound = (() => {
+      if (typeof window !== 'undefined') {
+        if (localStorage.getItem(`user_project_session_${sessId}`)) return true;
+        if (localStorage.getItem('finanzas_user_project_id')) return true;
+      }
+      return Boolean(
+        (Array.isArray(userProjects) && userProjects.length > 0) ||
+        (currentFinanzasSession.participants || []).some(
+          (p: any) => (p.isSelf || p.id === userProfile?.id || p.name?.includes('(Tú)')) && Boolean(p.projectId || p.projectTitle)
+        )
+      );
+    })();
+    return hasProjectForRound;
+  }, [isCurrentUserParticipatingInCurrentSession, currentFinanzasSession, userProjects, userProfile?.id]);
 
   // Synchronized 10 participants for current session (strictly identical for central stage above and 2x5 grid below)
   const currentSessionParticipants10 = useMemo(() => {
@@ -4626,11 +4730,19 @@ export default function CastingLiveSection({
   };
 
   const handleGatheringComplete = (completedParticipants?: any[]) => {
-    const isPendingClose = 
-      isContestPendingClose || 
-      localStorage.getItem('finanzas_contest_pending_close') === 'true' || 
-      showFinanzasResults || 
-      Boolean(completedSessionToDisplay);
+    // 🛑 La ronda NO puede empezar hasta que estén los 10 participantes en la sala de espera
+    if (completedParticipants && completedParticipants.length < 10) {
+      return;
+    }
+    const isUnlockedByVote =
+      hasVotedToUnlockResultsRef.current ||
+      localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+    const isPendingClose =
+      isUnlockedByVote && (
+        isContestPendingClose ||
+        localStorage.getItem('finanzas_contest_pending_close') === 'true' ||
+        showFinanzasResults
+      );
 
     if (isPendingClose) {
       if (setSystemVoiceNotification) {
@@ -4676,8 +4788,12 @@ export default function CastingLiveSection({
       currentFinanzasSession || 
       openFinanzasSessions[0];
 
-    const sessionStartKey = `finanzas_active_session_start_${activeSess?.id || 'sess-trabajadores-1'}`;
+    const startedSessionId = activeSess?.id || 'sess-trabajadores-1';
+    const sessionStartKey = `finanzas_active_session_start_${startedSessionId}`;
     localStorage.setItem(sessionStartKey, String(Date.now()));
+    try {
+      window.dispatchEvent(new CustomEvent('finanzas-round-started', { detail: { sessionId: startedSessionId } }));
+    } catch (e) {}
 
     const myId = userProfile?.id || "user-adriana";
     const myName = userProfile?.name || "Adriana Lima";
@@ -4731,6 +4847,10 @@ export default function CastingLiveSection({
     }));
     try {
       localStorage.setItem(`user_paid_session_${enrolledId}`, 'true');
+      const enrolledProjId = localStorage.getItem('finanzas_user_project_id') || selectedInscriptionProjectId || '';
+      if (enrolledProjId) {
+        localStorage.setItem(`user_project_session_${enrolledId}`, enrolledProjId);
+      }
       localStorage.setItem('finanzas_target_session_id', enrolledId);
       localStorage.setItem('finanzas_user_participating', 'true');
       localStorage.setItem('finanzas_user_slot_index', String(resolvedUserSlot));
@@ -5015,103 +5135,46 @@ export default function CastingLiveSection({
       targetSession?.category?.toUpperCase().includes('STREETWEAR')
     );
 
-    let effectiveTargetSessionId = targetSessionId;
-    let updatedSessions = [...openFinanzasSessions];
+    // Enroll directly into the single active session for this tier (never duplicate Round STREETWEAR & URBAN)
+    const effectiveTargetSessionId = is10EuroStreetwear
+      ? 'sess-trabajadores-1'
+      : (targetSession?.id || targetSessionId);
 
-    if (is10EuroStreetwear) {
-      // 🌟 REQUISITO:
-      // Cuando le dé al botón "Inscribirme en una sesión de (10 Euros)"
-      // APAREZCA UNA SEGUNDA SESIÓN DE Round Streetwear & Urban CON LA REF: 2.
-      const secondRoundId = 'sess-streetwear-ref-2';
-      effectiveTargetSessionId = secondRoundId;
-
-      // 1. Asegurar que la primera sesión (REF: 1) permanece con sus 10 participantes originales
-      const firstSessionIdx = updatedSessions.findIndex(s => s.id === 'sess-trabajadores-1');
-      if (firstSessionIdx !== -1) {
-        updatedSessions[firstSessionIdx] = {
-          ...updatedSessions[firstSessionIdx],
-          reference: 'REF: 1',
-          roundNumber: 1,
-          roundIndex: 0,
-          participants: TRABAJADORES_USERS.slice(0, 10),
-          status: 'active' as const
-        };
-      } else {
-        updatedSessions.unshift({
-          id: 'sess-trabajadores-1',
-          reference: 'REF: 1',
-          roundNumber: 1,
-          roundIndex: 0,
-          title: 'Round STREETWEAR & URBAN',
-          brand: 'Estilo moderno, sneakers, denim y cultura street.',
-          category: 'Round STREETWEAR & URBAN',
-          entryFee: 10,
-          presenter: TRABAJADORES_USERS[0],
-          participants: TRABAJADORES_USERS.slice(0, 10),
-          status: 'active' as const
-        });
-      }
-
-      // 2. Crear y persistir la base de datos de la 2ª sesión de Streetwear (REF: 2)
-      const secondRoundDb = createNewRoundRecord('streetwear', 1, secondRoundId);
-      secondRoundDb.reference = 'REF: 2';
-      secondRoundDb.roundNumber = 2;
-      secondRoundDb.roundIndex = 1;
-      secondRoundDb.participants = finalTen;
-      saveRoundDatabase(secondRoundDb);
-
-      const secondRoundSession = {
-        id: secondRoundId,
-        reference: 'REF: 2',
-        roundNumber: 2,
-        roundIndex: 1,
-        title: 'Round STREETWEAR & URBAN',
-        brand: 'Estilo moderno, sneakers, denim y cultura street.',
-        category: 'Round STREETWEAR & URBAN',
-        entryFee: 10,
-        presenter: finalTen[0] || TRABAJADORES_USERS[0],
-        participants: finalTen,
-        status: 'active' as const
-      };
-
-      // 3. Insertar o actualizar la segunda sesión en openFinanzasSessions inmediatamente después de la primera
-      const existingSecondIdx = updatedSessions.findIndex(s => s.id === secondRoundId);
-      if (existingSecondIdx !== -1) {
-        updatedSessions[existingSecondIdx] = secondRoundSession;
-      } else {
-        const ref1Idx = updatedSessions.findIndex(s => s.id === 'sess-trabajadores-1');
-        if (ref1Idx !== -1) {
-          updatedSessions.splice(ref1Idx + 1, 0, secondRoundSession);
-        } else {
-          updatedSessions.unshift(secondRoundSession);
-        }
-      }
-    } else {
-      const targetId = targetSession?.id || targetSessionId;
-      updatedSessions = updatedSessions.map(s => {
-        if (s.id === targetId) {
+    let updatedSessions = openFinanzasSessions
+      .filter(s => s.id !== 'sess-streetwear-ref-2')
+      .map(s => {
+        if (s.id === effectiveTargetSessionId) {
           return {
             ...s,
+            reference: s.reference || 'REF: 1',
+            roundNumber: s.roundNumber || 1,
+            roundIndex: s.roundIndex || 0,
             status: 'active' as const,
+            presenter: finalTen[0] || s.presenter,
             participants: finalTen
           };
         }
         return s;
       });
 
-      if (!updatedSessions.some(s => s.id === targetSessionId)) {
-        const baseSession = DEFAULT_FINANZAS_TABLE_SESSIONS.find(s => s.id === targetSessionId || s.entryFee === fee) || DEFAULT_FINANZAS_TABLE_SESSIONS[0];
-        updatedSessions.unshift({
-          ...baseSession,
-          status: 'active' as const,
-          participants: finalTen
-        });
-      }
+    if (!updatedSessions.some(s => s.id === effectiveTargetSessionId)) {
+      const baseSession =
+        DEFAULT_FINANZAS_TABLE_SESSIONS.find(s => s.id === effectiveTargetSessionId || s.entryFee === fee) ||
+        DEFAULT_FINANZAS_TABLE_SESSIONS[0];
+      updatedSessions.unshift({
+        ...baseSession,
+        id: effectiveTargetSessionId,
+        status: 'active' as const,
+        presenter: finalTen[0] || baseSession.presenter,
+        participants: finalTen
+      });
     }
 
     setOpenFinanzasSessions(updatedSessions);
     try {
+      localStorage.setItem('open_finanzas_sessions_list_v44', JSON.stringify(updatedSessions));
       localStorage.setItem('open_finanzas_sessions_list_v43', JSON.stringify(updatedSessions));
+      localStorage.removeItem('user_paid_session_sess-streetwear-ref-2');
     } catch (e) {}
 
     // Reset votes cleanly for this newly enrolled round and generate unique round key
@@ -5202,8 +5265,12 @@ export default function CastingLiveSection({
     }));
     try {
       localStorage.setItem(`user_paid_session_${effectiveTargetSessionId}`, 'true');
+      if (selectedProj?.id) {
+        localStorage.setItem(`user_project_session_${effectiveTargetSessionId}`, selectedProj.id);
+      }
       if (effectiveTargetSessionId !== targetSessionId) {
         localStorage.removeItem(`user_paid_session_${targetSessionId}`);
+        localStorage.removeItem(`user_project_session_${targetSessionId}`);
       }
       localStorage.setItem('finanzas_target_session_id', effectiveTargetSessionId);
       localStorage.setItem('finanzas_user_participating', 'true');
@@ -5234,12 +5301,12 @@ export default function CastingLiveSection({
     );
 
     // Sort activeList identically to activeSessionsOnly
-    const activeList = updatedSessions.filter(s => s.status === "active").sort((a, b) => {
+    const activeList = updatedSessions.filter(s => s.status === "active" && s.id !== 'sess-streetwear-ref-2').sort((a, b) => {
       if (a.entryFee !== b.entryFee) return a.entryFee - b.entryFee;
       return (a.roundNumber || 1) - (b.roundNumber || 1);
     });
     const targetIdx = activeList.findIndex(s => s.id === effectiveTargetSessionId);
-    const resolvedSessionIndex = targetIdx !== -1 ? targetIdx : (is10EuroStreetwear ? 1 : 0);
+    const resolvedSessionIndex = targetIdx !== -1 ? targetIdx : 0;
     setActiveFinanzasSessionIndex(resolvedSessionIndex);
     try {
       localStorage.setItem('finanzas_active_session_index', String(resolvedSessionIndex));
@@ -5250,48 +5317,42 @@ export default function CastingLiveSection({
     setActiveFinanzasPopupUser(finalTen[0]);
     setFirstPresenterRevealed(true);
 
-    // Synchronize 5-min timer for presenter #1
+    // Keep timer paused at 5:00 until all 10 participants complete the waiting room
     const sessionStartKey = `finanzas_active_session_start_${effectiveTargetSessionId}`;
     localStorage.setItem(sessionStartKey, String(Date.now()));
     setFinanzasTimers({
       [finalTen[0].id]: 300
     });
-    setFinanzasTimerActive({
-      [finalTen[0].id]: true
-    });
+    setFinanzasTimerActive({});
 
     // Notify user of their exact arrival position
     setSystemVoiceNotification({
       show: true,
       message: is10EuroStreetwear
-        ? `🎉 ¡Inscripción y Pago Confirmados! Has accedido a Round Streetwear & Urban con REF: 2.`
-        : `🎉 ¡Inscripción y Pago Confirmados! Adriana Lima asignada a la posición #${arrivalPositionNumber} de 10 por orden de llegada.`
+        ? `🎉 ¡Inscripción y Pago Confirmados! Esperando a que se completen los 10 participantes en la sala para iniciar la ronda.`
+        : `🎉 ¡Inscripción y Pago Confirmados! Posición #${arrivalPositionNumber} de 10. La ronda empezará cuando estén los 10 participantes en sala.`
     });
     setTimeout(() => {
       setSystemVoiceNotification(prev => ({ ...prev, show: false }));
     }, 8000);
 
-    // Immediately cancel any speech
+    // Immediately cancel any speech while waiting in the 10-participant waiting room
     if ('speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
       } catch (e) {}
     }
 
-    // Trigger gathering modal (identical to SessionSimulator.tsx / page z.png)
+    // Trigger gathering modal (identical to SessionSimulator.tsx / page z.png) — round does NOT start until 10/10 join
     setGatheringSessionTitle(targetSession?.title || (fee === 10 ? 'Round STREETWEAR & URBAN' : 'Mesa de Inversión'));
     setGatheringSessionFee(fee);
     setGatheringSessionRef(is10EuroStreetwear ? 'REF: 2' : getFinanzasRoundRef(targetSession, resolvedSessionIndex));
     setGatheringParticipantsList(finalTen);
     setShowFinanzasInscriptionInChannel(false);
-    if (fee === 1000 || targetSession?.entryFee === 1000) {
-      setShowParticipantsGatheringModal(false);
-      setShowVotingProjectsModal(false);
-      setShowFinanzasResults(false);
-      setShowFinanzasRecount(false);
-    } else {
-      setShowParticipantsGatheringModal(true);
-    }
+    setShowVotingProjectsModal(false);
+    setShowFinanzasResults(false);
+    setShowFinanzasRecount(false);
+    setShowParticipantsGatheringModal(true);
 
     // Audio confirmation tone
     try {
@@ -5514,6 +5575,10 @@ export default function CastingLiveSection({
       setUserPaidSessions({});
       setUserParticipantSlotIndex(null);
       setSelectedArrivalSlot(null);
+      hasVotedToUnlockResultsRef.current = false;
+      try {
+        localStorage.removeItem('finanzas_results_unlocked_by_vote_v1');
+      } catch (e) {}
       setIsContestPendingClose(false);
       setShowFinanzasResults(false);
       setCompletedSessionToDisplay(null);
@@ -7408,8 +7473,11 @@ export default function CastingLiveSection({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPresenterCameraBrowserFullscreen, isPresenterCameraFullscreen, isWatchingPresenterCamera]);
 
-  // Centralized redirect function to scrutiny & vote recount page
+  // Centralized redirect function to scrutiny & vote recount page — strictly gated by user vote
   const triggerScrutinyAndRecount = () => {
+    if (!hasVotedToUnlockResultsRef.current && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') !== 'true') {
+      return;
+    }
     setShowVotingProjectsModal(false);
     setShowFinanzasInscriptionInChannel(false);
     setShowProjectDetailsInPopup(false);
@@ -7458,7 +7526,7 @@ export default function CastingLiveSection({
   // - 10 final minutes (600s, from 50:00 to 60:00) for deciding and voting on projects.
   // - Runs continuously in the background even if navigating through other tabs or buttons.
   useEffect(() => {
-    if (showFinanzasResults || showFinanzasRecount) return;
+    if (showFinanzasResults || showFinanzasRecount || showParticipantsGatheringModal) return;
 
     const activeSessionId = currentFinanzasSession?.id || 'sess-trabajadores-1';
     const sessionStartKey = `finanzas_active_session_start_${activeSessionId}`;
@@ -7621,12 +7689,9 @@ export default function CastingLiveSection({
         }
 
       } else {
-        // --- PHASE 3: 60 MINUTES COMPLETED (10-minute voting countdown finished!) ---
+        // --- PHASE 3: 60 MINUTES COMPLETED — hold at 00:00 without auto-redirecting; user must vote for a project to reach results ---
         setIsVotingPhaseActive(true);
         setVotingPhaseTimer(0);
-        if (isCurrentUserParticipatingInCurrentSession) {
-          triggerScrutinyAndRecount();
-        }
       }
     };
 
@@ -7634,14 +7699,9 @@ export default function CastingLiveSection({
     updateSessionTimeline();
     const interval = setInterval(updateSessionTimeline, 1000);
     return () => clearInterval(interval);
-  }, [currentFinanzasSession?.id, showFinanzasResults, showFinanzasRecount, finanzasMuted, finanzasVolume, isCurrentUserParticipatingInCurrentSession]);
+  }, [currentFinanzasSession?.id, showFinanzasResults, showFinanzasRecount, showParticipantsGatheringModal, finanzasMuted, finanzasVolume, isCurrentUserParticipatingInCurrentSession]);
 
-  // Watcher: automatically redirect to scrutiny & vote recount page when voting timer hits 0 (only when NOT on the voting projects modal)
-  useEffect(() => {
-    if (isVotingPhaseActive && isCurrentUserParticipatingInCurrentSession && votingPhaseTimer <= 0 && !showFinanzasRecount && !showFinanzasResults && !showVotingProjectsModal) {
-      triggerScrutinyAndRecount();
-    }
-  }, [isVotingPhaseActive, isCurrentUserParticipatingInCurrentSession, votingPhaseTimer, showFinanzasRecount, showFinanzasResults, showVotingProjectsModal]);
+  // 🛑 No auto-redirect on timer 0: the ONLY way to reach results (image.png) is by voting for a project via handleVoteForProject.
 
   // 10-minute countdown timer for voting modal; holds at 00:00 without auto-redirecting so user must click "VOTAR POR ESTE PROYECTO (ALESSIA)"
   useEffect(() => {
@@ -7673,42 +7733,36 @@ export default function CastingLiveSection({
   };
 
   const handleVoteForProject = (user: { id: string; name: string; username: string; avatar: string; role: string }) => {
-    const initialDefault = user.id === 'f-1' ? 3 : user.id === 'f-2' ? 2 : (user.id === 'f-3' || user.id === 'f-4' || user.id === 'f-5' || user.id === 'f-10' || user.id === 'user') ? 1 : 0;
-    const currentVal = finanzasVotes[user.id] ?? initialDefault;
-    const updatedVotes = { ...finanzasVotes, [user.id]: currentVal + 1 };
-    setFinanzasVotes(updatedVotes);
-    localStorage.setItem('finanzas_project_votes', JSON.stringify(updatedVotes));
-
-    const isAlessiaProject =
-      user.id === 'f-1' ||
-      (user.name || '').toLowerCase().includes('alessia') ||
-      (user.username || '').toLowerCase().includes('alessia');
-
-    if (!isAlessiaProject) {
-      // Only "VOTAR POR ESTE PROYECTO (ALESSIA)" transitions out of the voting page toward Final Results
-      const currentVoters = Array.isArray(finanzasVotedVoterIds) ? finanzasVotedVoterIds : [];
-      const updatedVoters = Array.from(new Set([...currentVoters, 'user']));
-      setFinanzasVotedVoterIds(updatedVoters);
-      localStorage.setItem('finanzas_voted_voter_ids_v2', JSON.stringify(updatedVoters));
-
+    if (!canVoteInCurrentRound) {
       setSystemVoiceNotification({
         show: true,
-        message: `🗳️ ¡Voto por ${user.name} registrado! Haz clic en "Votar por este proyecto (Alessia)" para ir a los resultados finales.`
+        message: '🔒 Debes inscribirte, pagar esta ronda y subir un proyecto antes de poder votar.'
       });
-
       setTimeout(() => {
         setSystemVoiceNotification(prev => ({ ...prev, show: false }));
       }, 4000);
       return;
     }
 
-    // Complete voters tracking list up to 10/10 so the round proceeds immediately to scrutiny & final results
+    const initialDefault = user.id === 'f-1' ? 3 : user.id === 'f-2' ? 2 : (user.id === 'f-3' || user.id === 'f-4' || user.id === 'f-5' || user.id === 'f-10' || user.id === 'user') ? 1 : 0;
+    const currentVal = finanzasVotes[user.id] ?? initialDefault;
+    const updatedVotes = { ...finanzasVotes, [user.id]: currentVal + 1 };
+    setFinanzasVotes(updatedVotes);
+    localStorage.setItem('finanzas_project_votes', JSON.stringify(updatedVotes));
+
+    // Complete voters tracking list up to 10/10 so voting for ANY participant (Alessia, Gisele, or any other user) proceeds immediately to scrutiny & final results
     const all10ParticipantIds = ['user', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'f-7', 'f-8', 'f-9'];
     const currentVoters = Array.isArray(finanzasVotedVoterIds) ? finanzasVotedVoterIds : [];
     const updatedVoters = Array.from(new Set([...currentVoters, ...all10ParticipantIds]));
     setFinanzasVotedVoterIds(updatedVoters);
     localStorage.setItem('finanzas_voted_voter_ids_v2', JSON.stringify(updatedVoters));
 
+    setEnlargedWindowUser(null);
+    setIsTopControlsMenuHovered(false);
+    setIsWatchingPresenterCamera(false);
+    setIsPresenterCameraFullscreen(false);
+    setIsPresenterCameraBrowserFullscreen(false);
+    setIsUserLiveStreamingWithCamera(false);
     setActiveFinanzasPopupUser(null);
     setFullscreenFinanzasUser(null);
     setDetailProjectUser(null);
@@ -7716,25 +7770,28 @@ export default function CastingLiveSection({
     setShowVotingProjectsModal(false);
     setShowFinanzasInscriptionInChannel(false);
 
-    // Clear any stale pending-close lock so the recount & scrutiny page renders before final results
+    // Unlock final results strictly because the user voted for a project and go DIRECTLY to Final Results
+    hasVotedToUnlockResultsRef.current = true;
     try {
-      localStorage.removeItem('finanzas_contest_pending_close');
+      localStorage.setItem('finanzas_results_unlocked_by_vote_v1', 'true');
+      localStorage.setItem('finanzas_contest_pending_close', 'true');
+      window.dispatchEvent(new CustomEvent('close-presenter-live-camera'));
     } catch (e) {}
-    setIsContestPendingClose(false);
+    setIsContestPendingClose(true);
 
     const sessionData = buildFinanzasCompletedSession(updatedVotes);
     setCompletedSessionToDisplay(sessionData);
 
-    // Redirect immediately to the Recount & Scrutiny page, which automatically transitions to Final Results
-    setScrutinyVotesCount(7);
-    setScrutinySeconds(Math.round(3000 * ((10 - 7) / 9)));
+    // Show Final Results directly without reopening the enlarged participant window or waiting on recount
+    setScrutinyVotesCount(10);
+    setScrutinySeconds(0);
     setSelectedCategoryFilter('Finanzas');
-    setShowFinanzasResults(false);
-    setShowFinanzasRecount(true);
+    setShowFinanzasRecount(false);
+    setShowFinanzasResults(true);
 
     setSystemVoiceNotification({
       show: true,
-      message: `🗳️ ¡Voto por ${user.name} registrado! Redirigiendo al recuento y escrutinio...`
+      message: `🗳️ ¡Voto por ${user.name} registrado! Mostrando los resultados finales...`
     });
 
     setTimeout(() => {
@@ -9686,7 +9743,6 @@ export default function CastingLiveSection({
   }, [userRankingVideos]);
 
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(true);
-  const [showMoreDropdown, setShowMoreDropdown] = useState(false);
   const [showGeneralSettingsAccordion, setShowGeneralSettingsAccordion] = useState(false);
 
   // --- Creation Choice Modal & Reel Configuration States ---
@@ -10316,27 +10372,31 @@ export default function CastingLiveSection({
       localStorage.removeItem('came_from_results_podium');
       setSelectedInvestorStore(null);
       setShowTikTokShop(false);
-      let sessionData = null;
-      const backupStr = localStorage.getItem('podium_session_backup');
-      if (backupStr) {
-        try {
-          sessionData = JSON.parse(backupStr);
-        } catch (e) {
-          console.error(e);
+      if (hasVotedToUnlockResultsRef.current || localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') {
+        let sessionData = null;
+        const backupStr = localStorage.getItem('podium_session_backup');
+        if (backupStr) {
+          try {
+            sessionData = JSON.parse(backupStr);
+          } catch (e) {
+            console.error(e);
+          }
         }
+        if (!sessionData) {
+          sessionData = buildFinanzasCompletedSession(finanzasVotes);
+        }
+        setCompletedSessionToDisplay(sessionData);
+        setShowFinanzasResults(true);
       }
-      if (!sessionData) {
-        sessionData = buildFinanzasCompletedSession(finanzasVotes);
-      }
-      setCompletedSessionToDisplay(sessionData);
-      setShowFinanzasResults(true);
       return true;
     }
     if (localStorage.getItem('came_from_finanzas') === 'true') {
       localStorage.removeItem('came_from_finanzas');
       setSelectedInvestorStore(null);
       setShowTikTokShop(false);
-      setShowFinanzasResults(true);
+      if (hasVotedToUnlockResultsRef.current || localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') {
+        setShowFinanzasResults(true);
+      }
       return true;
     }
     if (showTikTokShop) {
@@ -12779,7 +12839,6 @@ export default function CastingLiveSection({
     setShowLiveToolsModal(false);
     setShowEffectsModal(false);
     setShowCreatorStudio(false);
-    setShowMoreDropdown(false);
 
     // FIRST PRIORITY: If user belongs to accountsQueSigues (all accounts followed from sidebar z.png),
     // always open the exact TikTok creator profile (renderTikTokProfile) just like victorgraciaweb (image.png)
@@ -16667,18 +16726,20 @@ export default function CastingLiveSection({
 
           {/* Bloque 5: Botones de Acción */}
           <div className="space-y-2 pt-1 pb-6">
-            <button
-              type="button"
-              id="btn-votar-desde-proyecto-dinamico"
-              onClick={() => {
-                handleVoteForProject(targetUser);
-                setShowProjectDetailsInPopup(false);
-              }}
-              className="w-full bg-white hover:bg-pink-50/60 active:scale-95 text-slate-900 font-black py-3.5 px-4 rounded-xl shadow-xs transition duration-150 flex items-center justify-center gap-2 cursor-pointer border-2 border-pink-500 hover:border-pink-600 text-xs sm:text-sm uppercase tracking-wider font-sans"
-            >
-              <span className="text-base">🗳️</span>
-              <span>{isUserVoted ? `✓ YA HAS VOTADO POR ${firstName.toUpperCase()} (AÑADIR OTRO VOTO)` : `VOTAR POR ESTE PROYECTO (${firstName.toUpperCase()})`}</span>
-            </button>
+            {canVoteInCurrentRound && (
+              <button
+                type="button"
+                id="btn-votar-desde-proyecto-dinamico"
+                onClick={() => {
+                  handleVoteForProject(targetUser);
+                  setShowProjectDetailsInPopup(false);
+                }}
+                className="w-full bg-white hover:bg-pink-50/60 active:scale-95 text-slate-900 font-black py-3.5 px-4 rounded-xl shadow-xs transition duration-150 flex items-center justify-center gap-2 cursor-pointer border-2 border-pink-500 hover:border-pink-600 text-xs sm:text-sm uppercase tracking-wider font-sans"
+              >
+                <span className="text-base">🗳️</span>
+                <span>{isUserVoted ? `✓ YA HAS VOTADO POR ${firstName.toUpperCase()} (AÑADIR OTRO VOTO)` : `VOTAR POR ESTE PROYECTO (${firstName.toUpperCase()})`}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -16769,11 +16830,6 @@ export default function CastingLiveSection({
               <div className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-[#fe2c55] text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider font-mono">
                 <span>💼 MESA DE VOTACIÓN FINANCIERA</span>
               </div>
-              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900 border border-rose-500/80 text-white font-mono text-[10px] sm:text-[10.5px] font-black shadow-xs">
-                <span className="text-rose-400">⏱️</span>
-                <span className="text-[9px] sm:text-[9.5px] text-slate-300 uppercase font-sans font-bold">Votación (10 min):</span>
-                <span className="text-emerald-400 font-black">{formattedVotingTimer}</span>
-              </div>
               <span className="bg-emerald-50 text-emerald-700 border border-emerald-300 px-2 py-0.5 rounded-full text-[9px] sm:text-[9.5px] font-black font-mono">
                 {finanzasVotedVoterIds.length}/10 votos emitidos
               </span>
@@ -16839,13 +16895,10 @@ export default function CastingLiveSection({
         </div>
 
         {/* Centered phrase with clear separation from the contents above */}
-        <div className="pt-3 pb-1 px-3 sm:px-4 w-full flex flex-col items-center justify-center text-center gap-1 shrink-0 bg-white">
+        <div className="pt-3 pb-2 px-3 sm:px-4 w-full flex flex-col items-center justify-center text-center gap-1 shrink-0 bg-white">
           <h3 className="text-base sm:text-lg font-black text-slate-900 tracking-tight text-center m-0">
             Proyectos de los Participantes
           </h3>
-          <span className="text-[11px] sm:text-xs font-bold text-[#fe2c55] uppercase tracking-wide">
-            🗳️ Tienen 10 minutos para votar todos los participantes
-          </span>
         </div>
 
         {/* Dos filas horizontales de 5 participantes en tamaño adaptado al canal */}
@@ -17029,19 +17082,21 @@ export default function CastingLiveSection({
               </div>
             </div>
 
-            {/* Action Buttons: Vote for Selected Project & View Full Project */}
+            {/* Action Buttons: Vote for Selected Project (only if user paid & enrolled in this round) & View Full Project */}
             <div className="pt-1 flex flex-col gap-2">
-              <button
-                type="button"
-                id="btn-votar-por-proyecto-elegido"
-                onClick={() => {
-                  handleVoteForProject(currentUser);
-                }}
-                className="w-full bg-white hover:bg-pink-50/60 active:scale-[0.99] text-slate-900 font-black py-3.5 px-4 rounded-xl shadow-xs transition duration-150 flex items-center justify-center gap-2 cursor-pointer border-2 border-pink-500 hover:border-pink-600 text-xs sm:text-sm uppercase tracking-wider font-sans"
-              >
-                <span className="text-base">🗳️</span>
-                <span>VOTAR POR ESTE PROYECTO ({currentUser.name.split(' ')[0]})</span>
-              </button>
+              {canVoteInCurrentRound && (
+                <button
+                  type="button"
+                  id="btn-votar-por-proyecto-elegido"
+                  onClick={() => {
+                    handleVoteForProject(currentUser);
+                  }}
+                  className="w-full bg-white hover:bg-pink-50/60 active:scale-[0.99] text-slate-900 font-black py-3.5 px-4 rounded-xl shadow-xs transition duration-150 flex items-center justify-center gap-2 cursor-pointer border-2 border-pink-500 hover:border-pink-600 text-xs sm:text-sm uppercase tracking-wider font-sans"
+                >
+                  <span className="text-base">🗳️</span>
+                  <span>VOTAR POR ESTE PROYECTO ({currentUser.name.split(' ')[0]})</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -17356,6 +17411,10 @@ export default function CastingLiveSection({
             setCompletedSessionToDisplay={(session) => {
               setCompletedSessionToDisplay(session);
               if (!session) {
+                hasVotedToUnlockResultsRef.current = false;
+                try {
+                  localStorage.removeItem('finanzas_results_unlocked_by_vote_v1');
+                } catch (e) {}
                 setShowFinanzasResults(false);
                 setShowFinanzasRecount(false);
                 setShowProjectDetailsInPopup(false);
@@ -17365,6 +17424,7 @@ export default function CastingLiveSection({
               }
             }}
             onFinishParticipationSession={() => {
+              hasVotedToUnlockResultsRef.current = false;
               setShowFinanzasResults(false);
               setCompletedSessionToDisplay(null);
               setShowFinanzasRecount(false);
@@ -17376,6 +17436,7 @@ export default function CastingLiveSection({
               setActiveFinanzasPopupUser(null);
               try {
                 localStorage.removeItem('finanzas_contest_pending_close');
+                localStorage.removeItem('finanzas_results_unlocked_by_vote_v1');
                 window.dispatchEvent(new CustomEvent('finanzas-contest-closed'));
               } catch (e) {}
               setIsContestPendingClose(false);
@@ -24954,27 +25015,31 @@ try {
                             localStorage.removeItem('came_from_results_podium');
                             setSelectedInvestorStore(null);
                             setShowTikTokShop(false);
-                            let sessionData = null;
-                            const backupStr = localStorage.getItem('podium_session_backup');
-                            if (backupStr) {
-                              try {
-                                sessionData = JSON.parse(backupStr);
-                              } catch (e) {
-                                console.error(e);
+                            if (hasVotedToUnlockResultsRef.current || localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') {
+                              let sessionData = null;
+                              const backupStr = localStorage.getItem('podium_session_backup');
+                              if (backupStr) {
+                                try {
+                                  sessionData = JSON.parse(backupStr);
+                                } catch (e) {
+                                  console.error(e);
+                                }
                               }
+                              if (!sessionData) {
+                                sessionData = buildFinanzasCompletedSession(finanzasVotes);
+                              }
+                              setCompletedSessionToDisplay(sessionData);
+                              setShowFinanzasResults(true);
                             }
-                            if (!sessionData) {
-                              sessionData = buildFinanzasCompletedSession(finanzasVotes);
-                            }
-                            setCompletedSessionToDisplay(sessionData);
-                            setShowFinanzasResults(true);
                             return;
                           }
                           if (localStorage.getItem('came_from_finanzas') === 'true') {
                             localStorage.removeItem('came_from_finanzas');
                             setSelectedInvestorStore(null);
                             setShowTikTokShop(false);
-                            setShowFinanzasResults(true);
+                            if (hasVotedToUnlockResultsRef.current || localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') {
+                              setShowFinanzasResults(true);
+                            }
                             return;
                           }
                           if (localStorage.getItem('selectedLiveModel_shopDirect') === 'true') {
@@ -29079,61 +29144,6 @@ try {
             </span>
           </div>
         </button>
-
-        {/* 7. MÁS */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setShowMoreDropdown(!showMoreDropdown)}
-            className={`w-full flex items-center justify-between px-3.5 py-3 sm:px-4 sm:py-3.5 bg-white hover:bg-slate-50 border rounded-2xl shadow-2xs transition-all text-left cursor-pointer group ${
-              showMoreDropdown ? 'border-slate-400 bg-slate-50' : 'border-slate-200/90 hover:border-slate-300'
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <MoreHorizontal className="w-4.5 h-4.5 text-slate-600 stroke-[2]" />
-              <span className="text-[12px] font-black uppercase tracking-wide font-sans text-slate-850">
-                MÁS
-              </span>
-            </div>
-          </button>
-
-          {showMoreDropdown && (
-            <div className="absolute left-0 bottom-full mb-3 w-72 bg-white border border-slate-200 shadow-xl rounded-2xl p-3 z-[99] animate-fade-in space-y-2 text-slate-800 font-sans">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 mb-1">
-                <span className="text-sm font-extrabold text-slate-900 tracking-tight">Opciones Adicionales</span>
-                <button 
-                  type="button"
-                  onClick={() => setShowMoreDropdown(false)}
-                  className="text-slate-400 hover:text-slate-700 text-xs font-bold p-1 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-              <button 
-                type="button"
-                onClick={() => {
-                  setShowMoreDropdown(false);
-                  setShowCreateBroadcastModal(true);
-                }}
-                className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-xs font-bold text-slate-700 text-left transition"
-              >
-                <Tv className="w-4 h-4 text-rose-500" />
-                <span>Emitir en Directo</span>
-              </button>
-              <button 
-                type="button"
-                onClick={() => {
-                  setShowMoreDropdown(false);
-                  setShowUploadModal(true);
-                }}
-                className="w-full flex items-center gap-2.5 p-2 rounded-xl hover:bg-slate-50 text-xs font-bold text-slate-700 text-left transition"
-              >
-                <Plus className="w-4 h-4 text-indigo-500" />
-                <span>Publicar Contenido</span>
-              </button>
-            </div>
-          )}
-        </div>
       </div>
     );
   };
@@ -32905,28 +32915,6 @@ try {
                   EN DIRECTO
                 </span>
               </div>
-
-              {/* Buscar input bar */}
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input 
-                  type="text" 
-                  placeholder="Buscar canales en vivo" 
-                  value={searchTerm} 
-                  onChange={(e) => {
-                    setSearchTerm(e.target.value);
-                  }} 
-                  className="w-full bg-slate-100 hover:bg-slate-200/80 focus:bg-white text-xs text-slate-800 rounded-full pl-9 pr-4 py-2 border border-transparent focus:border-red-500 focus:outline-none transition-all font-medium placeholder-slate-400" 
-                />
-                {searchTerm && (
-                  <button 
-                    onClick={() => setSearchTerm('')} 
-                    className="absolute right-3 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                  >
-                    ✕
-                  </button>
-                )}
-              </div>
             </div>
 
             {/* Core Sidebar buttons from image.png */}
@@ -33046,29 +33034,6 @@ try {
               <span className="text-[7.5px] font-black text-white bg-[#0f172a] px-1.5 py-0.5 rounded md:self-start mt-2 inline-block uppercase tracking-wider">
                 Fashion Feed
               </span>
-            </div>
-
-            {/* Buscar input bar from the capture */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input 
-                type="text"
-                placeholder="Buscar por nombre o @usuario"
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setActiveVideoIndex(0); // Reset index while searching
-                }}
-                className="w-full bg-slate-100 hover:bg-slate-200/80 focus:bg-white text-xs text-slate-800 rounded-full pl-9 pr-4 py-2 border border-transparent focus:border-red-500 focus:outline-none transition-all font-medium placeholder-slate-400"
-              />
-              {searchTerm && (
-                <button 
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-3 top-2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                >
-                  ✕
-                </button>
-              )}
             </div>
           </div>
 
@@ -33239,7 +33204,11 @@ try {
       {/* 🎬 CENTER COLUMN: Standard vertical Video Wall with playback, overlays, and controls */}
       <main 
         ref={feedContainerRef}
-        className="flex-1 bg-white flex flex-col items-center justify-start p-0 px-0 relative w-full max-w-full min-w-0 overflow-x-hidden mobile-snap-container pb-0 max-md:pb-0 min-h-0 max-md:h-full max-md:overflow-hidden"
+        className={`flex-1 bg-white flex flex-col items-center justify-start p-0 relative w-full max-w-full min-w-0 overflow-x-hidden mobile-snap-container pb-0 max-md:pb-0 min-h-0 max-md:h-full max-md:overflow-hidden ${
+          !viewingTikTokProfileUsername && activeSubTab !== 'explorar'
+            ? 'xl:pr-[160px] min-[1440px]:pr-[260px] 2xl:pr-[340px] min-[1720px]:pr-[420px] min-[1840px]:pr-[500px]'
+            : ''
+        }`}
       >
 
         {viewingTikTokProfileUsername ? (
@@ -33494,6 +33463,7 @@ try {
                   renderVotingProjectsContent={renderSingleProjectSlider}
                   setShowVotingProjectsModal={setShowVotingProjectsModal}
                   setVotingProjectSlideIndex={setVotingProjectSlideIndex}
+                  showParticipantsGatheringModal={showParticipantsGatheringModal}
                   setShowParticipantsGatheringModal={setShowParticipantsGatheringModal}
                   onExecutePaymentAndJoinSession={(session: any) => handleExecutePaymentAndJoinSession(undefined, session?.entryFee || 10, targetUserArrivalSlot, session)}
                   setDetailProjectUser={setDetailProjectUser}
@@ -36053,7 +36023,7 @@ try {
                       >
                         {renderSingleProjectSlider()}
                       </div>
-                    ) : (showFinanzasResults || isContestPendingClose || (typeof window !== 'undefined' && localStorage.getItem('finanzas_contest_pending_close') === 'true')) ? (
+                    ) : ((hasVotedToUnlockResultsRef.current || (typeof window !== 'undefined' && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true')) && (showFinanzasResults || isContestPendingClose || (typeof window !== 'undefined' && localStorage.getItem('finanzas_contest_pending_close') === 'true'))) ? (
                       renderFinanzasResultsContent()
                     ) : showFinanzasInscriptionInChannel ? (
                       (() => {
@@ -37134,13 +37104,12 @@ try {
                                                   message: '⚡ Cuenta atrás acelerada a 2 segundos para verificar la redirección a escrutinio...'
                                                 });
                                               } else {
-                                                // Instant redirect to scrutiny and vote recount
-                                                localStorage.setItem(sessionStartKey, String(now - (3600 * 1000)));
-                                                setVotingPhaseTimer(0);
-                                                triggerScrutinyAndRecount();
+                                                // Open voting projects modal so the user must vote for a project to reach results
+                                                setShowVotingProjectsModal(true);
+                                                setVotingProjectSlideIndex(0);
                                               }
                                             }}
-                                            title="Cuenta atrás de 10 minutos (Clic para acelerar o redirigir directamente al escrutinio y recuento)"
+                                            title="Cuenta atrás de 10 minutos para votar por un proyecto"
                                             className="bg-white hover:bg-slate-100 text-[#0c1222] font-mono text-xl sm:text-2xl font-black px-3 sm:px-4 py-1 sm:py-1.5 rounded-2xl tracking-wider shadow-lg border border-slate-200 cursor-pointer transition active:scale-95 select-none shrink-0"
                                           >
                                             {formattedVotingTimer}
@@ -37173,20 +37142,22 @@ try {
                                         </div>
                                       </div>
 
-                                      {/* Actions during voting phase: Votar Proyectos and LIVE (Strictly matching image.png) */}
+                                      {/* Actions during voting phase: Votar Proyectos (only if paid/enrolled in round) and LIVE */}
                                       <div className="mt-2.5 w-full flex flex-col gap-2 box-border">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setShowVotingProjectsModal(true);
-                                            setVotingProjectSlideIndex(0);
-                                          }}
-                                          className="w-full bg-white hover:bg-slate-100 text-slate-950 font-black text-xs sm:text-sm py-2.5 sm:py-3 px-4 rounded-2xl uppercase tracking-wider transition active:scale-95 shadow-md border border-slate-200 flex items-center justify-center gap-2 cursor-pointer box-border"
-                                          id="btn-votar-proyectos-countdown-z"
-                                        >
-                                          <span className="text-base">📁</span>
-                                          <span>VOTAR PROYECTOS</span>
-                                        </button>
+                                        {canVoteInCurrentRound && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setShowVotingProjectsModal(true);
+                                              setVotingProjectSlideIndex(0);
+                                            }}
+                                            className="w-full bg-white hover:bg-slate-100 text-slate-950 font-black text-xs sm:text-sm py-2.5 sm:py-3 px-4 rounded-2xl uppercase tracking-wider transition active:scale-95 shadow-md border border-slate-200 flex items-center justify-center gap-2 cursor-pointer box-border"
+                                            id="btn-votar-proyectos-countdown-z"
+                                          >
+                                            <span className="text-base">📁</span>
+                                            <span>VOTAR PROYECTOS</span>
+                                          </button>
+                                        )}
 
                                         <button
                                           type="button"
@@ -37421,11 +37392,15 @@ try {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        const isPendingClose = 
-                                          isContestPendingClose || 
-                                          localStorage.getItem('finanzas_contest_pending_close') === 'true' || 
-                                          showFinanzasResults || 
-                                          Boolean(completedSessionToDisplay);
+                                        const isUnlockedByVote =
+                                          hasVotedToUnlockResultsRef.current ||
+                                          localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true';
+                                        const isPendingClose =
+                                          isUnlockedByVote && (
+                                            isContestPendingClose ||
+                                            localStorage.getItem('finanzas_contest_pending_close') === 'true' ||
+                                            showFinanzasResults
+                                          );
 
                                         if (isPendingClose) {
                                           setShowFinanzasResults(true);
@@ -39432,12 +39407,13 @@ try {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    triggerScrutinyAndRecount();
+                                    setShowVotingProjectsModal(true);
+                                    setVotingProjectSlideIndex(0);
                                   }}
                                   className="w-full bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 font-black py-2 px-3 rounded-xl text-[10px] uppercase tracking-wider transition active:scale-95 cursor-pointer border-0 shadow-lg flex items-center justify-center gap-1.5 font-sans mt-0.5"
                                 >
                                   <span>🗳️</span>
-                                  <span>Ir a Escrutinio y Recuento de Votaciones</span>
+                                  <span>Votar por un Proyecto</span>
                                 </button>
                               </div>
                             ) : joinedPresenterIds.length < 10 ? (

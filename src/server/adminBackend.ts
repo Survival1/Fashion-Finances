@@ -332,12 +332,348 @@ export function sanitizeAdminMediaUrl(url?: string): string {
   return '';
 }
 
+export type AdminPermissionAction = 'read' | 'create' | 'edit' | 'delete';
+
+export type AdminModuleKey =
+  | 'dashboard'
+  | 'users'
+  | 'models'
+  | 'projects_rounds'
+  | 'videos'
+  | 'chat'
+  | 'content'
+  | 'moderation'
+  | 'payments'
+  | 'commissions_profits'
+  | 'votes'
+  | 'first100'
+  | 'config'
+  | 'audit'
+  | 'roles_permissions';
+
+export type AdminPermissionMatrix = Record<AdminModuleKey, Record<AdminPermissionAction, boolean>>;
+
+export interface AdminModuleCatalogItem {
+  key: AdminModuleKey;
+  label: string;
+  group: 'Operaciones' | 'Finanzas' | 'Sistema';
+  description: string;
+  critical?: boolean;
+}
+
+export const ADMIN_MODULE_CATALOG: AdminModuleCatalogItem[] = [
+  { key: 'dashboard', label: 'Panel Principal', group: 'Operaciones', description: 'Vista general de actividad y métricas de plataforma.' },
+  { key: 'users', label: 'Gestión de Usuarios', group: 'Operaciones', description: 'Directorio, perfiles, edición, suspensiones y altas.' },
+  { key: 'models', label: 'Gestión de Modelos', group: 'Operaciones', description: 'Directorio y verificación de modelos registrados.' },
+  { key: 'projects_rounds', label: 'Proyectos y Rondas', group: 'Operaciones', description: 'Revisión de propuestas, estados y rondas de financiación.' },
+  { key: 'videos', label: 'Gestión de Vídeos', group: 'Operaciones', description: 'Reproducción, aprobación, rechazo y retirada de vídeos.' },
+  { key: 'chat', label: 'Gestión de Chat', group: 'Operaciones', description: 'Supervisión de conversaciones, denuncias y bloqueos de chat.' },
+  { key: 'content', label: 'Contenido y Avisos', group: 'Operaciones', description: 'Publicación de avisos masivos, incidencias y soporte.' },
+  { key: 'moderation', label: 'Moderación General', group: 'Operaciones', description: 'Gestión de reportes, alertas y control de abuso.' },
+  { key: 'payments', label: 'Gestión de Pagos y Transacciones', group: 'Finanzas', description: 'Custodia Escrow, flujos de pago y movimientos económicos.', critical: true },
+  { key: 'commissions_profits', label: 'Comisiones y Beneficios', group: 'Finanzas', description: 'Reparto 10%/10%/80%, ingresos y estadísticas económicas.', critical: true },
+  { key: 'votes', label: 'Registro de Votos', group: 'Operaciones', description: 'Votos sincronizados de Para Ti, Live y Rondas.' },
+  { key: 'first100', label: 'The First 100', group: 'Finanzas', description: 'Plazas de fundadores, reservas y liberaciones Escrow.', critical: true },
+  { key: 'config', label: 'Configuración Crítica', group: 'Sistema', description: 'Reglas globales, modo mantenimiento y cuotas de rondas.', critical: true },
+  { key: 'audit', label: 'Auditoría (Logs)', group: 'Sistema', description: 'Consulta de pista forense e historial de acciones.' },
+  { key: 'roles_permissions', label: 'Roles y Permisos', group: 'Sistema', description: 'Administración de roles, cuentas admin y privilegios.', critical: true }
+];
+
+export const ADMIN_MODULE_KEYS: AdminModuleKey[] = ADMIN_MODULE_CATALOG.map((m) => m.key);
+export const ADMIN_PERMISSION_ACTIONS: AdminPermissionAction[] = ['read', 'create', 'edit', 'delete'];
+
+export function createEmptyPermissionMatrix(): AdminPermissionMatrix {
+  const matrix = {} as AdminPermissionMatrix;
+  for (const mod of ADMIN_MODULE_KEYS) {
+    matrix[mod] = { read: false, create: false, edit: false, delete: false };
+  }
+  return matrix;
+}
+
+export function createFullPermissionMatrix(): AdminPermissionMatrix {
+  const matrix = {} as AdminPermissionMatrix;
+  for (const mod of ADMIN_MODULE_KEYS) {
+    matrix[mod] = { read: true, create: true, edit: true, delete: true };
+  }
+  return matrix;
+}
+
+export function sanitizePermissionMatrix(
+  input: any,
+  fallback?: AdminPermissionMatrix
+): AdminPermissionMatrix {
+  const base = fallback ? JSON.parse(JSON.stringify(fallback)) : createEmptyPermissionMatrix();
+  if (!input || typeof input !== 'object') return base;
+  for (const mod of ADMIN_MODULE_KEYS) {
+    if (input[mod] && typeof input[mod] === 'object') {
+      for (const act of ADMIN_PERMISSION_ACTIONS) {
+        if (typeof input[mod][act] === 'boolean') {
+          base[mod][act] = input[mod][act];
+        }
+      }
+    }
+  }
+  return base;
+}
+
+export type AdminCustomPermissionOverrides = Partial<
+  Record<AdminModuleKey, Partial<Record<AdminPermissionAction, boolean>>>
+>;
+
+export function sanitizeCustomPermissionOverrides(input: any): AdminCustomPermissionOverrides {
+  const out: AdminCustomPermissionOverrides = {};
+  if (!input || typeof input !== 'object') return out;
+  for (const mod of ADMIN_MODULE_KEYS) {
+    if (input[mod] && typeof input[mod] === 'object') {
+      const modOverrides: Partial<Record<AdminPermissionAction, boolean>> = {};
+      let hasAny = false;
+      for (const act of ADMIN_PERMISSION_ACTIONS) {
+        if (typeof input[mod][act] === 'boolean') {
+          modOverrides[act] = input[mod][act];
+          hasAny = true;
+        }
+      }
+      if (hasAny) out[mod] = modOverrides;
+    }
+  }
+  return out;
+}
+
+export interface AdminRoleRecord {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  isSystem: boolean;
+  accentColor: 'rose' | 'indigo' | 'emerald' | 'amber' | 'slate';
+  permissions: AdminPermissionMatrix;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAccountRecord {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  avatar: string;
+  roleId: string;
+  roleSlug: string;
+  active: boolean;
+  customPermissions?: AdminCustomPermissionOverrides;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  lastAccessAt: string;
+  notes?: string;
+}
+
+export interface AdminAccessLogRecord {
+  id: string;
+  adminId: string;
+  adminName: string;
+  adminUsername: string;
+  roleSlug: string;
+  roleName: string;
+  module: string;
+  action: string;
+  endpoint: string;
+  status: 'granted' | 'denied';
+  reason?: string;
+  timestamp: string;
+}
+
+export interface AdminPermissionChangeLogRecord {
+  id: string;
+  timestamp: string;
+  actorId: string;
+  actorName: string;
+  actorUsername: string;
+  actorRole: string;
+  targetType: 'admin_account' | 'role';
+  targetId: string;
+  targetLabel: string;
+  changeType:
+    | 'create_admin'
+    | 'assign_role'
+    | 'update_permissions'
+    | 'revoke_permissions'
+    | 'toggle_status'
+    | 'delete_admin'
+    | 'create_role'
+    | 'update_role'
+    | 'delete_role';
+  summary: string;
+}
+
+export function getDefaultAdminRoles(): AdminRoleRecord[] {
+  const now = '2026-01-10T08:00:00.000Z';
+
+  const superPerms = createFullPermissionMatrix();
+
+  const modPerms = createEmptyPermissionMatrix();
+  modPerms.dashboard = { read: true, create: false, edit: false, delete: false };
+  modPerms.users = { read: true, create: true, edit: true, delete: false };
+  modPerms.models = { read: true, create: true, edit: true, delete: false };
+  modPerms.projects_rounds = { read: true, create: true, edit: true, delete: false };
+  modPerms.videos = { read: true, create: true, edit: true, delete: true };
+  modPerms.chat = { read: true, create: true, edit: true, delete: false };
+  modPerms.content = { read: true, create: true, edit: true, delete: true };
+  modPerms.moderation = { read: true, create: true, edit: true, delete: false };
+  modPerms.votes = { read: true, create: false, edit: false, delete: false };
+  modPerms.first100 = { read: true, create: false, edit: false, delete: false };
+  modPerms.audit = { read: true, create: false, edit: false, delete: false };
+  // Explicit zero access to payments, commissions_profits, config, roles_permissions
+
+  const finPerms = createEmptyPermissionMatrix();
+  finPerms.dashboard = { read: true, create: false, edit: false, delete: false };
+  finPerms.payments = { read: true, create: true, edit: true, delete: false };
+  finPerms.commissions_profits = { read: true, create: true, edit: true, delete: false };
+  finPerms.first100 = { read: true, create: false, edit: true, delete: false };
+  finPerms.projects_rounds = { read: true, create: false, edit: false, delete: false };
+  finPerms.users = { read: true, create: false, edit: false, delete: false };
+  finPerms.models = { read: true, create: false, edit: false, delete: false };
+  finPerms.content = { read: true, create: false, edit: false, delete: false };
+  finPerms.votes = { read: true, create: false, edit: false, delete: false };
+  finPerms.config = { read: true, create: false, edit: false, delete: false };
+  finPerms.audit = { read: true, create: false, edit: false, delete: false };
+  // Cannot modify users, videos, conversations, critical config or roles_permissions
+
+  return [
+    {
+      id: 'role-superadmin',
+      slug: 'superadmin',
+      name: 'Superadministrador',
+      description:
+        'Acceso completo a todos los módulos, configuraciones, usuarios, datos, operaciones financieras y permisos. Es el único rol autorizado para crear, modificar o eliminar roles y asignar privilegios administrativos.',
+      isSystem: true,
+      accentColor: 'rose',
+      permissions: superPerms,
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: 'role-moderator',
+      slug: 'moderator',
+      name: 'Moderador',
+      description:
+        'Acceso a Gestión de Usuarios, Gestión de Modelos, Gestión de Vídeos, Gestión de Chat, Proyectos y Rondas, Contenido y Avisos, y Moderación. Sin acceso a pagos, comisiones, beneficios ni configuraciones críticas.',
+      isSystem: true,
+      accentColor: 'indigo',
+      permissions: modPerms,
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: 'role-financial-supervisor',
+      slug: 'financial_supervisor',
+      name: 'Supervisor Financiero',
+      description:
+        'Acceso a Gestión de Pagos, Transacciones, Comisiones, Beneficios y estadísticas económicas. Puede consultar información general, pero no modificar usuarios, vídeos ni conversaciones.',
+      isSystem: true,
+      accentColor: 'emerald',
+      permissions: finPerms,
+      createdAt: now,
+      updatedAt: now
+    }
+  ];
+}
+
+export function getDefaultAdminAccounts(): AdminAccountRecord[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: 'adm-super-001',
+      name: 'Adriana Lima',
+      username: 'adrianalima',
+      email: 'vs.ernesto@gmail.com',
+      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      roleId: 'role-superadmin',
+      roleSlug: 'superadmin',
+      active: true,
+      customPermissions: {},
+      createdAt: '2025-01-10T08:00:00.000Z',
+      createdBy: 'Sistema Fashion Finances',
+      updatedAt: now,
+      lastAccessAt: now,
+      notes: 'Titular principal de la plataforma con control total de gobierno y seguridad.'
+    },
+    {
+      id: 'adm-mod-001',
+      name: 'Elena Navarro',
+      username: 'elena_mod',
+      email: 'moderacion@fashionfinances.com',
+      avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=200',
+      roleId: 'role-moderator',
+      roleSlug: 'moderator',
+      active: true,
+      customPermissions: {},
+      createdAt: '2026-02-01T10:30:00.000Z',
+      createdBy: 'Adriana Lima',
+      updatedAt: now,
+      lastAccessAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+      notes: 'Responsable de moderación de vídeos, chat, comunidad y validación de modelos.'
+    },
+    {
+      id: 'adm-fin-001',
+      name: 'Carlos Mendoza',
+      username: 'carlos_finanzas',
+      email: 'finanzas@fashionfinances.com',
+      avatar: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&q=80&w=200',
+      roleId: 'role-financial-supervisor',
+      roleSlug: 'financial_supervisor',
+      active: true,
+      customPermissions: {},
+      createdAt: '2026-02-12T09:00:00.000Z',
+      createdBy: 'Adriana Lima',
+      updatedAt: now,
+      lastAccessAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
+      notes: 'Auditoría de custodia Escrow, liquidaciones de rondas y comisiones 10%/10%/80%.'
+    }
+  ];
+}
+
+export function computeEffectivePermissions(
+  account: AdminAccountRecord | null | undefined,
+  role: AdminRoleRecord | null | undefined
+): AdminPermissionMatrix {
+  if (!account || !account.active || !role) {
+    return createEmptyPermissionMatrix();
+  }
+  if (role.slug === 'superadmin') {
+    return createFullPermissionMatrix();
+  }
+  const effective = sanitizePermissionMatrix(role.permissions);
+  const overrides = account.customPermissions || {};
+  for (const mod of ADMIN_MODULE_KEYS) {
+    // Non-superadmins can NEVER gain write/create/edit/delete privileges on roles_permissions
+    if (mod === 'roles_permissions') {
+      effective.roles_permissions = {
+        read: Boolean(role.permissions?.roles_permissions?.read && overrides.roles_permissions?.read !== false),
+        create: false,
+        edit: false,
+        delete: false
+      };
+      continue;
+    }
+    const modOverride = overrides[mod];
+    if (modOverride && typeof modOverride === 'object') {
+      for (const act of ADMIN_PERMISSION_ACTIONS) {
+        if (typeof modOverride[act] === 'boolean') {
+          effective[mod][act] = modOverride[act] as boolean;
+        }
+      }
+    }
+  }
+  return effective;
+}
+
 export interface AdminAuditLog {
   id: string;
   timestamp: string;
   adminUser: string;
   action: string;
-  module: 'usuarios' | 'proyectos' | 'financiacion' | 'modelos' | 'contenido' | 'configuracion' | 'seguridad' | 'videos' | 'chat';
+  module: 'usuarios' | 'proyectos' | 'financiacion' | 'modelos' | 'contenido' | 'configuracion' | 'seguridad' | 'videos' | 'chat' | 'roles_permisos';
   targetId: string;
   details: string;
   severity: 'info' | 'warning' | 'critical';
@@ -725,7 +1061,39 @@ function getInitialDatabase() {
     chatMessages: [] as AdminChatMessageRecord[],
     chatRestrictions: [] as AdminChatRestrictionRecord[],
     chatIncidents: [] as AdminChatIncidentRecord[],
-    chatInterventions: [] as AdminChatInterventionRecord[]
+    chatInterventions: [] as AdminChatInterventionRecord[],
+    adminRoles: getDefaultAdminRoles(),
+    adminAccounts: getDefaultAdminAccounts(),
+    adminAccessLogs: [
+      {
+        id: 'alog-init-1',
+        adminId: 'adm-super-001',
+        adminName: 'Adriana Lima',
+        adminUsername: 'adrianalima',
+        roleSlug: 'superadmin',
+        roleName: 'Superadministrador',
+        module: 'roles_permissions',
+        action: 'Inicialización de Gobierno RBAC',
+        endpoint: '/api/admin/rbac/overview',
+        status: 'granted',
+        timestamp: new Date().toISOString()
+      }
+    ] as AdminAccessLogRecord[],
+    adminPermissionLogs: [
+      {
+        id: 'plog-init-1',
+        timestamp: new Date().toISOString(),
+        actorId: 'adm-super-001',
+        actorName: 'Adriana Lima',
+        actorUsername: 'adrianalima',
+        actorRole: 'Superadministrador',
+        targetType: 'role',
+        targetId: 'role-superadmin',
+        targetLabel: 'Superadministrador / Moderador / Supervisor Financiero',
+        changeType: 'create_role',
+        summary: 'Estructura inicial de 3 roles base configurada con control granular por módulo y acción.'
+      }
+    ] as AdminPermissionChangeLogRecord[]
   };
 }
 
@@ -1525,6 +1893,59 @@ export function loadAdminDatabase() {
       }
       if (!Array.isArray(parsed.chatInterventions)) {
         parsed.chatInterventions = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.adminRoles) || parsed.adminRoles.length === 0) {
+        parsed.adminRoles = getDefaultAdminRoles();
+        modified = true;
+      } else {
+        // Ensure all 3 core system roles exist
+        const defaultRoles = getDefaultAdminRoles();
+        for (const defRole of defaultRoles) {
+          if (!parsed.adminRoles.some((r: AdminRoleRecord) => r.slug === defRole.slug)) {
+            parsed.adminRoles.push(defRole);
+            modified = true;
+          }
+        }
+      }
+      if (!Array.isArray(parsed.adminAccounts) || parsed.adminAccounts.length === 0) {
+        parsed.adminAccounts = getDefaultAdminAccounts();
+        modified = true;
+      }
+      if (!Array.isArray(parsed.adminAccessLogs)) {
+        parsed.adminAccessLogs = [
+          {
+            id: 'alog-init-1',
+            adminId: 'adm-super-001',
+            adminName: 'Adriana Lima',
+            adminUsername: 'adrianalima',
+            roleSlug: 'superadmin',
+            roleName: 'Superadministrador',
+            module: 'roles_permissions',
+            action: 'Inicialización de Gobierno RBAC',
+            endpoint: '/api/admin/rbac/overview',
+            status: 'granted',
+            timestamp: new Date().toISOString()
+          }
+        ];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.adminPermissionLogs)) {
+        parsed.adminPermissionLogs = [
+          {
+            id: 'plog-init-1',
+            timestamp: new Date().toISOString(),
+            actorId: 'adm-super-001',
+            actorName: 'Adriana Lima',
+            actorUsername: 'adrianalima',
+            actorRole: 'Superadministrador',
+            targetType: 'role',
+            targetId: 'role-superadmin',
+            targetLabel: 'Superadministrador / Moderador / Supervisor Financiero',
+            changeType: 'create_role',
+            summary: 'Estructura inicial de 3 roles base configurada con control granular por módulo y acción.'
+          }
+        ];
         modified = true;
       }
       if (modified) {
