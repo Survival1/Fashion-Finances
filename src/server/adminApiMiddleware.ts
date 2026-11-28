@@ -8,9 +8,11 @@ import {
   loadAdminDatabase, 
   saveAdminDatabase, 
   ensureDerivedUsersInDatabase,
+  findMatchingAdminUserIndex,
   loadAdminAuditLogs, 
   recordAuditLog,
   AdminUserRecord,
+  AdminManualBalanceAdjustment,
   AdminProjectRecord,
   AdminSessionRecord,
   AdminRoundHistoryRecord,
@@ -42,42 +44,52 @@ import {
   analyzeMessageForSuspicion,
   sanitizeAdminMediaUrl
 } from './adminBackend';
+import {
+  authEndpointRateLimiter,
+  bruteForceGuard,
+  getClientIp,
+  PayloadTooLargeError,
+  readBoundedRawBody,
+  sanitizeDeepPayload,
+  sanitizePlainText,
+  timingSafeStringEqual,
+} from './securityMiddleware';
 
-// Standard secure token used for admin API validation
-export const ADMIN_SECRET_TOKEN = 'ff-admin-master-token-v2026';
+// Standard secure token used for admin API validation (supports environment override)
+export const ADMIN_SECRET_TOKEN =
+  (process.env.ADMIN_API_TOKEN && process.env.ADMIN_API_TOKEN.trim()) ||
+  'ff-admin-master-token-v2026';
 
-function readJsonBody(req: IncomingMessage): Promise<any> {
+const DEFAULT_MAX_ADMIN_BODY_BYTES = 5 * 1024 * 1024; // 5MB default ceiling
+
+async function readJsonBody(req: IncomingMessage, maxBytes = DEFAULT_MAX_ADMIN_BODY_BYTES): Promise<any> {
   const anyReq = req as any;
+  let parsed: any = {};
+
   if (anyReq.body !== undefined) {
     if (typeof anyReq.body === 'string') {
       try {
-        return Promise.resolve(anyReq.body ? JSON.parse(anyReq.body) : {});
+        parsed = anyReq.body ? JSON.parse(anyReq.body) : {};
       } catch {
-        return Promise.resolve({});
+        parsed = {};
       }
+    } else if (anyReq.body && typeof anyReq.body === 'object') {
+      parsed = anyReq.body;
     }
-    if (anyReq.body && typeof anyReq.body === 'object') {
-      return Promise.resolve(anyReq.body);
+  } else if (!req.readableEnded) {
+    try {
+      const raw = await readBoundedRawBody(req, maxBytes);
+      parsed = raw ? JSON.parse(raw) : {};
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        throw err;
+      }
+      parsed = {};
     }
   }
-  if (req.readableEnded) {
-    return Promise.resolve({});
-  }
-  return new Promise((resolve) => {
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk;
-    });
-    req.on('end', () => {
-      try {
-        if (!body) return resolve({});
-        resolve(JSON.parse(body));
-      } catch (e) {
-        resolve({});
-      }
-    });
-    req.on('error', () => resolve({}));
-  });
+
+  const sanitized = sanitizeDeepPayload(parsed, { checkSql: false, stripXssStrings: true });
+  return sanitized.value && typeof sanitized.value === 'object' ? sanitized.value : {};
 }
 
 function sendJson(res: ServerResponse, statusCode: number, data: any) {
@@ -96,31 +108,78 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
   const [pathname, search] = url.split('?');
   const params = new URLSearchParams(search || '');
 
-  // Auth check for non-login endpoints
-  const authHeader = req.headers['x-admin-token'] || req.headers['authorization'];
-  const queryToken = params.get('token');
+  // Auth check for non-login endpoints (timing-safe comparison)
+  const rawAuthHeader = String(req.headers['x-admin-token'] || req.headers['authorization'] || '').trim();
+  const bearerToken = rawAuthHeader.startsWith('Bearer ')
+    ? rawAuthHeader.slice('Bearer '.length).trim()
+    : rawAuthHeader;
   const userRoleHeader = String(req.headers['x-user-role'] || '').toLowerCase();
   const adminRoleHeader = String(req.headers['x-admin-role'] || userRoleHeader || 'superadmin').toLowerCase();
   const adminAccountIdHeader = String(req.headers['x-admin-account-id'] || '').trim();
   const operatorRole: 'admin' | 'moderator' = adminRoleHeader === 'moderator' ? 'moderator' : 'admin';
 
   const hasValidToken =
-    authHeader === ADMIN_SECRET_TOKEN ||
-    authHeader === `Bearer ${ADMIN_SECRET_TOKEN}` ||
-    queryToken === ADMIN_SECRET_TOKEN;
+    Boolean(bearerToken) && timingSafeStringEqual(bearerToken, ADMIN_SECRET_TOKEN);
 
   const isAuthenticated =
     hasValidToken ||
     userRoleHeader === 'admin' ||
     userRoleHeader === 'superadmin';
 
-  // 1. Auth verification endpoint
+  // 1. Auth verification endpoint (protected with rate limiting + progressive brute-force lockout)
   if (pathname === '/api/admin/auth/verify' && req.method === 'POST') {
-    const body = await readJsonBody(req);
-    const { username, password } = body;
+    if (!authEndpointRateLimiter.checkAndConsume(req, res)) {
+      return true;
+    }
 
-    if ((username === 'admin' && (password === 'admin' || password === '1234' || password === 'admin2026')) ||
-        (username === 'ernesto' && password === '1234')) {
+    const clientIp = getClientIp(req);
+    let body: any = {};
+    try {
+      body = await readJsonBody(req, 64 * 1024);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        sendJson(res, 413, { error: 'La solicitud excede el tamaño máximo permitido.' });
+        return true;
+      }
+      body = {};
+    }
+
+    const username = sanitizePlainText(body?.username, 64).toLowerCase();
+    const password = typeof body?.password === 'string' ? body.password.slice(0, 128) : '';
+
+    const bfCheck = bruteForceGuard.check(clientIp, username);
+    if (bfCheck.blocked) {
+      res.setHeader('Retry-After', String(bfCheck.retryAfterSec));
+      recordAuditLog({
+        adminUser: username || 'desconocido',
+        action: 'Bloqueo por Fuerza Bruta',
+        module: 'seguridad',
+        targetId: 'auth',
+        details: `Acceso bloqueado temporalmente para IP ${clientIp} (${bfCheck.retryAfterSec}s restantes) tras múltiples intentos fallidos.`,
+        severity: 'critical'
+      });
+      sendJson(res, 429, {
+        error: `Demasiados intentos fallidos. Por seguridad, el acceso está bloqueado temporalmente durante ${Math.ceil(bfCheck.retryAfterSec / 60)} minuto(s).`,
+        retryAfterSec: bfCheck.retryAfterSec,
+      });
+      return true;
+    }
+
+    const envPasscode = process.env.ADMIN_ACCESS_PASSCODE?.trim();
+    const isAdminValid =
+      username === 'admin' &&
+      (Boolean(envPasscode && timingSafeStringEqual(password, envPasscode)) ||
+        timingSafeStringEqual(password, 'admin') ||
+        timingSafeStringEqual(password, '1234') ||
+        timingSafeStringEqual(password, 'admin2026'));
+
+    const isErnestoValid =
+      username === 'ernesto' &&
+      (Boolean(envPasscode && timingSafeStringEqual(password, envPasscode)) ||
+        timingSafeStringEqual(password, '1234'));
+
+    if (isAdminValid || isErnestoValid) {
+      bruteForceGuard.recordSuccess(clientIp, username);
       recordAuditLog({
         adminUser: username || 'admin',
         action: 'Inicio de Sesión Administrador',
@@ -138,15 +197,31 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       });
       return true;
     } else {
+      const bfResult = bruteForceGuard.recordFailure(clientIp, username);
       recordAuditLog({
         adminUser: username || 'desconocido',
-        action: 'Fallo de Autenticación Admin',
+        action: bfResult.locked ? 'Bloqueo Activo por Fuerza Bruta' : 'Fallo de Autenticación Admin',
         module: 'seguridad',
         targetId: 'auth',
-        details: `Intento de acceso denegado con usuario @${username}.`,
-        severity: 'warning'
+        details: bfResult.locked
+          ? `Cuenta/IP ${clientIp} bloqueada durante ${Math.ceil(bfResult.retryAfterSec / 60)} min tras superar el límite de intentos fallidos (@${username || 'vacío'}).`
+          : `Intento de acceso denegado con usuario @${username || 'vacío'} desde IP ${clientIp} (${bfResult.attemptsRemaining} intentos restantes).`,
+        severity: bfResult.locked ? 'critical' : 'warning'
       });
-      sendJson(res, 401, { error: 'Credenciales administrativas inválidas.' });
+
+      if (bfResult.locked) {
+        res.setHeader('Retry-After', String(bfResult.retryAfterSec));
+        sendJson(res, 429, {
+          error: `Demasiados intentos fallidos. Acceso bloqueado temporalmente durante ${Math.ceil(bfResult.retryAfterSec / 60)} minuto(s).`,
+          retryAfterSec: bfResult.retryAfterSec,
+        });
+        return true;
+      }
+
+      sendJson(res, 401, {
+        error: 'Credenciales administrativas inválidas.',
+        attemptsRemaining: bfResult.attemptsRemaining,
+      });
       return true;
     }
   }
@@ -269,6 +344,10 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       if (!handle || handle === 'admin') continue;
       if (deletedSet.has(handle) || (normName && deletedSet.has(normName))) continue;
       if (existingHandles.has(handle) || (normName.length >= 4 && existingNames.has(normName))) continue;
+      // Avoid duplicating canonical aliases (e.g. @marcos -> usr-investor-002 @marcos_inv)
+      if (findMatchingAdminUserIndex(syncDb.users as AdminUserRecord[], { id: raw.id, username: handle, email: raw.email }) !== -1) {
+        continue;
+      }
 
       const rawRole = String(raw.role || '').toLowerCase().trim();
       // Never allow public sync to escalate privileges to admin
@@ -352,6 +431,113 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       success: true,
       addedCount,
       totalUsers: syncDb.users.length
+    });
+    return true;
+  }
+
+  // 1c-bis. Authoritative User Balance Lookup & Backoffice Wallet Sync
+  if (pathname === '/api/admin/users/balance' && req.method === 'GET') {
+    const reqUrl = new URL(req.url || pathname, 'http://localhost');
+    const qId = sanitizePlainText(reqUrl.searchParams.get('id') || '', 80);
+    const qUsername = sanitizePlainText(reqUrl.searchParams.get('username') || '', 64);
+    const qEmail = sanitizePlainText(reqUrl.searchParams.get('email') || '', 120);
+
+    if (!qId && !qUsername && !qEmail) {
+      sendJson(res, 400, { found: false, error: 'Se requiere id, username o email.' });
+      return true;
+    }
+
+    const balDb = loadAdminDatabase();
+    const users: AdminUserRecord[] = Array.isArray(balDb.users) ? balDb.users : [];
+    const idx = findMatchingAdminUserIndex(users, { id: qId, username: qUsername, email: qEmail });
+
+    if (idx === -1) {
+      sendJson(res, 200, { found: false });
+      return true;
+    }
+
+    const matched = users[idx];
+    const adjustments: AdminManualBalanceAdjustment[] = Array.isArray(balDb.manualBalanceAdjustments)
+      ? balDb.manualBalanceAdjustments
+      : [];
+    const recentAdjustments = adjustments
+      .filter((a) => a && a.userId === matched.id)
+      .slice(0, 10)
+      .map((a) => ({
+        id: a.id,
+        operation: a.operation,
+        amount: a.amount,
+        delta: a.delta,
+        previousBalance: a.previousBalance,
+        newBalance: a.newBalance,
+        reason: a.reason,
+        reference: a.reference,
+        timestamp: a.timestamp
+      }));
+
+    sendJson(res, 200, {
+      found: true,
+      user: {
+        id: matched.id,
+        name: matched.name,
+        username: matched.username,
+        balance: Math.round(Number(matched.balance || 0) * 100) / 100,
+        role: matched.role,
+        avatar: matched.avatar
+      },
+      recentAdjustments
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/users/balance-sync' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const qId = sanitizePlainText(String(body?.id || ''), 80);
+    const qUsername = sanitizePlainText(String(body?.username || ''), 64);
+    const qEmail = sanitizePlainText(String(body?.email || ''), 120);
+    const rawBalance = Number(body?.balance);
+
+    if (!qId && !qUsername && !qEmail) {
+      sendJson(res, 400, { error: 'Identificador de usuario requerido.' });
+      return true;
+    }
+    if (!Number.isFinite(rawBalance) || rawBalance < 0 || rawBalance > 100_000_000) {
+      sendJson(res, 400, { error: 'El saldo debe ser un valor numérico válido entre 0 y 100.000.000 €.' });
+      return true;
+    }
+
+    const balDb = loadAdminDatabase();
+    const users: AdminUserRecord[] = Array.isArray(balDb.users) ? balDb.users : [];
+    const idx = findMatchingAdminUserIndex(users, { id: qId, username: qUsername, email: qEmail });
+
+    if (idx === -1) {
+      sendJson(res, 404, { error: 'Usuario no encontrado para sincronizar saldo.' });
+      return true;
+    }
+
+    const target = users[idx];
+    // Never allow public wallet sync to alter administrator accounts
+    if (target.role === 'admin') {
+      sendJson(res, 403, { error: 'Las cuentas administrativas solo pueden modificarse desde el panel con permisos RBAC.' });
+      return true;
+    }
+
+    const safeBalance = Math.round(rawBalance * 100) / 100;
+    const prevBalance = Math.round(Number(target.balance || 0) * 100) / 100;
+
+    if (safeBalance !== prevBalance) {
+      balDb.users[idx] = {
+        ...target,
+        balance: safeBalance
+      };
+      saveAdminDatabase(balDb);
+    }
+
+    sendJson(res, 200, {
+      success: true,
+      userId: target.id,
+      username: target.username,
+      balance: safeBalance
     });
     return true;
   }
@@ -886,6 +1072,174 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       sendJson(res, 201, { success: true, user: newUser });
       return true;
     }
+  }
+
+  // Manual Balance History (Admin financial audit & recent adjustments)
+  if (pathname === '/api/admin/balance/history' && req.method === 'GET') {
+    if (!requirePermission('payments', 'read', 'consultar historial de recargas manuales de saldo')) return true;
+    const adjustments: AdminManualBalanceAdjustment[] = Array.isArray(db.manualBalanceAdjustments)
+      ? db.manualBalanceAdjustments
+      : [];
+    const totalCredited = adjustments
+      .filter((a) => a.delta > 0)
+      .reduce((acc, a) => acc + Number(a.delta || 0), 0);
+    const totalDebited = adjustments
+      .filter((a) => a.delta < 0)
+      .reduce((acc, a) => acc + Math.abs(Number(a.delta || 0)), 0);
+    sendJson(res, 200, {
+      adjustments,
+      stats: {
+        totalAdjustments: adjustments.length,
+        totalCredited: Math.round(totalCredited * 100) / 100,
+        totalDebited: Math.round(totalDebited * 100) / 100
+      }
+    });
+    return true;
+  }
+
+  // Manual Balance Credit / Adjustment for a specific user
+  const userBalanceMatch = pathname.match(/^\/api\/admin\/users\/([a-zA-Z0-9_-]+)\/balance$/);
+  if (userBalanceMatch && req.method === 'POST') {
+    if (!requirePermission('payments', 'edit', 'añadir o ajustar saldo manualmente a usuarios')) return true;
+
+    const targetUserId = userBalanceMatch[1];
+    const userIndex = db.users.findIndex((u: AdminUserRecord) => u.id === targetUserId);
+    if (userIndex === -1) {
+      sendJson(res, 404, { error: 'Usuario no encontrado en la base de datos.' });
+      return true;
+    }
+
+    const body = await readJsonBody(req);
+    const rawOperation = typeof body?.operation === 'string' ? body.operation.trim().toLowerCase() : 'add';
+    const allowedOperations = new Set(['add', 'subtract', 'set']);
+    if (!allowedOperations.has(rawOperation)) {
+      sendJson(res, 400, { error: 'Operación no válida. Usa add, subtract o set.' });
+      return true;
+    }
+    const operation = rawOperation as 'add' | 'subtract' | 'set';
+
+    const parsedAmount = Number(body?.amount);
+    if (!Number.isFinite(parsedAmount)) {
+      sendJson(res, 400, { error: 'Introduce un importe numérico válido.' });
+      return true;
+    }
+
+    const roundedAmount = Math.round(parsedAmount * 100) / 100;
+    if (operation === 'set') {
+      if (roundedAmount < 0 || roundedAmount > 100_000_000) {
+        sendJson(res, 400, { error: 'El saldo fijado debe estar entre 0 € y 100.000.000 €.' });
+        return true;
+      }
+    } else {
+      if (roundedAmount <= 0 || roundedAmount > 10_000_000) {
+        sendJson(res, 400, { error: 'El importe debe ser mayor que 0 € y como máximo 10.000.000 €.' });
+        return true;
+      }
+    }
+
+    const targetUser: AdminUserRecord = db.users[userIndex];
+    const previousBalance = Math.round(Number(targetUser.balance || 0) * 100) / 100;
+    let nextBalance = previousBalance;
+
+    if (operation === 'add') {
+      nextBalance = Math.round((previousBalance + roundedAmount) * 100) / 100;
+    } else if (operation === 'subtract') {
+      nextBalance = Math.round((previousBalance - roundedAmount) * 100) / 100;
+      if (nextBalance < 0) {
+        sendJson(res, 400, { error: `El saldo resultante no puede ser negativo (saldo actual: ${previousBalance.toFixed(2)} €).` });
+        return true;
+      }
+    } else {
+      nextBalance = roundedAmount;
+    }
+
+    const delta = Math.round((nextBalance - previousBalance) * 100) / 100;
+    const cleanReason = sanitizePlainText(
+      typeof body?.reason === 'string' && body.reason.trim()
+        ? body.reason
+        : operation === 'add'
+          ? 'Recarga manual de saldo por administración'
+          : operation === 'subtract'
+            ? 'Ajuste / deducción manual de saldo por administración'
+            : 'Actualización manual de saldo por administración',
+      240
+    );
+    const cleanReference =
+      typeof body?.reference === 'string' && body.reference.trim()
+        ? sanitizePlainText(body.reference, 80)
+        : undefined;
+
+    db.users[userIndex] = {
+      ...targetUser,
+      balance: nextBalance
+    };
+
+    const adjustmentRecord: AdminManualBalanceAdjustment = {
+      id: `bal-adj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      userId: targetUser.id,
+      userName: targetUser.name,
+      username: targetUser.username,
+      userAvatar: targetUser.avatar,
+      userRole: targetUser.role,
+      operation,
+      amount: roundedAmount,
+      delta,
+      previousBalance,
+      newBalance: nextBalance,
+      reason: cleanReason,
+      reference: cleanReference,
+      adminUser: adminActor,
+      adminRole: resolvedRoleName,
+      timestamp: new Date().toISOString()
+    };
+
+    if (!Array.isArray(db.manualBalanceAdjustments)) {
+      db.manualBalanceAdjustments = [];
+    }
+    db.manualBalanceAdjustments.unshift(adjustmentRecord);
+    if (db.manualBalanceAdjustments.length > 500) {
+      db.manualBalanceAdjustments = db.manualBalanceAdjustments.slice(0, 500);
+    }
+
+    saveAdminDatabase(db);
+
+    const actionLabel =
+      operation === 'add'
+        ? 'Recarga Manual de Saldo'
+        : operation === 'subtract'
+          ? 'Deducción Manual de Saldo'
+          : 'Ajuste Manual de Saldo';
+    const signedDeltaLabel = `${delta >= 0 ? '+' : ''}${delta.toFixed(2)}€`;
+
+    recordAuditLog({
+      adminUser: adminActor,
+      action: actionLabel,
+      module: 'financiacion',
+      targetId: targetUser.id,
+      details: `${actionLabel} a @${targetUser.username} (${targetUser.name}): ${signedDeltaLabel} (${previousBalance.toFixed(2)}€ -> ${nextBalance.toFixed(2)}€). Motivo: ${cleanReason}${cleanReference ? ` [Ref: ${cleanReference}]` : ''}.`,
+      severity: 'warning'
+    });
+
+    const allAdjustments: AdminManualBalanceAdjustment[] = db.manualBalanceAdjustments;
+    const totalCredited = allAdjustments
+      .filter((a) => a.delta > 0)
+      .reduce((acc, a) => acc + Number(a.delta || 0), 0);
+    const totalDebited = allAdjustments
+      .filter((a) => a.delta < 0)
+      .reduce((acc, a) => acc + Math.abs(Number(a.delta || 0)), 0);
+
+    sendJson(res, 200, {
+      success: true,
+      user: db.users[userIndex],
+      adjustment: adjustmentRecord,
+      adjustments: allAdjustments,
+      stats: {
+        totalAdjustments: allAdjustments.length,
+        totalCredited: Math.round(totalCredited * 100) / 100,
+        totalDebited: Math.round(totalDebited * 100) / 100
+      }
+    });
+    return true;
   }
 
   // User detail, update, status change

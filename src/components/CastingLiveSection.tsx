@@ -3765,7 +3765,7 @@ export default function CastingLiveSection({
     return () => window.removeEventListener('open-round-database-modal', handleOpenRoundDb);
   }, []);
 
-  // Auto-redirect from vote count/scrutiny page (zxcv.png) to final results page (zas.png) ONLY after the user actually voted for a project
+  // Auto-redirect from Escrutinio y recuento de votaciones to Final Results ONLY once ALL 10/10 participants have voted
   useEffect(() => {
     if (!showFinanzasRecount || selectedCategoryFilter !== 'Finanzas') return;
     if (!hasVotedToUnlockResultsRef.current && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') !== 'true') {
@@ -3773,9 +3773,9 @@ export default function CastingLiveSection({
       return;
     }
 
-    let currentCount = scrutinyVotesCount > 1 && scrutinyVotesCount < 10 ? scrutinyVotesCount : 7;
-    setScrutinyVotesCount(currentCount);
-    setScrutinySeconds(Math.round(3000 * ((10 - currentCount) / 9)));
+    let currentCount = 1;
+    setScrutinyVotesCount(1);
+    setScrutinySeconds(600);
 
     let transitionTimer: ReturnType<typeof setTimeout> | null = null;
     const interval = setInterval(() => {
@@ -3788,7 +3788,7 @@ export default function CastingLiveSection({
         setCompletedSessionToDisplay((prev: any) => prev || buildFinanzasCompletedSession(finanzasVotes));
         transitionTimer = setTimeout(() => {
           setShowFinanzasRecount(false);
-          setShowFinanzasResults(true); // Final results page (zas.png)
+          setShowFinanzasResults(true); // Redirect to Final Results ONLY after all 10/10 voted
           try {
             localStorage.setItem('finanzas_contest_pending_close', 'true');
           } catch (e) {}
@@ -3799,11 +3799,10 @@ export default function CastingLiveSection({
       }
 
       setScrutinyVotesCount(currentCount);
-      // Scale remaining seconds proportionally down from 3000s (50:00) to 0s (00:00) as votes progress to 10
       const remainingFraction = (10 - currentCount) / 9;
-      const newSeconds = Math.max(0, Math.round(3000 * remainingFraction));
+      const newSeconds = Math.max(0, Math.round(600 * remainingFraction));
       setScrutinySeconds(newSeconds);
-    }, 1000);
+    }, 950);
 
     return () => {
       clearInterval(interval);
@@ -7750,10 +7749,9 @@ export default function CastingLiveSection({
     setFinanzasVotes(updatedVotes);
     localStorage.setItem('finanzas_project_votes', JSON.stringify(updatedVotes));
 
-    // Complete voters tracking list up to 10/10 so voting for ANY participant (Alessia, Gisele, or any other user) proceeds immediately to scrutiny & final results
-    const all10ParticipantIds = ['user', 'f-1', 'f-2', 'f-3', 'f-4', 'f-5', 'f-6', 'f-7', 'f-8', 'f-9'];
+    // Record the user's vote (1/10) and proceed to Escrutinio y recuento de votaciones until all 10 participants vote
     const currentVoters = Array.isArray(finanzasVotedVoterIds) ? finanzasVotedVoterIds : [];
-    const updatedVoters = Array.from(new Set([...currentVoters, ...all10ParticipantIds]));
+    const updatedVoters = Array.from(new Set([...currentVoters, 'user']));
     setFinanzasVotedVoterIds(updatedVoters);
     localStorage.setItem('finanzas_voted_voter_ids_v2', JSON.stringify(updatedVoters));
 
@@ -7770,28 +7768,28 @@ export default function CastingLiveSection({
     setShowVotingProjectsModal(false);
     setShowFinanzasInscriptionInChannel(false);
 
-    // Unlock final results strictly because the user voted for a project and go DIRECTLY to Final Results
+    // Unlock scrutiny flow because the user cast their vote, and ALWAYS go to Escrutinio first (never skip directly to Final Results)
     hasVotedToUnlockResultsRef.current = true;
     try {
       localStorage.setItem('finanzas_results_unlocked_by_vote_v1', 'true');
-      localStorage.setItem('finanzas_contest_pending_close', 'true');
+      localStorage.removeItem('finanzas_contest_pending_close');
       window.dispatchEvent(new CustomEvent('close-presenter-live-camera'));
     } catch (e) {}
-    setIsContestPendingClose(true);
+    setIsContestPendingClose(false);
 
     const sessionData = buildFinanzasCompletedSession(updatedVotes);
     setCompletedSessionToDisplay(sessionData);
 
-    // Show Final Results directly without reopening the enlarged participant window or waiting on recount
-    setScrutinyVotesCount(10);
-    setScrutinySeconds(0);
+    // Always navigate to Escrutinio y recuento de votaciones; redirect to Final Results happens ONLY when all 10/10 have voted
+    setScrutinyVotesCount(1);
+    setScrutinySeconds(600);
     setSelectedCategoryFilter('Finanzas');
-    setShowFinanzasRecount(false);
-    setShowFinanzasResults(true);
+    setShowFinanzasResults(false);
+    setShowFinanzasRecount(true);
 
     setSystemVoiceNotification({
       show: true,
-      message: `🗳️ ¡Voto por ${user.name} registrado! Mostrando los resultados finales...`
+      message: `🗳️ ¡Voto por ${user.name} registrado! Pasando a Escrutinio y recuento de votaciones (esperando a todos los participantes)...`
     });
 
     setTimeout(() => {
@@ -16148,7 +16146,7 @@ export default function CastingLiveSection({
               </div>
             </button>
 
-            {/* Option 2: Grabar o subir un Reel (máx. 3 minutos) */}
+            {/* Option 2: Subir un Reel (máx. 3 minutos) */}
             <button
               type="button"
               onClick={() => {
@@ -16157,22 +16155,20 @@ export default function CastingLiveSection({
                 setUploadModalStage('details');
                 setShowUploadModal(true);
               }}
-              className="w-full p-4 rounded-2xl border-2 border-pink-300/80 hover:border-[#fe2c55] bg-gradient-to-r from-[#FADADD] via-[#F8C6D8] to-[#FF85A1]/40 hover:from-[#F8C6D8] hover:to-[#FF85A1]/60 transition-all cursor-pointer text-left group flex items-start gap-3.5 shadow-2xs hover:shadow-md active:scale-[0.99]"
+              className="custom-bg w-full p-4 rounded-2xl border-2 border-[#f9a8d4] hover:border-[#ff2d85] bg-gradient-to-r from-[#fdf2f8] via-white to-[#fce7f3] hover:from-[#fce7f3] hover:via-white hover:to-[#fbcfe8]/75 transition-all cursor-pointer text-left group flex items-start gap-3.5 shadow-[0_6px_20px_-6px_rgba(255,45,133,0.18)] hover:shadow-[0_10px_26px_-6px_rgba(255,45,133,0.28)] active:scale-[0.99]"
             >
-              <div className="w-12 h-12 rounded-2xl bg-[#fe2c55] text-white flex items-center justify-center text-2xl shrink-0 shadow-md group-hover:scale-105 transition duration-200">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#ff2d85] via-[#f472b6] to-[#fbcfe8] text-white flex items-center justify-center text-2xl shrink-0 shadow-[0_6px_16px_-4px_rgba(255,45,133,0.45)] ring-2 ring-white group-hover:scale-105 transition duration-200">
                 🎥
               </div>
               <div className="space-y-1 flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="font-extrabold text-slate-900 text-sm group-hover:text-[#fe2c55] transition truncate">
-                    Grabar / Subir un Reel
-                  </span>
-                  <span className="text-[9px] bg-amber-500 text-white font-black px-2 py-0.5 rounded-full uppercase shrink-0 tracking-wider">
-                    👑 Exclusivo Runway
+                  <span className="font-extrabold text-[#be185d] text-sm group-hover:text-[#ff2d85] transition tracking-tight">
+                    Subir un Reel
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-600 leading-snug font-medium m-0">
-                  Vídeo HD de máx. 3 minutos con música, recorte y permisos. <strong>Se verá únicamente en el canal de Runway.</strong>
+                <p className="text-[11px] text-[#831843]/80 leading-snug font-medium m-0">
+                  Vídeo HD de máx. 3 minutos con música, recorte y permisos.{' '}
+                  <strong className="text-[#ff2d85] font-bold">Se verá únicamente en el canal de Runway.</strong>
                 </p>
               </div>
             </button>
@@ -17162,20 +17158,33 @@ export default function CastingLiveSection({
     );
   };
 
-  // --- 📊 Finanzas Recount Content (captura imagen.png) styled in za.png format ---
+  // --- 📊 Finanzas Recount Content (Escrutinio y recuento de votaciones) ---
   const renderFinanzasRecountContent = () => {
     const scrutinyVotesCompleted = scrutinyVotesCount;
+    const baseParticipants: Array<{ name: string; role: string; avatar: string; isSelf?: boolean }> =
+      (currentSessionParticipants10 && currentSessionParticipants10.length >= 10)
+        ? currentSessionParticipants10.slice(0, 10).map((p: any) => ({
+            name: p.name,
+            role: p.role || 'Participante',
+            avatar: p.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=300',
+            isSelf: Boolean(p.isSelf || p.id === userProfile?.id || p.name?.includes('(Tú)'))
+          }))
+        : [
+            { name: userProfile?.name || 'Adriana Lima', role: 'Participante', avatar: userProfile?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=300', isSelf: true },
+            { name: 'Sophia Loren', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Mia Kincaid', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Oliver Finch', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Amara Okafor', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Dante Moretti', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Kenji Sato', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Isabelle Dubois', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Marcus Sterling', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=300' },
+            { name: 'Liam Alvarez', role: 'Participante', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=300' }
+          ];
+    // Place the current user first so their vote (1/10) is immediately reflected as loaded while remaining users vote
     const participantsList = [
-      { name: 'Sophia Loren', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Mia Kincaid', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Oliver Finch', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Amara Okafor', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Dante Moretti', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Kenji Sato', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&q=80&w=300' },
-      { name: userProfile?.name || 'Adriana Lima', role: 'Miembro IA', avatar: userProfile?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=300', isSelf: true },
-      { name: 'Isabelle Dubois', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Marcus Sterling', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=300' },
-      { name: 'Liam Alvarez', role: 'Miembro IA', avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=300' }
+      ...baseParticipants.filter(p => p.isSelf),
+      ...baseParticipants.filter(p => !p.isSelf)
     ];
 
     return (
@@ -17190,8 +17199,8 @@ export default function CastingLiveSection({
             <span className="text-base sm:text-lg shrink-0 text-[#ec4899]">⏳</span>
             <span className="truncate text-xs sm:text-[13px] font-bold text-[#9d174d]">
               {scrutinyVotesCompleted < 10
-                ? `Tabulando firmas... ${formatMMSS(scrutinySeconds)} (${scrutinyVotesCompleted}/10 Votaron)`
-                : `Escrutinio completado. Redirigiendo a Resultados...`}
+                ? `Esperando votos de todos los participantes... (${scrutinyVotesCompleted}/10 Votaron)`
+                : `¡Todos han votado! Redirigiendo a Resultados Finales...`}
             </span>
           </div>
           <span className="bg-[#fdf2f8] border border-[#f9a8d4] text-[#db2777] px-3 py-1 rounded-full font-black text-[10px] uppercase tracking-wider shrink-0">
@@ -17199,7 +17208,7 @@ export default function CastingLiveSection({
           </span>
         </div>
 
-        {/* Main Card: Escrutinio Descentralizado in Blanco, Rosa Perla & Rosa Pink */}
+        {/* Main Card: Escrutinio y Recuento de Votaciones */}
         <div className="bg-white border border-[#fbcfe8] rounded-[26px] sm:rounded-[32px] p-5 sm:p-6 space-y-4 text-center shadow-md shadow-pink-200/40 relative">
           {/* Circle gauge showing countdown and votes */}
           <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full border-[5px] border-[#ec4899] shadow-[0_0_24px_rgba(236,72,153,0.28)] flex items-center justify-center relative bg-gradient-to-b from-white to-[#fdf2f8] mx-auto">
@@ -17218,10 +17227,10 @@ export default function CastingLiveSection({
 
           <div className="space-y-0.5">
             <h3 className="text-base sm:text-lg font-black text-[#831843] tracking-tight m-0">
-              Escrutinio Descentralizado
+              Escrutinio y Recuento de Votaciones
             </h3>
             <p className="text-xs sm:text-[13px] text-[#be185d]/80 font-medium m-0">
-              Computando resultados instantáneos al completar las firmas.
+              Hasta que no voten los 10 participantes no se abrirán los resultados finales.
             </p>
           </div>
 
@@ -17250,14 +17259,14 @@ export default function CastingLiveSection({
                 <span className="font-bold text-[#831843] text-xs sm:text-[13px] truncate block mt-0.5">
                   {scrutinyVotesCompleted === 10
                     ? 'Todos los participantes han emitido su voto.'
-                    : `Procesando firmas y recuento... Votaron ${scrutinyVotesCompleted} de 10.`}
+                    : `Esperando votaciones... Han votado ${scrutinyVotesCompleted} de 10.`}
                 </span>
               </div>
             </div>
             <div className="text-right shrink-0">
-              <span className="text-[9px] text-[#be185d]/75 font-bold block uppercase tracking-wider">CONSENSO</span>
+              <span className="text-[9px] text-[#be185d]/75 font-bold block uppercase tracking-wider">FALTAN</span>
               <span className="text-sm font-black text-[#9d174d] font-sans block leading-tight">
-                {10 - scrutinyVotesCompleted} en cola
+                {10 - scrutinyVotesCompleted} por votar
               </span>
             </div>
           </div>
@@ -17294,7 +17303,7 @@ export default function CastingLiveSection({
                     {item.name}
                   </h5>
                   <span className="text-[10px] sm:text-[11px] text-[#be185d]/75 font-medium block truncate mt-0.5">
-                    {item.role || 'Miembro IA'}
+                    {item.role || 'Participante'}
                   </span>
                 </div>
 
@@ -17304,7 +17313,7 @@ export default function CastingLiveSection({
                   </div>
                 ) : (
                   <div className="w-full bg-white border border-[#fbcfe8] text-[#ec4899] text-[10px] sm:text-[11px] font-black py-1 sm:py-1.5 px-2 rounded-xl text-center uppercase tracking-wider animate-pulse truncate shadow-2xs font-sans">
-                    ⏳ REGISTRANDO...
+                    ⏳ ESPERANDO...
                   </div>
                 )}
               </div>
@@ -32115,7 +32124,7 @@ try {
                     </div>
                   )}
 
-                  {/* Barra superior: LIVE, categoría, espectadores y controles */}
+                  {/* Barra superior: LIVE, categoría y controles */}
                   <div className="absolute top-3 sm:top-4 inset-x-3 sm:inset-x-5 z-30 flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="bg-red-600 text-white text-[10px] sm:text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full flex items-center gap-1.5 shadow-lg border border-red-400">
@@ -32124,10 +32133,6 @@ try {
                       </span>
                       <span className="bg-black/65 backdrop-blur-md text-white text-[10px] sm:text-xs font-extrabold uppercase tracking-wider px-3 py-1 rounded-full border border-white/20">
                         {expandedChannel.categoryLabel}
-                      </span>
-                      <span className="bg-black/65 backdrop-blur-md text-white text-[10px] sm:text-xs font-bold px-3 py-1 rounded-full border border-white/20 flex items-center gap-1.5">
-                        <Eye className="w-3.5 h-3.5 text-rose-400" />
-                        <span>{expandedChannel.viewers.toLocaleString()} espectadores</span>
                       </span>
                     </div>
 

@@ -645,20 +645,20 @@ export const LuxuryWatchCelebrationModal: React.FC<{
   if (!gift) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 p-4 animate-fade-in backdrop-blur-xl select-none font-sans overflow-y-auto">
-      {/* Background Particle Stars & Rays */}
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#4c0519]/35 p-3 sm:p-4 animate-fade-in backdrop-blur-md select-none font-sans overflow-y-auto">
+      {/* Background Particle Stars & Soft Pearl Pink Aura */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-gradient-to-r from-amber-500/20 via-yellow-400/30 to-amber-600/20 rounded-full blur-3xl animate-pulse-subtle" />
-        
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] bg-gradient-to-r from-[#fbcfe8]/50 via-white/60 to-[#f9a8d4]/45 rounded-full blur-3xl animate-pulse-subtle" />
+
         {/* Animated sparkling particles */}
-        {Array.from({ length: 30 }).map((_, i) => (
+        {Array.from({ length: 18 }).map((_, i) => (
           <div
             key={i}
-            className="absolute text-yellow-300 text-xs sm:text-base animate-ping opacity-60 pointer-events-none"
+            className="absolute text-[#f472b6] text-[10px] sm:text-xs animate-ping opacity-55 pointer-events-none"
             style={{
               top: `${Math.random() * 95}%`,
               left: `${Math.random() * 95}%`,
-              animationDuration: `${1.5 + Math.random() * 2.5}s`,
+              animationDuration: `${1.8 + Math.random() * 2.2}s`,
               animationDelay: `${Math.random() * 1.5}s`
             }}
           >
@@ -667,16 +667,20 @@ export const LuxuryWatchCelebrationModal: React.FC<{
         ))}
       </div>
 
-      {/* Main Presentation Card */}
-      <div className="relative w-full max-w-xl bg-gradient-to-b from-[#1c160e] via-[#120f0a] to-[#0a0806] rounded-3xl border-2 border-amber-400/60 shadow-[0_0_50px_rgba(217,119,6,0.35)] p-6 text-center text-white overflow-hidden my-auto animate-scale-up">
+      {/* Compact Main Presentation Card — Blanco y Rosa Perla */}
+      <div className="relative w-full max-w-sm bg-gradient-to-b from-white via-[#fff5f9] to-[#fce7f3] rounded-3xl border-2 border-[#f9a8d4] shadow-[0_20px_50px_-12px_rgba(244,114,182,0.45)] p-4 sm:p-5 text-center text-slate-900 overflow-hidden my-auto animate-scale-up">
+        {/* Soft pearl corner glows */}
+        <div className="absolute -top-10 -right-10 w-36 h-36 bg-[#fbcfe8]/55 rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-white/80 rounded-full blur-2xl pointer-events-none" />
+
         {/* Close button */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer border border-white/10 z-20"
+          className="custom-bg absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-[#fce7f3] text-[#be185d] flex items-center justify-center transition cursor-pointer border border-[#f9a8d4]/80 shadow-xs z-20"
           title="Cerrar"
         >
-          <X className="w-5 h-5" />
+          <X className="w-4 h-4" />
         </button>
 
         {/* Audio Toggle */}
@@ -687,94 +691,96 @@ export const LuxuryWatchCelebrationModal: React.FC<{
             setSoundEnabled(next);
             if (next) playLuxuryWatchSoundEffect(true);
           }}
-          className="absolute top-4 left-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-amber-400 flex items-center justify-center transition cursor-pointer border border-white/10 z-20 text-xs"
+          className="custom-bg absolute top-3 left-3 w-8 h-8 rounded-full bg-white/90 hover:bg-[#fce7f3] text-[#be185d] flex items-center justify-center transition cursor-pointer border border-[#f9a8d4]/80 shadow-xs z-20 text-xs"
           title={soundEnabled ? "Silenciar sonido" : "Reproducir sonido"}
         >
-          {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
         </button>
 
-        {/* Glowing Ribbon Header */}
-        <div className="inline-flex items-center gap-2 bg-gradient-to-r from-amber-500/20 via-yellow-400/30 to-amber-500/20 border border-amber-400/50 px-4 py-1.5 rounded-full mb-3 shadow-inner">
-          <span className="text-amber-300 text-xs animate-spin" style={{ animationDuration: '4s' }}>✨</span>
-          <span className="text-xs font-black uppercase tracking-widest text-amber-300 font-sans">
+        {/* Pearl Pink Ribbon Header */}
+        <div className="relative z-10 inline-flex items-center gap-1.5 bg-gradient-to-r from-[#fdf2f8] via-white to-[#fce7f3] border border-[#f9a8d4] px-3 py-1 rounded-full mb-2 shadow-2xs">
+          <span className="text-[#ec4899] text-[10px] animate-spin" style={{ animationDuration: '4s' }}>✨</span>
+          <span className="text-[10px] font-black uppercase tracking-widest text-[#be185d] font-sans">
             ¡REGALO DE LUJO ENTREGADO!
           </span>
-          <span className="text-amber-300 text-xs animate-spin" style={{ animationDuration: '4s' }}>✨</span>
+          <span className="text-[#ec4899] text-[10px] animate-spin" style={{ animationDuration: '4s' }}>✨</span>
         </div>
 
         {/* Title */}
-        <h2 className="text-2xl sm:text-3xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-200 via-amber-300 to-yellow-100 font-display leading-tight mb-1">
+        <h2 className="relative z-10 text-lg sm:text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-[#9d174d] via-[#be185d] to-[#b45309] font-display leading-tight mb-0.5">
           {gift.giftName} {gift.giftIcon}
         </h2>
-        <p className="text-xs text-amber-200/80 font-medium">
+        <p className="relative z-10 text-[11px] text-[#9d174d]/75 font-medium">
           Edición de Oro 18K • Certificación de Alta Relojería Suiza
         </p>
 
-        {/* Centerpiece: Large Animated Watch with Rays */}
-        <div className="my-5 flex flex-col items-center justify-center relative py-2">
-          <div className="absolute w-64 h-64 bg-amber-400/20 rounded-full blur-2xl pointer-events-none" />
-          <AnimatedGoldWatch size="lg" interactive={false} showSparkles={true} />
+        {/* Centerpiece: Compact Animated Watch */}
+        <div className="relative z-10 my-2 flex flex-col items-center justify-center py-0.5">
+          <div className="absolute w-36 h-36 bg-gradient-to-r from-[#fbcfe8]/55 via-white/75 to-[#fde68a]/35 rounded-full blur-2xl pointer-events-none" />
+          <div className="scale-[0.76] -my-4">
+            <AnimatedGoldWatch size="md" interactive={false} showSparkles={true} />
+          </div>
         </div>
 
-        {/* Profiles Exchange Banner */}
-        <div className="bg-black/60 border border-amber-500/30 rounded-2xl p-3.5 mb-4 max-w-md mx-auto shadow-inner">
+        {/* Profiles Exchange Banner — Blanco y Rosa Perla */}
+        <div className="relative z-10 bg-white/90 border border-[#fbcfe8] rounded-2xl p-2.5 mb-3 shadow-xs">
           <div className="flex items-center justify-around gap-2">
             {/* Sender */}
-            <div className="flex flex-col items-center text-center">
+            <div className="flex flex-col items-center text-center min-w-0">
               <img
                 src={gift.senderAvatar}
                 alt={gift.senderName}
-                className="w-12 h-12 rounded-full object-cover border-2 border-amber-400 shadow-md mb-1"
+                className="w-10 h-10 rounded-full object-cover border-2 border-[#f9a8d4] shadow-xs mb-1"
               />
-              <span className="text-[10px] text-amber-300 font-bold uppercase">De</span>
-              <span className="text-xs font-black text-white">{gift.senderName}</span>
+              <span className="text-[9px] text-[#be185d] font-bold uppercase tracking-wider">De</span>
+              <span className="text-[11px] font-black text-slate-900 truncate max-w-[110px]">{gift.senderName}</span>
             </div>
 
             {/* Gift arrow icon */}
-            <div className="flex flex-col items-center justify-center px-2">
-              <span className="text-xl text-amber-400 animate-pulse">➔</span>
-              <span className="text-[9px] font-mono font-bold text-amber-400 mt-0.5">
+            <div className="flex flex-col items-center justify-center px-1.5">
+              <span className="text-base text-[#ec4899] animate-pulse">➔</span>
+              <span className="text-[9px] font-mono font-black text-amber-600 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded-full mt-0.5">
                 🪙 {gift.cost}
               </span>
             </div>
 
             {/* Receiver */}
-            <div className="flex flex-col items-center text-center">
+            <div className="flex flex-col items-center text-center min-w-0">
               <img
                 src={gift.receiverAvatar}
                 alt={gift.receiverName}
-                className="w-12 h-12 rounded-full object-cover border-2 border-amber-400 shadow-md mb-1"
+                className="w-10 h-10 rounded-full object-cover border-2 border-[#f9a8d4] shadow-xs mb-1"
               />
-              <span className="text-[10px] text-amber-300 font-bold uppercase">Para</span>
-              <span className="text-xs font-black text-white">{gift.receiverName}</span>
+              <span className="text-[9px] text-[#be185d] font-bold uppercase tracking-wider">Para</span>
+              <span className="text-[11px] font-black text-slate-900 truncate max-w-[110px]">{gift.receiverName}</span>
             </div>
           </div>
 
           {/* Personal Message */}
           {gift.message && (
-            <div className="mt-3 pt-2.5 border-t border-amber-500/20 text-xs text-amber-100 italic">
+            <div className="mt-2 pt-2 border-t border-[#fce7f3] text-[11px] text-[#831843]/85 italic leading-snug">
               “{gift.message}”
             </div>
           )}
         </div>
 
         {/* Bottom Actions */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <div className="relative z-10 flex flex-col sm:flex-row items-center justify-center gap-2">
           <button
             type="button"
             onClick={() => {
               playLuxuryWatchSoundEffect(true);
             }}
-            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
+            className="custom-bg w-full sm:w-auto px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#fdf2f8] via-white to-[#fce7f3] hover:from-[#fce7f3] hover:to-[#fbcfe8]/80 text-[#be185d] border border-[#f9a8d4] text-[10.5px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-2xs"
           >
-            <Sparkles className="w-4 h-4" />
-            <span>Repetir Sonido y Brillo</span>
+            <Sparkles className="w-3.5 h-3.5 text-[#ec4899]" />
+            <span>Repetir Brillo</span>
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg hover:brightness-105 active:scale-95 transition cursor-pointer"
+            className="custom-bg w-full sm:w-auto px-4 py-2 rounded-xl bg-gradient-to-r from-[#ff2d85] via-[#f472b6] to-[#e11470] hover:brightness-105 text-white border border-pink-300/70 font-black text-[10.5px] uppercase tracking-wider shadow-md active:scale-95 transition cursor-pointer"
           >
             <span>Aceptar y Continuar</span>
           </button>

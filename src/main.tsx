@@ -4,6 +4,10 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { purgeExpendableStorage } from './utils/safeStorage';
+import { installClientSecurityInterceptor } from './utils/securityProtection';
+
+// Install client-side CSRF token & security headers interceptor for same-origin /api/* mutations
+installClientSecurityInterceptor();
 
 // Suppress benign iframe websocket connection rejections
 if (typeof window !== 'undefined') {

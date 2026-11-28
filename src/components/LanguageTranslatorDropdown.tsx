@@ -72,9 +72,6 @@ export default function LanguageTranslatorDropdown({ compact = false }: Language
       >
         <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-500 shrink-0" />
         <span className="text-sm leading-none select-none">{activeOption.flag}</span>
-        <span className="font-mono font-bold text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-800">
-          {activeOption.shortCode}
-        </span>
         <ChevronDown
           className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${isOpen ? 'rotate-180 text-pink-500' : ''}`}
         />

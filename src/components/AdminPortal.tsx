@@ -52,7 +52,8 @@ import {
   Activity,
   History,
   MessageSquare,
-  KeyRound
+  KeyRound,
+  Wallet
 } from 'lucide-react';
 import { UserSessionProfile, InvestmentSession, ProjectData, ModelProfile, ChatMessage } from '../types';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
@@ -65,6 +66,7 @@ import AdminRegisteredUsersPage, { UsersHistoryPayload } from './AdminRegistered
 import AdminRegisteredModelsPage from './AdminRegisteredModelsPage';
 import AdminVideosManagementPage, { AdminVideosPayload, AdminVideoStatus } from './AdminVideosManagementPage';
 import AdminChatManagementPage, { AdminChatPayload, AdminChatMessageItem } from './AdminChatManagementPage';
+import AdminManualBalancePage, { ManualBalanceAdjustmentItem } from './AdminManualBalancePage';
 import AdminRolesPermissionsPage, {
   AdminRbacOverviewPayload,
   AdminCustomPermissionOverrides,
@@ -78,6 +80,13 @@ import {
   syncAppChatToServer,
   refreshChatEnforcementFromServer
 } from '../utils/adminContentSync';
+import {
+  BALANCE_SYNC_EVENT,
+  BALANCE_SYNC_STORAGE_KEY,
+  broadcastAdminBalanceUpdate,
+  isSameUserAccount,
+  BalanceSyncBroadcastPayload
+} from '../utils/balanceSync';
 
 interface AdminPortalProps {
   currentUser: UserSessionProfile;
@@ -87,6 +96,15 @@ interface AdminPortalProps {
   models?: ModelProfile[];
   projects?: ProjectData[];
   messages?: ChatMessage[];
+  onManualBalanceUpdated?: (payload: {
+    userId: string;
+    username: string;
+    email?: string;
+    name: string;
+    newBalance: number;
+    delta: number;
+    reason: string;
+  }) => void;
 }
 
 export const ADMIN_TOKEN = 'ff-admin-master-token-v2026';
@@ -98,10 +116,11 @@ export default function AdminPortal({
   sessions: initialSessions = [],
   models: initialModels = [],
   projects: initialProjects = [],
-  messages: initialMessages = []
+  messages: initialMessages = [],
+  onManualBalanceUpdated
 }: AdminPortalProps) {
   // Navigation Modules
-  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions'>('dashboard');
+  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions' | 'manual_balance'>('dashboard');
   const [operatorRole, setOperatorRole] = useState<'admin' | 'moderator'>('admin');
   const [activeAdminAccountId, setActiveAdminAccountId] = useState<string>('adm-super-001');
   const [rbacSession, setRbacSession] = useState<{
@@ -137,6 +156,13 @@ export default function AdminPortal({
   const [isLoadingVideos, setIsLoadingVideos] = useState<boolean>(false);
   const [chatData, setChatData] = useState<AdminChatPayload | null>(null);
   const [isLoadingChat, setIsLoadingChat] = useState<boolean>(false);
+  const [manualBalanceHistory, setManualBalanceHistory] = useState<ManualBalanceAdjustmentItem[]>([]);
+  const [manualBalanceStats, setManualBalanceStats] = useState<{
+    totalAdjustments: number;
+    totalCredited: number;
+    totalDebited: number;
+  }>({ totalAdjustments: 0, totalCredited: 0, totalDebited: 0 });
+  const [isLoadingManualBalance, setIsLoadingManualBalance] = useState<boolean>(false);
 
   // The First 100 Admin State
   const [first100Data, setFirst100Data] = useState<FoundersAdminResponse | null>(null);
@@ -419,6 +445,24 @@ export default function AdminPortal({
           setRbacDeniedMsg(
             err.error || 'Solo el Superadministrador puede consultar y gestionar el módulo de Roles y Permisos.'
           );
+        }
+
+        // Fetch Manual Balance Adjustments history
+        const balRes = await adminFetch('/api/admin/balance/history');
+        if (balRes.ok) {
+          const balJson = await balRes.json();
+          if (isMounted) {
+            if (Array.isArray(balJson.adjustments)) {
+              setManualBalanceHistory(balJson.adjustments);
+            }
+            if (balJson.stats) {
+              setManualBalanceStats({
+                totalAdjustments: Number(balJson.stats.totalAdjustments) || 0,
+                totalCredited: Number(balJson.stats.totalCredited) || 0,
+                totalDebited: Number(balJson.stats.totalDebited) || 0
+              });
+            }
+          }
         }
 
         // Fetch The First 100 admin overview
@@ -738,6 +782,131 @@ export default function AdminPortal({
     setActiveModule('roles_permissions');
     fetchRbacData();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Independent module fetch & action handlers: AÑADIR SALDO MANUAL
+  const fetchManualBalanceHistory = async () => {
+    setIsLoadingManualBalance(true);
+    try {
+      const [uRes, balRes] = await Promise.all([
+        adminFetch('/api/admin/users'),
+        adminFetch('/api/admin/balance/history')
+      ]);
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        if (Array.isArray(uData)) setUsersList(uData);
+      }
+      if (balRes.ok) {
+        const balJson = await balRes.json();
+        if (Array.isArray(balJson.adjustments)) {
+          setManualBalanceHistory(balJson.adjustments);
+        }
+        if (balJson.stats) {
+          setManualBalanceStats({
+            totalAdjustments: Number(balJson.stats.totalAdjustments) || 0,
+            totalCredited: Number(balJson.stats.totalCredited) || 0,
+            totalDebited: Number(balJson.stats.totalDebited) || 0
+          });
+        }
+      }
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al cargar el historial de saldo manual.', type: 'error' });
+    } finally {
+      setIsLoadingManualBalance(false);
+    }
+  };
+
+  const handleOpenManualBalance = () => {
+    setActiveModule('manual_balance');
+    fetchManualBalanceHistory();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleApplyManualBalance = async (payload: {
+    userId: string;
+    operation: 'add' | 'subtract' | 'set';
+    amount: number;
+    reason: string;
+    reference?: string;
+  }): Promise<{ ok: boolean; error?: string; newBalance?: number }> => {
+    try {
+      const res = await adminFetch(`/api/admin/users/${encodeURIComponent(payload.userId)}/balance`, {
+        method: 'POST',
+        body: JSON.stringify({
+          operation: payload.operation,
+          amount: payload.amount,
+          reason: payload.reason,
+          reference: payload.reference
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errMsg = json.error || 'No se pudo actualizar el saldo del usuario.';
+        setStatusMessage({ text: errMsg, type: 'error' });
+        return { ok: false, error: errMsg };
+      }
+
+      if (json.user) {
+        setUsersList((prev) =>
+          prev.map((u) => (u.id === json.user.id ? { ...u, balance: json.user.balance } : u))
+        );
+      }
+
+      if (json.adjustment) {
+        setManualBalanceHistory((prev) => [json.adjustment, ...prev]);
+        setManualBalanceStats((prev) => ({
+          totalAdjustments: prev.totalAdjustments + 1,
+          totalCredited:
+            json.adjustment.delta > 0
+              ? Number((prev.totalCredited + json.adjustment.delta).toFixed(2))
+              : prev.totalCredited,
+          totalDebited:
+            json.adjustment.delta < 0
+              ? Number((prev.totalDebited + Math.abs(json.adjustment.delta)).toFixed(2))
+              : prev.totalDebited
+        }));
+      }
+
+      if (json.user && json.adjustment) {
+        broadcastAdminBalanceUpdate({
+          userId: json.user.id,
+          username: json.user.username,
+          email: json.user.email,
+          name: json.user.name,
+          newBalance: Number(json.user.balance),
+          delta: Number(json.adjustment.delta),
+          reason: json.adjustment.reason
+        });
+
+        if (onManualBalanceUpdated) {
+          onManualBalanceUpdated({
+            userId: json.user.id,
+            username: json.user.username,
+            email: json.user.email,
+            name: json.user.name,
+            newBalance: Number(json.user.balance),
+            delta: Number(json.adjustment.delta),
+            reason: json.adjustment.reason
+          });
+        }
+      }
+
+      setStatusMessage({
+        text: `Saldo de ${json.user?.name || 'usuario'} actualizado correctamente y registrado en auditoría.`,
+        type: 'success'
+      });
+
+      const aRes = await adminFetch('/api/admin/audit-logs');
+      if (aRes.ok) {
+        setAuditLogsList(await aRes.json());
+      }
+
+      return { ok: true, newBalance: json.user?.balance };
+    } catch {
+      const errMsg = 'Error de conexión al aplicar el ajuste de saldo.';
+      setStatusMessage({ text: errMsg, type: 'error' });
+      return { ok: false, error: errMsg };
+    }
   };
 
   const handleSwitchActiveAdmin = async (accountId: string) => {
@@ -1080,11 +1249,39 @@ export default function AdminPortal({
       if (ev.key === 'coll_registered_users' || ev.key === 'coll_models' || ev.key === 'coll_userProfile') {
         fetchUsersHistory();
       }
+      if (ev.key === BALANCE_SYNC_STORAGE_KEY && ev.newValue) {
+        try {
+          const payload = JSON.parse(ev.newValue) as BalanceSyncBroadcastPayload;
+          if (payload && typeof payload.newBalance === 'number') {
+            setUsersList((prev) =>
+              prev.map((u) =>
+                isSameUserAccount(u, { id: payload.userId, username: payload.username, email: payload.email })
+                  ? { ...u, balance: payload.newBalance }
+                  : u
+              )
+            );
+            fetchManualBalanceHistory();
+          }
+        } catch {}
+      }
+    };
+    const handleLiveBalanceSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<BalanceSyncBroadcastPayload>).detail;
+      if (!detail || typeof detail.newBalance !== 'number') return;
+      setUsersList((prev) =>
+        prev.map((u) =>
+          isSameUserAccount(u, { id: detail.userId, username: detail.username, email: detail.email })
+            ? { ...u, balance: detail.newBalance }
+            : u
+        )
+      );
     };
     window.addEventListener(REGISTERED_USERS_SYNC_EVENT, handleUsersSync);
+    window.addEventListener(BALANCE_SYNC_EVENT, handleLiveBalanceSync);
     window.addEventListener('storage', handleUsersStorageSync);
     return () => {
       window.removeEventListener(REGISTERED_USERS_SYNC_EVENT, handleUsersSync);
+      window.removeEventListener(BALANCE_SYNC_EVENT, handleLiveBalanceSync);
       window.removeEventListener('storage', handleUsersStorageSync);
     };
   }, []);
@@ -1809,6 +2006,32 @@ export default function AdminPortal({
                   <Lock className="w-2.5 h-2.5" />
                 ) : (
                   rbacData?.stats?.activeAdmins ?? rbacSession?.accountsSummary?.filter((a) => a.active).length ?? 3
+                )}
+              </span>
+            </button>
+
+            {/* 13. Añadir Saldo Manual (Ajuste directo de carteras de usuarios) */}
+            <button
+              type="button"
+              onClick={handleOpenManualBalance}
+              id="btn-admin-sidebar-saldo-manual"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'manual_balance'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <Wallet className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Añadir Saldo Manual</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1 ${
+                activeModule === 'manual_balance' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'
+              }`}>
+                {!hasModuleReadAccess('payments') ? (
+                  <Lock className="w-2.5 h-2.5" />
+                ) : (
+                  manualBalanceStats.totalAdjustments
                 )}
               </span>
             </button>
@@ -3474,6 +3697,28 @@ export default function AdminPortal({
                 onRefresh={() => fetchVideosData()}
                 onUpdateVideoStatus={handleUpdateVideoStatus}
                 onReportVideo={handleReportVideo}
+                directoryPeople={[
+                  ...(currentUser
+                    ? [{
+                        id: currentUser.id,
+                        name: currentUser.name,
+                        username: currentUser.username,
+                        avatar: currentUser.avatar
+                      }]
+                    : []),
+                  ...initialModels.map((m) => ({
+                    id: m.id,
+                    name: m.name,
+                    username: m.username,
+                    avatar: m.avatar
+                  })),
+                  ...usersList.map((u: any) => ({
+                    id: u.id,
+                    name: u.name || u.fullName || u.username || '',
+                    username: u.username || u.handle || '',
+                    avatar: u.avatar || u.photoUrl
+                  }))
+                ]}
               />
             )
           )}
@@ -3530,6 +3775,37 @@ export default function AdminPortal({
               onUpdateRole={handleUpdateRole}
               onDeleteRole={handleDeleteRole}
             />
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 15. MÓDULO INDEPENDIENTE: AÑADIR SALDO MANUAL A USUARIOS */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'manual_balance' && (
+            !hasModuleReadAccess('payments') ? (
+              <div className="bg-white rounded-3xl border border-pink-100/90 p-10 text-center shadow-xs space-y-3">
+                <span className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                  <Lock className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-black text-slate-900">Acceso restringido a Gestión de Saldos</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Tu rol actual ({rbacSession?.activeAccount?.roleName || 'Operador'}) no dispone de permisos en el módulo de Pagos para consultar ni ajustar saldos de usuarios.
+                </p>
+              </div>
+            ) : (
+              <AdminManualBalancePage
+                users={usersList}
+                adjustments={manualBalanceHistory}
+                stats={manualBalanceStats}
+                isLoading={isLoadingManualBalance}
+                canEditPayments={Boolean(
+                  rbacSession?.isSuperAdmin ||
+                  rbacSession?.effectivePermissions?.payments?.edit ||
+                  (!rbacSession?.effectivePermissions && operatorRole === 'admin')
+                )}
+                onRefresh={fetchManualBalanceHistory}
+                onApplyBalance={handleApplyManualBalance}
+              />
+            )
           )}
 
         </section>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProjectData, ProjectTeamMember } from '../types';
 import { 
@@ -25,6 +25,9 @@ import {
 } from 'lucide-react';
 import { generateProjectPDF } from '../utils/pdfGenerator';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
+import luxurySidebarArtwork from '../assets/images/luxury_fashion_sidebar_1795816756530.jpg';
+import luxuryFinanceSidebarArtwork from '../assets/images/luxury_finance_sidebar_1795817040019.jpg';
+import luxuryBackstageSidebarArtwork from '../assets/images/luxury_backstage_sidebar_1795817339200.jpg';
 import {
   storeProjectVideoFile,
   resolveProjectVideoUrl,
@@ -96,6 +99,8 @@ export default function ProjectForm({
 }: ProjectFormProps) {
   // Stepper flow configuration
   const [activeStep, setActiveStep] = useState<'basic' | 'finance' | 'team'>('basic');
+  const formCardRef = useRef<HTMLDivElement | null>(null);
+  const [formCardHeight, setFormCardHeight] = useState<number | null>(null);
 
   // Step 1: Basic Info state
   const [title, setTitle] = useState('');
@@ -153,28 +158,67 @@ export default function ProjectForm({
   // Simulated documentation upload state
   const [uploadedDocName, setUploadedDocName] = useState('Plan-de-Viabilidad-Sostenible.pdf');
   const [uploadedDocUrl, setUploadedDocUrl] = useState('https://collectives.network/docs/premium-viability-v1.pdf');
+  const [uploadedDocSize, setUploadedDocSize] = useState<string | null>(null);
+  const [docUploadError, setDocUploadError] = useState<string | null>(null);
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
 
-  // Step 3: Team state
-  const [teamMembers, setTeamMembers] = useState<ProjectTeamMember[]>([
-    { 
-      name: 'Ernesto V. S.', 
-      role: 'Fundador y Diseñador', 
-      experience: '5 años en el sector creativo',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=400',
-      profileLink: 'https://instagram.com/ernestovs',
-      bio: 'Apasionado de la sastrería minimalista y textiles orgánicos compostables.'
+  // Step 3: Team state (restores custom founder photo if user uploaded one)
+  const founderAvatarStorageKey = `ff_team_founder_avatar_${userId || 'default'}`;
+  const [teamMembers, setTeamMembers] = useState<ProjectTeamMember[]>(() => {
+    let savedFounderAvatar: string | undefined = undefined;
+    try {
+      const stored = window.localStorage.getItem(`ff_team_founder_avatar_${userId || 'default'}`);
+      if (stored && (stored.startsWith('data:image/') || stored.startsWith('http'))) {
+        savedFounderAvatar = stored;
+      }
+    } catch {
+      // Ignore storage errors (e.g. Safari private mode)
     }
-  ]);
+    return [
+      { 
+        name: 'Ernesto V. S.', 
+        role: 'Fundador y Diseñador', 
+        experience: '5 años en el sector creativo',
+        avatar: savedFounderAvatar,
+        profileLink: 'https://instagram.com/ernestovs',
+        bio: 'Apasionado de la sastrería minimalista y textiles orgánicos compostables.'
+      }
+    ];
+  });
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRole, setNewMemberRole] = useState('');
   const [newMemberExp, setNewMemberExp] = useState('');
   const [newMemberProfile, setNewMemberProfile] = useState('');
   const [newMemberBio, setNewMemberBio] = useState('');
+  const [newMemberAvatar, setNewMemberAvatar] = useState<string | undefined>(undefined);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = formCardRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      const nextHeight = Math.round(el.getBoundingClientRect().height);
+      if (nextHeight > 0) {
+        setFormCardHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+      }
+    };
+
+    updateHeight();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => updateHeight());
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, [activeStep, isSuccess]);
 
   // Helper to add budget items
   const addBudgetItem = () => {
@@ -195,22 +239,75 @@ export default function ProjectForm({
     setBudgetItems(budgetItems.filter(item => item.id !== itemId));
   };
 
-  // Simulated upload triggers
-  const triggerSimulatedDocUpload = (fileName: string) => {
+  // Real local .pdf upload handler for Plan de Negocio
+  const processBusinessPlanPdfFile = (file: File) => {
+    setDocUploadError(null);
+    const isPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      setDocUploadError('Por favor, selecciona únicamente un documento en formato .pdf.');
+      return;
+    }
+
+    const maxBytes = 25 * 1024 * 1024; // 25 MB
+    if (file.size > maxBytes) {
+      setDocUploadError('El documento PDF supera el límite máximo permitido de 25 MB.');
+      return;
+    }
+
+    const sizeLabel =
+      file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+
     setIsUploadingDoc(true);
-    setUploadProgress(10);
-    const interval = setInterval(() => {
-      setUploadProgress(prev => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setIsUploadingDoc(false);
-          setUploadedDocName(fileName || 'Documentacion-Adjunta.pdf');
-          setUploadedDocUrl(`https://collectives.network/user-content/${fileName || 'Documentacion-Adjunta.pdf'}`);
-          return 100;
-        }
-        return prev + 15;
-      });
-    }, 150);
+    setUploadProgress(25);
+
+    // For larger PDFs (> 4 MB), use an instant Object URL; for <= 4 MB store a data URL
+    if (file.size > 4 * 1024 * 1024) {
+      const objectUrl = URL.createObjectURL(file);
+      setUploadProgress(100);
+      setUploadedDocName(file.name);
+      setUploadedDocUrl(objectUrl);
+      setUploadedDocSize(sizeLabel);
+      setIsUploadingDoc(false);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onprogress = (evt) => {
+      if (evt.lengthComputable) {
+        const pct = Math.min(95, Math.max(25, Math.round((evt.loaded / evt.total) * 100)));
+        setUploadProgress(pct);
+      }
+    };
+    reader.onerror = () => {
+      setIsUploadingDoc(false);
+      setDocUploadError('No se pudo leer el archivo PDF seleccionado. Inténtalo de nuevo.');
+    };
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : URL.createObjectURL(file);
+      setUploadProgress(100);
+      setUploadedDocName(file.name);
+      setUploadedDocUrl(dataUrl);
+      setUploadedDocSize(sizeLabel);
+      setIsUploadingDoc(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleBusinessPlanPdfInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    processBusinessPlanPdfFile(file);
+  };
+
+  const handleBusinessPlanPdfDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    processBusinessPlanPdfFile(file);
   };
 
   const handleDesktopFilesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -340,12 +437,103 @@ export default function ProjectForm({
     });
   };
 
+  const processAvatarFile = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      if (!file.type.startsWith('image/')) {
+        reject(new Error('Selecciona un archivo de imagen válido (JPG, PNG, WebP).'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+      reader.onload = () => {
+        const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawDataUrl) {
+          reject(new Error('Imagen vacía.'));
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxDim = 400;
+            const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+            const targetW = Math.max(1, Math.round(img.width * scale));
+            const targetH = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(rawDataUrl);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            resolve(canvas.toDataURL('image/jpeg', 0.86));
+          } catch {
+            resolve(rawDataUrl);
+          }
+        };
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleTeamMemberAvatarChange = async (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    try {
+      const optimizedDataUrl = await processAvatarFile(file);
+      setTeamMembers((prev) =>
+        prev.map((member, i) => (i === index ? { ...member, avatar: optimizedDataUrl } : member))
+      );
+      if (index === 0) {
+        try {
+          window.localStorage.setItem(founderAvatarStorageKey, optimizedDataUrl);
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'No se pudo cargar la foto.');
+    }
+  };
+
+  const handleRemoveTeamMemberAvatar = (index: number) => {
+    setTeamMembers((prev) =>
+      prev.map((member, i) => (i === index ? { ...member, avatar: undefined } : member))
+    );
+    if (index === 0) {
+      try {
+        window.localStorage.removeItem(founderAvatarStorageKey);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+
+  const handleNewMemberAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarError(null);
+    try {
+      const optimizedDataUrl = await processAvatarFile(file);
+      setNewMemberAvatar(optimizedDataUrl);
+    } catch (err) {
+      setAvatarError(err instanceof Error ? err.message : 'No se pudo cargar la foto.');
+    }
+  };
+
   const addTeamMember = () => {
     if (!newMemberName || !newMemberRole) return;
     setTeamMembers([...teamMembers, { 
       name: newMemberName, 
       role: newMemberRole, 
       experience: newMemberExp || 'Experiencia acreditada en el sector.',
+      avatar: newMemberAvatar,
       profileLink: newMemberProfile || undefined,
       bio: newMemberBio || undefined
     }]);
@@ -354,6 +542,7 @@ export default function ProjectForm({
     setNewMemberExp('');
     setNewMemberProfile('');
     setNewMemberBio('');
+    setNewMemberAvatar(undefined);
   };
 
   const removeTeamMember = (index: number) => {
@@ -520,55 +709,157 @@ export default function ProjectForm({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start relative z-10">
+        <div className="flex flex-col lg:flex-row gap-6 sm:gap-8 items-start relative z-10">
 
-          {/* LEFT LUXURY COLUMN: CREATIVIDAD QUE GENERA VALOR (Imagen WebP limpia + capa de texto aparte traducible) */}
-          <div className="hidden lg:block lg:col-span-3 xl:col-span-3 shrink-0">
-            <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-pink-300/60 sticky top-6 transition-all duration-300 hover:shadow-pink-900/15">
-              <img 
-                src="/assets/aistudio/luxury_left_column_clean.webp" 
-                alt="Moda, Finanzas y Oportunidades Globales" 
-                className="w-full h-auto object-cover block select-none"
+          {/* LEFT LUXURY COLUMN: CREATIVIDAD QUE GENERA VALOR (nueva imagen editorial más ancha y larga + textos traducibles) */}
+          <div
+            className="hidden lg:block shrink-0 sticky top-6 w-[275px] xl:w-[310px]"
+            style={{
+              height:
+                activeStep === 'finance' || activeStep === 'team'
+                  ? `${Math.min(Math.max(formCardHeight ?? 880, 820), 960)}px`
+                  : formCardHeight
+                    ? `${Math.max(formCardHeight, 760)}px`
+                    : '780px'
+            }}
+          >
+            <div className="relative w-full h-full rounded-3xl overflow-hidden shadow-2xl border border-pink-300/70 transition-all duration-300 hover:shadow-pink-900/20 bg-[#1a0710]">
+              <img
+                src={
+                  activeStep === 'finance'
+                    ? luxuryFinanceSidebarArtwork
+                    : activeStep === 'team'
+                      ? luxuryBackstageSidebarArtwork
+                      : luxurySidebarArtwork
+                }
+                alt={
+                  activeStep === 'finance'
+                    ? 'Aspectos Económicos e Impacto: Moda, Finanzas y Oportunidades Globales'
+                    : activeStep === 'team'
+                      ? 'Equipo detrás del Backstage: Moda, Finanzas y Oportunidades Globales'
+                      : 'Moda, Finanzas y Oportunidades Globales'
+                }
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center block select-none transition-opacity duration-300"
               />
 
-              {/* Capa de texto aparte (sin texto en la imagen WebP) para traducción automática limpia */}
+              {/* Sutil velo superior para máxima legibilidad de la tipografía manteniendo libre la seda rosa y el detalle inferior */}
+              <div
+                className={`absolute inset-x-0 top-0 pointer-events-none bg-gradient-to-b from-[#1a0710]/60 via-[#220916]/40 to-transparent ${
+                  activeStep === 'finance' || activeStep === 'team' ? 'h-[55%]' : 'h-[60%]'
+                }`}
+              />
+
+              {/* Capa de textos y emblemas dorados (100% traducible) */}
               <div
                 translate="yes"
-                className="absolute inset-0 pointer-events-none select-text"
+                className={`absolute inset-x-0 top-0 px-6 pt-7 pb-4 flex flex-col items-center justify-between pointer-events-none select-text ${
+                  activeStep === 'finance'
+                    ? 'h-[50%]'
+                    : activeStep === 'team'
+                      ? 'h-[52%]'
+                      : 'h-[58%]'
+                }`}
               >
-                {/* Título principal debajo del diamante */}
-                <div className="absolute inset-x-[9%] top-[19.3%] flex items-center justify-center text-center">
-                  <p className="m-0 font-serif font-medium uppercase tracking-[0.04em] text-[#F9F2EC] leading-[1.28] text-[clamp(13px,1.22vw,18px)] drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+                {/* Emblema diamante dorado + Título principal */}
+                <div className="flex flex-col items-center text-center gap-4 w-full">
+                  <svg
+                    viewBox="0 0 64 52"
+                    fill="none"
+                    className="w-12 h-10 text-[#F3D8A0] drop-shadow-[0_0_12px_rgba(243,216,160,0.6)]"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M15 4H49L60 18L32 48L4 18L15 4Z"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M4 18H60M15 4L22 18L32 48L42 18L49 4M22 18L32 4L42 18"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+
+                  <p className="m-0 font-serif font-medium uppercase tracking-[0.06em] text-[#F9F2EC] leading-[1.3] text-[17px] xl:text-[19px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
                     Creatividad que genera valor
                   </p>
+
+                  {/* Línea divisoria dorada */}
+                  <div className="w-32 h-px bg-gradient-to-r from-transparent via-[#E9C98E] to-transparent relative my-1">
+                    <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#F8E2B4] shadow-[0_0_8px_#F8E2B4]" />
+                  </div>
                 </div>
 
-                {/* Etiqueta 1: MODA */}
-                <div className="absolute left-[40%] right-[6%] top-[36.2%] flex items-center justify-center text-center">
-                  <span className="font-sans font-semibold uppercase tracking-[0.14em] text-[#F7ECE6] text-[clamp(10px,0.82vw,12px)] leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
-                    Moda
-                  </span>
-                </div>
+                {/* Pilares: MODA, FINANZAS, OPORTUNIDADES GLOBALES */}
+                <div className="w-full space-y-5 px-1 my-auto">
+                  {/* Moda */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 shrink-0 flex items-center justify-center text-[#E9C98E] drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]">
+                      <svg viewBox="0 0 32 32" fill="none" className="w-8 h-8" aria-hidden="true">
+                        <path
+                          d="M12 5C12 3.8 13.8 3 16 3C18.2 3 20 3.8 20 5L18.5 11.5C18.2 12.6 18.6 13.8 19.4 14.8L23 26.5C20.8 27.5 18.5 28 16 28C13.5 28 11.2 27.5 9 26.5L12.6 14.8C13.4 13.8 13.8 12.6 13.5 11.5L12 5Z"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinejoin="round"
+                        />
+                        <path d="M12.8 14H19.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                      </svg>
+                    </div>
+                    <span className="font-sans font-semibold uppercase tracking-[0.15em] text-[#F9F2EC] text-[13px] xl:text-[14px] leading-tight drop-shadow-[0_2px_5px_rgba(0,0,0,0.65)]">
+                      Moda
+                    </span>
+                  </div>
 
-                {/* Etiqueta 2: FINANZAS */}
-                <div className="absolute left-[39%] right-[5%] top-[44.1%] flex items-center justify-center text-center">
-                  <span className="font-sans font-semibold uppercase tracking-[0.13em] text-[#F7ECE6] text-[clamp(10px,0.82vw,12px)] leading-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
-                    Finanzas
-                  </span>
-                </div>
+                  {/* Finanzas */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 shrink-0 flex items-center justify-center text-[#E9C98E] drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]">
+                      <svg viewBox="0 0 32 32" fill="none" className="w-8 h-8" aria-hidden="true">
+                        <path
+                          d="M5 20L12 13L17 17L26 8M26 8H20M26 8V14"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path
+                          d="M7 26V22M13 26V19M19 26V21M25 26V17"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                    </div>
+                    <span className="font-sans font-semibold uppercase tracking-[0.15em] text-[#F9F2EC] text-[13px] xl:text-[14px] leading-tight drop-shadow-[0_2px_5px_rgba(0,0,0,0.65)]">
+                      Finanzas
+                    </span>
+                  </div>
 
-                {/* Etiqueta 3: OPORTUNIDADES GLOBALES */}
-                <div className="absolute left-[36%] right-[4%] top-[51.6%] flex items-center justify-center text-center">
-                  <span className="font-sans font-semibold uppercase tracking-[0.09em] text-[#F7ECE6] text-[clamp(9px,0.78vw,11.5px)] leading-[1.3] drop-shadow-[0_1px_3px_rgba(0,0,0,0.5)]">
-                    Oportunidades globales
-                  </span>
+                  {/* Oportunidades globales */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 shrink-0 flex items-center justify-center text-[#E9C98E] drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]">
+                      <svg viewBox="0 0 32 32" fill="none" className="w-8 h-8" aria-hidden="true">
+                        <circle cx="16" cy="16" r="11" stroke="currentColor" strokeWidth="1.8" />
+                        <ellipse cx="16" cy="16" rx="5.2" ry="11" stroke="currentColor" strokeWidth="1.6" />
+                        <path d="M5.5 12.5H26.5M5.5 19.5H26.5" stroke="currentColor" strokeWidth="1.6" />
+                      </svg>
+                    </div>
+                    <span className="font-sans font-semibold uppercase tracking-[0.12em] text-[#F9F2EC] text-[12px] xl:text-[13px] leading-[1.35] drop-shadow-[0_2px_5px_rgba(0,0,0,0.65)]">
+                      Oportunidades globales
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
           {/* MAIN LUXURY WHITE FORM CARD */}
-          <div className="lg:col-span-9 xl:col-span-9 bg-white rounded-3xl sm:rounded-[36px] p-6 sm:p-10 shadow-2xl shadow-pink-950/5 border border-[#fce7f3] relative space-y-8">
+          <div
+            ref={formCardRef}
+            className="w-full lg:flex-1 lg:min-w-0 bg-white rounded-3xl sm:rounded-[36px] p-6 sm:p-10 shadow-2xl shadow-pink-950/5 border border-[#fce7f3] relative space-y-8"
+          >
             
             {/* 3-STEP DIAMOND PROGRESS BAR */}
             <div className="relative pb-6 border-b border-stone-200/80">
@@ -1188,46 +1479,73 @@ export default function ProjectForm({
                     )}
                   </div>
 
-                  {/* Document upload simulation */}
+                  {/* Document upload (real local .pdf file upload) */}
                   <div className="bg-[#faf8f7] rounded-2xl p-5 border border-pink-100 space-y-3">
                     <label className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                       <UploadCloud className="w-4 h-4 text-pink-600" />
                       Documentación Oficial o Dossier Corporativo
                     </label>
 
-                    <div className="bg-white rounded-xl border border-dashed border-stone-300 p-5 text-center space-y-3">
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={handleBusinessPlanPdfDrop}
+                      className="bg-white rounded-xl border border-dashed border-stone-300 hover:border-pink-400 transition p-5 text-center space-y-3"
+                    >
                       {isUploadingDoc ? (
                         <div className="space-y-2 py-2">
-                          <span className="text-xs text-pink-600 font-bold block animate-pulse">Sincronizando archivo de forma segura...</span>
+                          <span className="text-xs text-pink-600 font-bold block animate-pulse">Cargando documento PDF desde tu equipo...</span>
                           <div className="w-full bg-stone-200 rounded-full h-2 overflow-hidden mx-auto max-w-xs">
                             <div className="bg-gradient-to-r from-pink-500 to-rose-400 h-full transition-all duration-150" style={{ width: `${uploadProgress}%` }} />
                           </div>
                           <span className="text-[10px] text-stone-400 font-mono block">{uploadProgress}% Completado</span>
                         </div>
                       ) : (
-                        <div className="space-y-2">
+                        <div className="space-y-2.5">
                           <div className="mx-auto w-10 h-10 bg-pink-50 rounded-full flex items-center justify-center text-pink-600">
                             <FileText className="w-5 h-5" />
                           </div>
-                          <span className="text-xs text-slate-700 font-bold block">
-                            {uploadedDocName || 'Arrastra tu PDF de viabilidad aquí'}
-                          </span>
-                          <div className="flex flex-wrap gap-2 justify-center pt-1">
-                            <button
-                              type="button"
-                              onClick={() => triggerSimulatedDocUpload('Plan_Comercial_ModaSostenible_V3.pdf')}
-                              className="bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 text-[10px] px-3 py-1 rounded-lg font-bold transition cursor-pointer"
-                            >
-                              📄 Cargar Plan de Negocio.pdf
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => triggerSimulatedDocUpload('Dossier_Maquetas_Pasarela.pdf')}
-                              className="bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 text-[10px] px-3 py-1 rounded-lg font-bold transition cursor-pointer"
-                            >
-                              📄 Cargar Dossier Alta Costura.pdf
-                            </button>
+                          <div className="space-y-0.5">
+                            <span className="text-xs text-slate-700 font-bold block break-all">
+                              {uploadedDocName || 'Arrastra tu PDF de viabilidad aquí'}
+                            </span>
+                            {uploadedDocSize && (
+                              <span className="text-[10.5px] text-emerald-600 font-semibold block">
+                                ✓ Archivo PDF cargado ({uploadedDocSize})
+                              </span>
+                            )}
                           </div>
+
+                          <div className="flex flex-wrap gap-2 justify-center pt-1">
+                            <input
+                              id="business-plan-pdf-input"
+                              type="file"
+                              accept=".pdf,application/pdf"
+                              onChange={handleBusinessPlanPdfInputChange}
+                              className="hidden"
+                            />
+                            <label
+                              htmlFor="business-plan-pdf-input"
+                              className="inline-flex items-center gap-1.5 bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 hover:border-pink-300 text-xs px-4 py-2 rounded-xl font-bold transition cursor-pointer shadow-2xs"
+                            >
+                              <span>📄 Cargar Plan de Negocio.pdf</span>
+                            </label>
+                            {uploadedDocSize && uploadedDocUrl && (
+                              <a
+                                href={uploadedDocUrl}
+                                download={uploadedDocName}
+                                className="inline-flex items-center gap-1.5 bg-white hover:bg-stone-50 text-slate-700 border border-stone-200 text-xs px-3 py-2 rounded-xl font-semibold transition"
+                              >
+                                <Download className="w-3.5 h-3.5 text-pink-600" />
+                                <span>Descargar</span>
+                              </a>
+                            )}
+                          </div>
+
+                          {docUploadError && (
+                            <p className="text-[11px] font-semibold text-rose-600 pt-1 m-0">
+                              {docUploadError}
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1279,47 +1597,137 @@ export default function ProjectForm({
 
                   {/* Registered team list */}
                   <div className="space-y-3">
-                    {teamMembers.map((m, idx) => (
-                      <div 
-                        key={idx} 
-                        className="bg-[#faf8f7] border border-pink-100 rounded-2xl p-4 flex flex-col gap-2 transition"
-                      >
-                        <div className="flex justify-between items-start">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-pink-600 to-rose-400 text-white flex items-center justify-center font-bold text-xs shadow-sm">
-                              {m.name.substring(0, 2).toUpperCase()}
+                    {avatarError && (
+                      <div className="text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2 flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>{avatarError}</span>
+                      </div>
+                    )}
+
+                    {teamMembers.map((m, idx) => {
+                      const inputId = `team-member-avatar-upload-${idx}`;
+                      return (
+                        <div 
+                          key={idx} 
+                          className="bg-[#faf8f7] border border-pink-100 rounded-2xl p-4 flex flex-col gap-2 transition"
+                        >
+                          <div className="flex flex-wrap justify-between items-start gap-3">
+                            <div className="flex items-center gap-3.5">
+                              {/* Editable avatar photo */}
+                              <label
+                                htmlFor={inputId}
+                                title="Haz clic para cambiar la foto"
+                                className="relative w-12 h-12 rounded-full cursor-pointer group shrink-0 block"
+                              >
+                                <input
+                                  id={inputId}
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) => handleTeamMemberAvatarChange(idx, e)}
+                                  className="hidden"
+                                />
+                                {m.avatar ? (
+                                  <img
+                                    src={m.avatar}
+                                    alt={m.name}
+                                    referrerPolicy="no-referrer"
+                                    className="w-12 h-12 rounded-full object-cover border-2 border-pink-300 shadow-sm group-hover:brightness-90 transition"
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-pink-600 to-rose-400 text-white flex items-center justify-center font-bold text-xs shadow-sm group-hover:brightness-95 transition">
+                                    {m.name.substring(0, 2).toUpperCase()}
+                                  </div>
+                                )}
+                                <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-white border border-pink-300 text-pink-600 flex items-center justify-center shadow-xs group-hover:bg-pink-600 group-hover:text-white group-hover:border-pink-600 transition">
+                                  <Camera className="w-2.5 h-2.5" />
+                                </span>
+                              </label>
+
+                              <div>
+                                <p className="font-bold text-slate-900 text-sm">{m.name}</p>
+                                <p className="text-xs text-stone-500">
+                                  <span>Rol: <strong className="text-pink-700">{m.role}</strong></span> • <span>Exp: {m.experience}</span>
+                                </p>
+                              </div>
                             </div>
-                            <div>
-                              <p className="font-bold text-slate-900 text-sm">{m.name}</p>
-                              <p className="text-xs text-stone-500">
-                                <span>Rol: <strong className="text-pink-700">{m.role}</strong></span> • <span>Exp: {m.experience}</span>
-                              </p>
-                            </div>
+
+                            {(m.avatar || idx > 0) && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {m.avatar && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveTeamMemberAvatar(idx)}
+                                    className="custom-bg px-2.5 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-600 border border-stone-200 text-[11px] font-semibold transition cursor-pointer"
+                                    title="Quitar foto"
+                                  >
+                                    Quitar
+                                  </button>
+                                )}
+
+                                {idx > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => removeTeamMember(idx)}
+                                    className="custom-bg p-1.5 text-rose-500 hover:text-rose-700 bg-white rounded-lg border border-rose-200 transition cursor-pointer"
+                                    title="Eliminar miembro"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
 
-                          {idx > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => removeTeamMember(idx)}
-                              className="p-1.5 text-rose-500 hover:text-rose-700 bg-white rounded-lg border border-rose-200 transition cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                          {m.bio && (
+                            <p className="text-xs text-stone-600 pl-15 italic">"{m.bio}"</p>
                           )}
                         </div>
-
-                        {m.bio && (
-                          <p className="text-xs text-stone-600 pl-13 italic">"{m.bio}"</p>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Add member box */}
                   <div className="p-5 bg-white rounded-2xl border border-dashed border-pink-300 space-y-4">
-                    <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-                      + Añadir Miembro del Equipo
-                    </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
+                        + Añadir Miembro del Equipo
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor="new-team-member-avatar-input"
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-pink-700 border border-pink-200 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <input
+                            id="new-team-member-avatar-input"
+                            type="file"
+                            accept="image/*"
+                            onChange={handleNewMemberAvatarChange}
+                            className="hidden"
+                          />
+                          {newMemberAvatar ? (
+                            <img
+                              src={newMemberAvatar}
+                              alt="Vista previa"
+                              referrerPolicy="no-referrer"
+                              className="w-5 h-5 rounded-full object-cover border border-pink-300"
+                            />
+                          ) : (
+                            <Camera className="w-3.5 h-3.5" />
+                          )}
+                          <span>{newMemberAvatar ? 'Cambiar foto' : 'Añadir foto (opcional)'}</span>
+                        </label>
+                        {newMemberAvatar && (
+                          <button
+                            type="button"
+                            onClick={() => setNewMemberAvatar(undefined)}
+                            className="custom-bg px-2 py-1 text-[11px] font-semibold text-stone-500 hover:text-rose-600 cursor-pointer"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <input
@@ -1348,7 +1756,7 @@ export default function ProjectForm({
                     <button
                       type="button"
                       onClick={addTeamMember}
-                      className="w-full py-2.5 bg-slate-900 hover:bg-pink-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+                      className="custom-bg w-full py-2.5 bg-slate-900 hover:bg-pink-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
                     >
                       Añadir Miembro
                     </button>
@@ -1444,20 +1852,20 @@ export default function ProjectForm({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-8 pointer-events-none"
           >
             <motion.div
-              initial={{ scale: 0.9, y: 10 }}
+              initial={{ scale: 0.92, y: 10 }}
               animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 10 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-              className="relative bg-transparent p-0 rounded-2xl shadow-2xl border-0 max-w-[280px] sm:max-w-xs max-h-[45vh] flex flex-col items-center justify-center z-10 overflow-hidden pointer-events-none"
+              exit={{ scale: 0.92, y: 10 }}
+              transition={{ type: 'spring', damping: 24, stiffness: 230 }}
+              className="relative bg-transparent p-0 rounded-3xl shadow-[0_25px_80px_rgba(15,23,42,0.45)] border-2 border-white/80 max-w-[90vw] sm:max-w-[78vw] md:max-w-[760px] lg:max-w-[860px] max-h-[82vh] flex flex-col items-center justify-center z-10 overflow-hidden pointer-events-none"
             >
               {hoveredMedia.type === 'image' ? (
                 <img
                   src={hoveredMedia.url}
                   alt="Vista Previa"
-                  className="max-w-full max-h-[40vh] object-contain rounded-2xl shadow-xl"
+                  className="w-auto h-auto min-h-[360px] sm:min-h-[500px] max-w-full max-h-[80vh] object-contain rounded-3xl shadow-2xl"
                   referrerPolicy="no-referrer"
                 />
               ) : (
@@ -1467,7 +1875,7 @@ export default function ProjectForm({
                   loop
                   muted
                   playsInline
-                  className="max-w-full max-h-[40vh] object-contain rounded-2xl shadow-xl"
+                  className="w-auto h-auto min-h-[360px] sm:min-h-[500px] max-w-full max-h-[80vh] object-contain rounded-3xl shadow-2xl"
                 />
               )}
             </motion.div>

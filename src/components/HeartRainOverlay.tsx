@@ -361,44 +361,40 @@ export default function HeartRainOverlay() {
             width: '100%'
           }}
         >
-          <div className="animate-in fade-in zoom-in-75 duration-300 ease-out flex flex-col items-center text-center w-full bg-slate-950/95 backdrop-blur-xl border-2 border-pink-500/80 rounded-3xl p-5 sm:p-6 shadow-[0_0_50px_rgba(244,63,94,0.45)] text-white relative overflow-hidden">
-            {/* Ambient glowing backdrop aura */}
-            <div className="absolute -top-16 -left-16 w-40 h-40 bg-pink-500/30 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-16 -right-16 w-40 h-40 bg-rose-500/30 rounded-full blur-3xl pointer-events-none" />
-
-            {/* Pulsing 3D Gift Icon with glowing halo */}
+          <div className="animate-in fade-in zoom-in-75 duration-300 ease-out flex flex-col items-center text-center w-full bg-white border-2 border-pink-300 rounded-3xl p-5 sm:p-6 shadow-[0_14px_45px_rgba(219,39,119,0.22)] text-slate-900 relative overflow-hidden">
+            {/* Pulsing 3D Gift Icon with soft halo */}
             <div className="relative mb-3 flex items-center justify-center">
-              <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-pink-500 to-amber-300 opacity-60 blur-xl animate-pulse" />
-              <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-b from-pink-500/20 to-rose-950/40 border border-pink-400/50 flex items-center justify-center text-4xl sm:text-5xl shadow-inner relative z-10 animate-bounce">
+              <div className="absolute inset-0 rounded-full bg-pink-200/70 blur-xl animate-pulse" />
+              <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-pink-50 border border-pink-200 flex items-center justify-center text-4xl sm:text-5xl shadow-inner relative z-10 animate-bounce">
                 {activeGiftBanner.icon}
               </div>
             </div>
 
             {/* Title */}
-            <span className="text-[10.5px] font-black uppercase tracking-widest text-pink-400 mb-1 flex items-center gap-1.5 justify-center">
+            <span className="text-[10.5px] font-black uppercase tracking-widest text-[#db2777] mb-1 flex items-center gap-1.5 justify-center">
               <span>✨</span> ¡Regalo Entregado con Éxito! <span>✨</span>
             </span>
 
             {/* Gift Name and Recipient */}
-            <h3 className="text-lg sm:text-xl font-black text-white tracking-tight mb-1">
+            <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight mb-1">
               {activeGiftBanner.name}
             </h3>
             
-            <p className="text-xs text-pink-100/90 font-medium mb-3">
-              Enviado a <span className="text-pink-300 font-bold underline decoration-pink-500/60">{activeGiftBanner.recipientName}</span>
+            <p className="text-xs text-slate-600 font-medium mb-3">
+              Enviado a <span className="text-[#db2777] font-bold underline decoration-pink-400/70">{activeGiftBanner.recipientName}</span>
             </p>
 
             {/* Backoffice deduction tag */}
-            <div className="w-full bg-pink-950/50 border border-pink-500/30 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
-              <span className="text-pink-300 font-semibold">Oficina Virtual:</span>
-              <span className="text-rose-400 font-bold font-mono">
+            <div className="w-full bg-pink-50/80 border border-pink-200 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
+              <span className="text-[#831843] font-semibold">Oficina Virtual:</span>
+              <span className="text-rose-600 font-bold font-mono">
                 {activeGiftBanner.cost ? `-${activeGiftBanner.cost}€ Deducidos` : 'Transferido'}
               </span>
             </div>
 
             {/* Live delivery confirmation indicator */}
-            <div className="mt-3 flex items-center gap-1.5 text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping inline-block" />
+            <div className="mt-3 flex items-center gap-1.5 text-[10px] text-emerald-600 font-bold uppercase tracking-wider">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping inline-block" />
               <span>Acreditado en la cuenta de {activeGiftBanner.recipientName}</span>
             </div>
           </div>

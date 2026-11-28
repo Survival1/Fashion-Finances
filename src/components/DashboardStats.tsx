@@ -28,6 +28,7 @@ import {
   PATROCINADOS_UPDATED_EVENT,
   readStoredPatrocinados,
 } from '../utils/patrocinadosSync';
+import { useSyncedUserGiftsValue } from '../utils/userGiftsVaultSync';
 
 interface DashboardStatsProps {
   movements: FinancialMovement[];
@@ -139,12 +140,8 @@ export default function DashboardStats({
   // Total profit or net benefits
   const netProfit = isVisitor ? 0 : totalEarnings + totalCommissions - totalInvested;
 
-  // Compute user gifts
-  const userGiftsBase = isVisitor ? 0 : 180.00;
-  const userGiftsFromMovements = isVisitor ? 0 : movements
-    .filter(m => m.description.toLowerCase().includes('regalo') || m.description.toLowerCase().includes('rosa') || m.description.toLowerCase().includes('perfume') || m.description.toLowerCase().includes('helado'))
-    .reduce((sum, m) => sum + Math.abs(m.amount), 0);
-  const totalUserGifts = userGiftsBase + userGiftsFromMovements;
+  // Synchronized with "VALOR EN BÓVEDA" (VictoriaSecretRanking -> Bóveda de Regalos Custodiados)
+  const totalUserGifts = useSyncedUserGiftsValue(movements, isVisitor);
 
   const midSaldoSacado = React.useMemo(
     () => (isVisitor ? 0 : Math.max(15, withdrawalTotal / 2)),
@@ -546,7 +543,12 @@ export default function DashboardStats({
 
             {/* Card 5: REGALOS DE USUARIOS (Victoria's Secret Luxury Pink Satin) */}
             <div
-              className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px]"
+              id="card-regalos-usuarios"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('open-ranking-tab', { detail: { tab: 'regalos' } }));
+              }}
+              title="Ver Valor en Bóveda (sincronizado)"
+              className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px] cursor-pointer"
               style={{
                 background: 'linear-gradient(135deg, #FFFFFF 0%, #FFF5F8 35%, #FDF2F8 68%, #FCE7F3 100%)',
                 boxShadow: '0 10px 25px -5px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 2px rgba(244, 114, 182, 0.18)'
@@ -562,7 +564,7 @@ export default function DashboardStats({
                     </p>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none">
-                    {totalUserGifts > 0 ? totalUserGifts.toFixed(2) : '180.00'}€
+                    {totalUserGifts.toFixed(2)}€
                   </h3>
                 </div>
                 <div className="shrink-0 pl-2">

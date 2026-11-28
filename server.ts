@@ -3,6 +3,19 @@ import http from "http";
 import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
+import {
+  applySecurityHeaders,
+  botProtectionMiddleware,
+  csrfProtectionMiddleware,
+  globalApiRateLimiter,
+  handleCsrfTokenEndpoint,
+  injectionProtectionMiddleware,
+  publicMutationRateLimiter,
+  sanitizePlainText,
+  sanitizeSafeUrl,
+  uploadEndpointRateLimiter,
+  validateAntiSpamSubmission,
+} from "./src/server/securityMiddleware.ts";
 
 interface ScheduledOrder {
   id: string;
@@ -67,6 +80,25 @@ async function startServer() {
   const app = express();
   const server = http.createServer(app);
 
+  // Express hardening: hide stack signature & honor reverse-proxy IP/proto headers
+  app.disable("x-powered-by");
+  app.set("trust proxy", 1);
+
+  // 1. Security Headers (XSS/CSP/MIME-sniffing/Referrer/Permissions) — iFrame-compatible
+  app.use(applySecurityHeaders);
+
+  // 2. Malicious Bot & Automated Scanner Protection on /api/*
+  app.use(botProtectionMiddleware);
+
+  // 3. Global DoS / Rate Limiting Protection across /api/*
+  app.use(globalApiRateLimiter.middleware);
+
+  // 4. Signed CSRF Token Issuer Endpoint
+  app.get("/api/security/csrf-token", handleCsrfTokenEndpoint);
+
+  // 5. CSRF Protection on state-changing /api/* routes (exempts Stripe HMAC webhook)
+  app.use(csrfProtectionMiddleware);
+
   // Founders ("The First 100") API routes — mounted BEFORE express.json() so Stripe webhook raw-body HMAC verification works
   app.use(async (req, res, next) => {
     if (req.url && req.url.startsWith('/api/founders')) {
@@ -85,8 +117,15 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '100mb' }));
-  app.use(express.raw({ type: ['video/*', 'application/octet-stream'], limit: '150mb' }));
+  // 6. Tiered Body Limits (DoS & Memory Abuse Protection)
+  // Allow larger payloads ONLY on dedicated media upload / video sync routes
+  app.use('/api/upload-hero-video', express.json({ limit: '50mb' }));
+  app.use('/api/upload-hero-video', express.raw({ type: ['video/*', 'application/octet-stream'], limit: '50mb' }));
+  app.use('/api/admin/videos/sync', express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '5mb' }));
+
+  // 7. SQL / NoSQL Injection, Prototype Pollution & XSS Payload Sanitization Middleware
+  app.use(injectionProtectionMiddleware);
 
   // Static serving for public directory
   const publicDir = path.join(process.cwd(), "public");
@@ -104,7 +143,9 @@ async function startServer() {
         if (handled) return;
       } catch (err) {
         console.error('[Server Admin API Error]', err);
-        res.status(500).json({ error: 'Error interno en la API de administración.' });
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Error interno en la API de administración.' });
+        }
         return;
       }
     }
@@ -169,38 +210,62 @@ async function startServer() {
     res.json(loadOrders());
   });
 
+  const VALID_ORDER_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+  const ALLOWED_RECURRENCES = new Set(['none', 'daily', 'weekly', 'monthly']);
+  const MAX_STORED_ORDERS = 500;
+  const MAX_STORED_CONTACTS = 1000;
+
   // Create a new scheduled order rule
-  app.post("/api/scheduled-orders", (req, res) => {
-    const { userId, userName, userAvatar, entryFee, dateTime, recurrence, projectId, projectName } = req.body;
-    
-    if (!userId || !entryFee || !dateTime || !recurrence || !projectId || !projectName) {
-      res.status(400).json({ error: "Missing required parameters for scheduling." });
+  app.post("/api/scheduled-orders", publicMutationRateLimiter.middleware, (req, res) => {
+    const { userId, userName, userAvatar, entryFee, dateTime, recurrence, projectId, projectName } = req.body || {};
+
+    const cleanUserId = sanitizePlainText(userId, 80);
+    const cleanProjectId = sanitizePlainText(projectId, 80);
+    const cleanProjectName = sanitizePlainText(projectName, 160);
+    const parsedFee = Number(entryFee);
+    const parsedDate = new Date(String(dateTime || ''));
+
+    if (
+      !cleanUserId ||
+      !Number.isFinite(parsedFee) ||
+      parsedFee <= 0 ||
+      parsedFee > 1_000_000 ||
+      Number.isNaN(parsedDate.getTime()) ||
+      !ALLOWED_RECURRENCES.has(String(recurrence)) ||
+      !cleanProjectId ||
+      !cleanProjectName
+    ) {
+      res.status(400).json({ error: "Parámetros inválidos o incompletos para la programación." });
       return;
     }
 
     const orders = loadOrders();
     const newOrder: ScheduledOrder = {
       id: `sch-usr-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      userId,
-      userName: userName || "Usuario",
-      userAvatar: userAvatar || "",
-      entryFee: Number(entryFee),
-      dateTime: new Date(dateTime).toISOString(),
-      recurrence,
-      projectId,
-      projectName,
+      userId: cleanUserId,
+      userName: sanitizePlainText(userName || "Usuario", 100) || "Usuario",
+      userAvatar: sanitizeSafeUrl(userAvatar, { allowDataImage: true, maxLength: 600 }),
+      entryFee: Math.round(parsedFee * 100) / 100,
+      dateTime: parsedDate.toISOString(),
+      recurrence: String(recurrence) as ScheduledOrder['recurrence'],
+      projectId: cleanProjectId,
+      projectName: cleanProjectName,
       status: "pending"
     };
 
     orders.push(newOrder);
-    saveOrders(orders);
+    saveOrders(orders.slice(-MAX_STORED_ORDERS));
     console.log(`[API] Created new investment schedule: ${newOrder.entryFee}€ on ${newOrder.dateTime}`);
     res.json({ success: true, order: newOrder });
   });
 
   // Cancel/Delete a scheduled order
-  app.delete("/api/scheduled-orders/:id", (req, res) => {
-    const { id } = req.params;
+  app.delete("/api/scheduled-orders/:id", publicMutationRateLimiter.middleware, (req, res) => {
+    const id = String(req.params.id || '');
+    if (!VALID_ORDER_ID_RE.test(id)) {
+      res.status(400).json({ error: "Identificador de orden inválido." });
+      return;
+    }
     let orders = loadOrders();
     const target = orders.find(o => o.id === id);
 
@@ -222,8 +287,12 @@ async function startServer() {
   });
 
   // Forzar trigger instantáneo de un pedido programado para tests inmediatos!
-  app.post("/api/scheduled-orders/:id/trigger", (req, res) => {
-    const { id } = req.params;
+  app.post("/api/scheduled-orders/:id/trigger", publicMutationRateLimiter.middleware, (req, res) => {
+    const id = String(req.params.id || '');
+    if (!VALID_ORDER_ID_RE.test(id)) {
+      res.status(400).json({ error: "Identificador de orden inválido." });
+      return;
+    }
     const orders = loadOrders();
     const order = orders.find(o => o.id === id);
 
@@ -266,13 +335,17 @@ async function startServer() {
       orders.push(nextOrder);
     }
 
-    saveOrders(orders);
+    saveOrders(orders.slice(-MAX_STORED_ORDERS));
     res.json({ success: true, order });
   });
 
   // Mark an order as applied by client (meaning user processed funds successfully)
-  app.post("/api/scheduled-orders/:id/apply", (req, res) => {
-    const { id } = req.params;
+  app.post("/api/scheduled-orders/:id/apply", publicMutationRateLimiter.middleware, (req, res) => {
+    const id = String(req.params.id || '');
+    if (!VALID_ORDER_ID_RE.test(id)) {
+      res.status(400).json({ error: "Identificador de orden inválido." });
+      return;
+    }
     const orders = loadOrders();
     const order = orders.find(o => o.id === id);
 
@@ -293,30 +366,30 @@ async function startServer() {
   });
 
   // Record a completed financing round into the historical archive
-  app.post("/api/rounds/completed", async (req, res) => {
+  app.post("/api/rounds/completed", publicMutationRateLimiter.middleware, async (req, res) => {
     try {
       const body = req.body || {};
       const entryFee = Number(body.entryFee);
-      if (!Number.isFinite(entryFee) || entryFee <= 0) {
+      if (!Number.isFinite(entryFee) || entryFee <= 0 || entryFee > 10_000_000) {
         res.status(400).json({ error: "Invalid entryFee for completed round." });
         return;
       }
       const { recordCompletedRoundHistory } = await import('./src/server/adminBackend.ts');
       const record = recordCompletedRoundHistory({
-        sessionId: typeof body.sessionId === 'string' ? body.sessionId : undefined,
-        roundTitle: typeof body.roundTitle === 'string' ? body.roundTitle : undefined,
+        sessionId: typeof body.sessionId === 'string' ? sanitizePlainText(body.sessionId, 100) : undefined,
+        roundTitle: typeof body.roundTitle === 'string' ? sanitizePlainText(body.roundTitle, 140) : undefined,
         entryFee,
-        participantsCount: Number(body.participantsCount) || 10,
-        maxParticipants: Number(body.maxParticipants) || 10,
-        totalPool: Number(body.totalPool) || undefined,
-        winnerPrize: Number(body.winnerPrize) || undefined,
-        winnerName: typeof body.winnerName === 'string' ? body.winnerName : 'Ganador',
-        winnerUsername: typeof body.winnerUsername === 'string' ? body.winnerUsername : undefined,
-        winnerAvatar: typeof body.winnerAvatar === 'string' ? body.winnerAvatar : undefined,
-        winningProject: typeof body.winningProject === 'string' ? body.winningProject : 'Proyecto Ganador',
-        votesReceived: Number(body.votesReceived) || 0,
-        totalVotesCast: Number(body.totalVotesCast) || 10,
-        sponsorName: typeof body.sponsorName === 'string' ? body.sponsorName : undefined,
+        participantsCount: Math.min(100, Math.max(1, Number(body.participantsCount) || 10)),
+        maxParticipants: Math.min(100, Math.max(1, Number(body.maxParticipants) || 10)),
+        totalPool: Number.isFinite(Number(body.totalPool)) ? Number(body.totalPool) : undefined,
+        winnerPrize: Number.isFinite(Number(body.winnerPrize)) ? Number(body.winnerPrize) : undefined,
+        winnerName: typeof body.winnerName === 'string' ? sanitizePlainText(body.winnerName, 120) || 'Ganador' : 'Ganador',
+        winnerUsername: typeof body.winnerUsername === 'string' ? sanitizePlainText(body.winnerUsername, 80) : undefined,
+        winnerAvatar: typeof body.winnerAvatar === 'string' ? sanitizeSafeUrl(body.winnerAvatar, { allowDataImage: true, maxLength: 600 }) : undefined,
+        winningProject: typeof body.winningProject === 'string' ? sanitizePlainText(body.winningProject, 160) || 'Proyecto Ganador' : 'Proyecto Ganador',
+        votesReceived: Math.max(0, Math.min(1000, Number(body.votesReceived) || 0)),
+        totalVotesCast: Math.max(0, Math.min(1000, Number(body.totalVotesCast) || 10)),
+        sponsorName: typeof body.sponsorName === 'string' ? sanitizePlainText(body.sponsorName, 120) : undefined,
         isTie: Boolean(body.isTie),
         coWinners: Array.isArray(body.coWinners) ? body.coWinners.slice(0, 10) : [],
         participants: Array.isArray(body.participants) ? body.participants.slice(0, 10) : []
@@ -335,24 +408,42 @@ async function startServer() {
     res.json({ exists, url: exists ? "/hero_video.mp4" : null });
   });
 
-  // Upload or update hero video
-  app.post("/api/upload-hero-video", (req, res) => {
+  // Upload or update hero video (rate-limited + binary media signature validation)
+  app.post("/api/upload-hero-video", uploadEndpointRateLimiter.middleware, (req, res) => {
     try {
       const publicDir = path.join(process.cwd(), "public");
       if (!fs.existsSync(publicDir)) {
         fs.mkdirSync(publicDir, { recursive: true });
       }
       const targetFile = path.join(publicDir, "hero_video.mp4");
+      let videoBuffer: Buffer | null = null;
 
       if (Buffer.isBuffer(req.body)) {
-        fs.writeFileSync(targetFile, req.body);
-      } else if (req.body && req.body.videoBase64) {
-        const base64Data = req.body.videoBase64.replace(/^data:video\/\w+;base64,/, "");
-        fs.writeFileSync(targetFile, Buffer.from(base64Data, "base64"));
+        videoBuffer = req.body;
+      } else if (req.body && typeof req.body.videoBase64 === 'string') {
+        const base64Data = req.body.videoBase64.replace(/^data:video\/[a-z0-9.+-]+;base64,/i, "");
+        videoBuffer = Buffer.from(base64Data, "base64");
       } else {
         res.status(400).json({ error: "No video payload received" });
         return;
       }
+
+      if (!videoBuffer || videoBuffer.length < 16 || videoBuffer.length > 50 * 1024 * 1024) {
+        res.status(400).json({ error: "Archivo de vídeo inválido o supera el tamaño máximo permitido (50MB)." });
+        return;
+      }
+
+      // Validate basic MP4/MOV/WebM/Ogg container signature to block arbitrary script/HTML uploads
+      const headerSlice = videoBuffer.subarray(0, 16);
+      const isMp4OrMov = headerSlice.includes(Buffer.from('ftyp'));
+      const isWebm = headerSlice[0] === 0x1a && headerSlice[1] === 0x45 && headerSlice[2] === 0xdf && headerSlice[3] === 0xa3;
+      const isOgg = headerSlice.subarray(0, 4).toString('ascii') === 'OggS';
+      if (!isMp4OrMov && !isWebm && !isOgg) {
+        res.status(400).json({ error: "Formato de archivo no válido. Solo se permiten vídeos MP4, MOV, WebM u OGG." });
+        return;
+      }
+
+      fs.writeFileSync(targetFile, videoBuffer);
 
       // Also sync with dist if it exists
       const distDir = path.join(process.cwd(), "dist");
@@ -368,13 +459,43 @@ async function startServer() {
     }
   });
 
-  // Contact form submission endpoint
-  app.post("/api/contact", (req, res) => {
+  // Contact form submission endpoint (anti-spam + honeypot + XSS sanitization + rate limiting)
+  app.post("/api/contact", publicMutationRateLimiter.middleware, (req, res) => {
     try {
-      const { name, email, handleOrPhone, department, subject, message, referenceCode, userId } = req.body || {};
-      if (!name || !email || !subject || !message) {
+      const body = req.body || {};
+
+      // Anti-bot & anti-spam validation (honeypot, fill-time, link flood, duplicate throttle)
+      const spamCheck = validateAntiSpamSubmission(req, body, {
+        minElapsedMs: 1200,
+        textFields: ['name', 'email', 'subject', 'message'],
+        duplicateWindowMs: 60_000,
+        maxLinks: 5,
+      });
+      if (!spamCheck.allowed) {
+        return res.status(spamCheck.statusCode || 429).json({
+          error: spamCheck.error || "Envío bloqueado por el filtro anti-spam.",
+        });
+      }
+
+      const cleanName = sanitizePlainText(body.name, 120);
+      const cleanEmail = sanitizePlainText(body.email, 160).toLowerCase();
+      const cleanHandleOrPhone = body.handleOrPhone ? sanitizePlainText(body.handleOrPhone, 80) : undefined;
+      const cleanDepartment = sanitizePlainText(body.department || "Soporte General y Cuenta", 100) || "Soporte General y Cuenta";
+      const cleanSubject = sanitizePlainText(body.subject, 140);
+      const cleanMessage = sanitizePlainText(body.message, 2000);
+      const cleanRef = body.referenceCode ? sanitizePlainText(body.referenceCode, 32).replace(/[^A-Z0-9-]/gi, '') : '';
+      const cleanUserId = body.userId ? sanitizePlainText(body.userId, 80) : undefined;
+
+      if (!cleanName || !cleanEmail || !cleanSubject || !cleanMessage) {
         return res.status(400).json({ error: "Faltan campos obligatorios en el formulario." });
       }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+        return res.status(400).json({ error: "El correo electrónico proporcionado no es válido." });
+      }
+      if (cleanMessage.length < 10) {
+        return res.status(400).json({ error: "El mensaje debe contener al menos 10 caracteres válidos." });
+      }
+
       const contactFile = path.join(process.cwd(), "contact_messages.json");
       let existing: any[] = [];
       if (fs.existsSync(contactFile)) {
@@ -387,18 +508,18 @@ async function startServer() {
       }
       const entry = {
         id: `contact-${Date.now()}`,
-        referenceCode: referenceCode || `FF-${Math.floor(100000 + Math.random() * 900000)}`,
-        name: String(name).trim(),
-        email: String(email).trim(),
-        handleOrPhone: handleOrPhone ? String(handleOrPhone).trim() : undefined,
-        department: department ? String(department).trim() : "Soporte General y Cuenta",
-        subject: String(subject).trim(),
-        message: String(message).trim(),
-        userId: userId ? String(userId) : undefined,
+        referenceCode: cleanRef || `FF-${Math.floor(100000 + Math.random() * 900000)}`,
+        name: cleanName,
+        email: cleanEmail,
+        handleOrPhone: cleanHandleOrPhone,
+        department: cleanDepartment,
+        subject: cleanSubject,
+        message: cleanMessage,
+        userId: cleanUserId,
         createdAt: new Date().toISOString(),
       };
       existing.unshift(entry);
-      fs.writeFileSync(contactFile, JSON.stringify(existing, null, 2), "utf-8");
+      fs.writeFileSync(contactFile, JSON.stringify(existing.slice(0, MAX_STORED_CONTACTS), null, 2), "utf-8");
       res.json({ success: true, entry });
     } catch (err) {
       console.error("Error saving contact message:", err);
@@ -474,6 +595,9 @@ async function startServer() {
     });
   }
 
+  // Slowloris & header-flood DoS mitigations
+  server.requestTimeout = 30000;
+  server.maxHeadersCount = 64;
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;
 

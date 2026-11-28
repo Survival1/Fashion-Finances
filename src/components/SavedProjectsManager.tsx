@@ -3486,20 +3486,20 @@ export default function SavedProjectsManager({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
+            className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-8 pointer-events-none"
           >
             <motion.div
-              initial={{ scale: 0.9, y: 10 }}
+              initial={{ scale: 0.92, y: 10 }}
               animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 10 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-              className="relative bg-transparent p-0 rounded-2xl shadow-2xl border-0 max-w-[280px] sm:max-w-xs max-h-[45vh] flex flex-col items-center justify-center z-10 overflow-hidden pointer-events-none"
+              exit={{ scale: 0.92, y: 10 }}
+              transition={{ type: 'spring', damping: 24, stiffness: 230 }}
+              className="relative bg-transparent p-0 rounded-3xl shadow-[0_25px_80px_rgba(15,23,42,0.45)] border-2 border-white/80 max-w-[90vw] sm:max-w-[78vw] md:max-w-[760px] lg:max-w-[860px] max-h-[82vh] flex flex-col items-center justify-center z-10 overflow-hidden pointer-events-none"
             >
               {hoveredMedia.type === 'image' ? (
                 <img
                   src={hoveredMedia.url}
                   alt="Vista Previa"
-                  className="max-w-full max-h-[40vh] object-contain rounded-2xl shadow-xl"
+                  className="w-auto h-auto min-h-[360px] sm:min-h-[500px] max-w-full max-h-[80vh] object-contain rounded-3xl shadow-2xl"
                   referrerPolicy="no-referrer"
                 />
               ) : (
@@ -3509,7 +3509,7 @@ export default function SavedProjectsManager({
                   loop
                   muted
                   playsInline
-                  className="max-w-full max-h-[40vh] object-contain rounded-2xl shadow-xl"
+                  className="w-auto h-auto min-h-[360px] sm:min-h-[500px] max-w-full max-h-[80vh] object-contain rounded-3xl shadow-2xl"
                 />
               )}
             </motion.div>

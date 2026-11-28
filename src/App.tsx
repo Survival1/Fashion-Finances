@@ -11,6 +11,13 @@ import { clearAllContestParticipationStorage, isCurrentUserParticipant } from '.
 import { compressAndResizeImage } from './utils/imageCompressor';
 import { getOrAssignReferenceNumber, generateNextReferenceNumber } from './utils/referenceNumbers';
 import { syncAllAppUsersToServer } from './utils/registeredUsersSync';
+import {
+  checkClientLoginThrottle,
+  containsSuspiciousInjection,
+  recordClientLoginFailure,
+  resetClientLoginThrottle,
+  secureFetch,
+} from './utils/securityProtection';
 import ModelGrid from './components/ModelGrid';
 import DashboardStats from './components/DashboardStats';
 import SessionSimulator from './components/SessionSimulator';
@@ -27,6 +34,7 @@ import {
   PATROCINADOS_UPDATED_EVENT,
   readStoredPatrocinados,
 } from './utils/patrocinadosSync';
+import { notifyUserGiftsVaultUpdated } from './utils/userGiftsVaultSync';
 import SavedProjectsManager from './components/SavedProjectsManager';
 import CastingLiveSection from './components/CastingLiveSection';
 import HashtagDetailPage from './components/HashtagDetailPage';
@@ -59,6 +67,15 @@ import {
   syncAppChatToServer,
   getActiveChatRestrictionForUser
 } from './utils/adminContentSync';
+import {
+  BALANCE_SYNC_EVENT,
+  BALANCE_SYNC_STORAGE_KEY,
+  BalanceSyncBroadcastPayload,
+  fetchAuthoritativeUserBalance,
+  isSameUserAccount,
+  pushWalletBalanceToServer,
+  updateLocalRegisteredUsersBalance
+} from './utils/balanceSync';
 import { 
   Sparkles, 
   Home, 
@@ -878,6 +895,7 @@ export default function App() {
   ]);
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [loginSecurityError, setLoginSecurityError] = useState<string | null>(null);
   
   // Registration form inputs
   const [regName, setRegName] = useState('');
@@ -1586,6 +1604,7 @@ export default function App() {
         const nextMovs = [...newMovs, ...(Array.isArray(curMovs) ? curMovs : [])];
         localStorage.setItem('coll_movements', JSON.stringify(nextMovs));
         setMovements(nextMovs);
+        notifyUserGiftsVaultUpdated();
 
         setUserProfile(prev => {
           if (!prev) return prev;
@@ -1608,6 +1627,131 @@ export default function App() {
       window.removeEventListener('ff-received-gifts-updated', claimCredits);
     };
   }, [userProfile?.id, userProfile?.name, userProfile?.username]);
+
+  // Bidirectional Real-Time Balance Sync between User Backoffice and Admin Portal ("Añadir Saldo Manual")
+  useEffect(() => {
+    if (!userProfile || userProfile.role === 'visitor') return;
+    let isCancelled = false;
+
+    const applyServerBalanceToActiveUser = (
+      nextBalance: number,
+      recentAdjustments?: Array<{
+        id: string;
+        delta: number;
+        reason: string;
+        timestamp: string;
+      }>
+    ) => {
+      const current = userProfileRef.current;
+      if (!current || isCancelled) return;
+      const safeBalance = Number(Math.max(0, Number(nextBalance) || 0).toFixed(2));
+      const curBalance = Number((Number(current.balance) || 0).toFixed(2));
+
+      if (safeBalance !== curBalance) {
+        const updatedProfile: UserSessionProfile = {
+          ...current,
+          balance: safeBalance
+        };
+        userProfileRef.current = updatedProfile;
+        setUserProfile(updatedProfile);
+        updateLocalRegisteredUsersBalance(
+          { id: updatedProfile.id, username: updatedProfile.username, email: updatedProfile.email },
+          safeBalance
+        );
+        try {
+          window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: { balance: safeBalance } }));
+          window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { balance: safeBalance } }));
+        } catch {}
+      }
+
+      if (Array.isArray(recentAdjustments) && recentAdjustments.length > 0) {
+        const existingIds = new Set(movementsRef.current.map((m) => m.id));
+        const missingMovements: FinancialMovement[] = [];
+        for (const adj of recentAdjustments) {
+          const movId = `mov-admin-adj-${adj.id}`;
+          if (!existingIds.has(movId) && Number(adj.delta) !== 0) {
+            missingMovements.push({
+              id: movId,
+              userId: current.id,
+              type: adj.delta >= 0 ? 'deposit' : 'withdrawal',
+              amount: Number(Math.abs(adj.delta).toFixed(2)),
+              date: adj.timestamp || new Date().toISOString(),
+              description: `Ajuste manual de saldo (Admin): ${adj.reason}`
+            });
+          }
+        }
+        if (missingMovements.length > 0) {
+          const merged = [...missingMovements, ...movementsRef.current];
+          movementsRef.current = merged;
+          setMovements(merged);
+          try {
+            localStorage.setItem('coll_movements', JSON.stringify(merged));
+          } catch {}
+        }
+      }
+    };
+
+    const syncFromServer = async () => {
+      const active = userProfileRef.current;
+      if (!active || active.role === 'visitor') return;
+      const res = await fetchAuthoritativeUserBalance({
+        id: active.id,
+        username: active.username,
+        email: active.email
+      });
+      if (isCancelled || !res?.found || !res.user) return;
+      applyServerBalanceToActiveUser(res.user.balance, res.recentAdjustments);
+    };
+
+    void syncFromServer();
+
+    const handleLiveSyncEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<BalanceSyncBroadcastPayload>).detail;
+      const active = userProfileRef.current;
+      if (!detail || !active || typeof detail.newBalance !== 'number') return;
+      if (isSameUserAccount(active, { id: detail.userId, username: detail.username, email: detail.email })) {
+        applyServerBalanceToActiveUser(detail.newBalance);
+      }
+    };
+
+    const handleStorageBalanceSync = (ev: StorageEvent) => {
+      if (ev.key !== BALANCE_SYNC_STORAGE_KEY || !ev.newValue) return;
+      try {
+        const detail = JSON.parse(ev.newValue) as BalanceSyncBroadcastPayload;
+        const active = userProfileRef.current;
+        if (!detail || !active || typeof detail.newBalance !== 'number') return;
+        if (isSameUserAccount(active, { id: detail.userId, username: detail.username, email: detail.email })) {
+          applyServerBalanceToActiveUser(detail.newBalance);
+        }
+      } catch {}
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncFromServer();
+      }
+    };
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncFromServer();
+      }
+    }, 8000);
+
+    window.addEventListener(BALANCE_SYNC_EVENT, handleLiveSyncEvent);
+    window.addEventListener('storage', handleStorageBalanceSync);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      isCancelled = true;
+      window.clearInterval(pollInterval);
+      window.removeEventListener(BALANCE_SYNC_EVENT, handleLiveSyncEvent);
+      window.removeEventListener('storage', handleStorageBalanceSync);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [userProfile?.id, userProfile?.username, userProfile?.email, activeTab]);
 
   // Global handler for clicking any username or profile across the app to navigate to their profile
   useEffect(() => {
@@ -1766,6 +1910,10 @@ export default function App() {
     // Save lightweight critical state (user balance, movements) first so large arrays never block persistence
     safeSetItem('coll_userProfile', nextProfile);
     safeSetItem('coll_current_user', nextProfile);
+    updateLocalRegisteredUsersBalance(
+      { id: nextProfile.id, username: nextProfile.username, email: nextProfile.email },
+      Number(nextProfile.balance) || 0
+    );
     safeSetItem('coll_movements', nextMovements);
     safeSetItem('coll_sessions', nextSessions);
     safeSetItem('coll_messages', nextMessages);
@@ -2042,8 +2190,22 @@ export default function App() {
   };
 
   const handleUpdateProfile = (nextProfile: UserSessionProfile) => {
+    const prevBalance = Number((Number(userProfileRef.current?.balance) || 0).toFixed(2));
+    const nextBalance = Number((Number(nextProfile.balance) || 0).toFixed(2));
     userProfileRef.current = nextProfile;
     setUserProfile(nextProfile);
+
+    if (nextProfile.role !== 'visitor' && nextBalance !== prevBalance) {
+      void pushWalletBalanceToServer({
+        id: nextProfile.id,
+        username: nextProfile.username,
+        email: nextProfile.email,
+        name: nextProfile.name,
+        balance: nextBalance,
+        delta: Number((nextBalance - prevBalance).toFixed(2)),
+        reason: 'Actualización de saldo desde perfil / rondas'
+      });
+    }
     
     // If our profile username matches an existing Model, also synchronize model's profile info!
     let nextModels = modelsRef.current;
@@ -2116,6 +2278,19 @@ export default function App() {
     const nextMovements = [giftMovement, ...movementsRef.current];
     movementsRef.current = nextMovements;
     setMovements(nextMovements);
+    try {
+      localStorage.setItem('coll_movements', JSON.stringify(nextMovements));
+    } catch {}
+    void pushWalletBalanceToServer({
+      id: actualUserProfile.id,
+      username: actualUserProfile.username,
+      email: actualUserProfile.email,
+      name: actualUserProfile.name,
+      balance: nextBalance,
+      delta: -euroCost,
+      reason: `Regalo enviado a ${recipientName || recipientIdOrUsername || 'usuario'}`
+    });
+    notifyUserGiftsVaultUpdated();
 
     // 2. Increment the recipient's portfolio/earnings in patrocinadosList
     let nextPatrocinados = patrocinadosList.map(pat => {
@@ -2259,10 +2434,20 @@ export default function App() {
     
     const updatedProfile: UserSessionProfile = {
       ...userProfile,
-      balance: userProfile.balance - 10,
+      balance: Number((userProfile.balance - 10).toFixed(2)),
       totalInvested: userProfile.totalInvested + 10
     };
+    userProfileRef.current = updatedProfile;
     setUserProfile(updatedProfile);
+    void pushWalletBalanceToServer({
+      id: updatedProfile.id,
+      username: updatedProfile.username,
+      email: updatedProfile.email,
+      name: updatedProfile.name,
+      balance: updatedProfile.balance,
+      delta: -10,
+      reason: `Regalo enviado a amigo: ${name}`
+    });
     
     const newMov: FinancialMovement = {
       id: `mov-gift-${Date.now()}`,
@@ -2784,6 +2969,16 @@ export default function App() {
       description: `📥 Fondos agregados mediante Backoffice simulado`
     });
 
+    void pushWalletBalanceToServer({
+      id: nextProfile.id,
+      username: nextProfile.username,
+      email: nextProfile.email,
+      name: nextProfile.name,
+      balance: nextBalance,
+      delta: parsed,
+      reason: 'Fondos agregados mediante Backoffice'
+    });
+
     window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: { balance: nextBalance } }));
     window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { balance: nextBalance } }));
     window.dispatchEvent(new Event('movements-updated'));
@@ -3118,11 +3313,40 @@ export default function App() {
   };
 
   // Login handler submitting username search or simulation login profile builder
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoginSecurityError(null);
+
+    const throttle = checkClientLoginThrottle();
+    if (throttle.blocked) {
+      setLoginSecurityError(
+        `Acceso bloqueado temporalmente por demasiados intentos fallidos. Inténtalo de nuevo en ${throttle.retryAfterSec} segundos.`
+      );
+      return;
+    }
+
+    if (containsSuspiciousInjection(loginUsername) || containsSuspiciousInjection(loginPassword)) {
+      const bf = recordClientLoginFailure();
+      setLoginSecurityError(
+        bf.locked
+          ? `Entrada bloqueada por seguridad. Acceso suspendido temporalmente durante ${bf.retryAfterSec} segundos.`
+          : 'Caracteres o patrones no permitidos detectados en las credenciales.'
+      );
+      return;
+    }
+
     resetFinanzasExpositionsOnLogin();
-    if (!loginUsername) return;
+    if (!loginUsername.trim()) {
+      recordClientLoginFailure();
+      setLoginSecurityError('Introduce un nombre de usuario válido.');
+      return;
+    }
     const cleanUsername = loginUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!cleanUsername) {
+      recordClientLoginFailure();
+      setLoginSecurityError('El nombre de usuario solo puede contener letras, números y guiones bajos.');
+      return;
+    }
 
     // Check previously registered users in localStorage first
     try {
@@ -3134,14 +3358,25 @@ export default function App() {
             (u: UserSessionProfile) => u.username?.toLowerCase() === cleanUsername
           );
           if (matchedRegUser) {
+            resetClientLoginThrottle();
+            const serverBalRes = await fetchAuthoritativeUserBalance({
+              id: matchedRegUser.id,
+              username: matchedRegUser.username,
+              email: matchedRegUser.email
+            });
             const hydratedUser: UserSessionProfile = {
               ...matchedRegUser,
+              balance:
+                serverBalRes?.found && serverBalRes.user
+                  ? Number(serverBalRes.user.balance)
+                  : matchedRegUser.balance,
               referenceNumber: getOrAssignReferenceNumber(
                 matchedRegUser.id,
                 matchedRegUser.username,
                 matchedRegUser.referenceNumber
               ),
             };
+            userProfileRef.current = hydratedUser;
             setUserProfile(hydratedUser);
             setEditAvatar(hydratedUser.avatar || '');
             setEditBio(hydratedUser.bio || '');
@@ -3163,8 +3398,34 @@ export default function App() {
       }
     } catch {}
 
-    // Check admin credentials
+    // Check admin credentials against server-side brute-force & CSRF protected endpoint
     if (cleanUsername === 'admin' || cleanUsername === 'administrador') {
+      try {
+        const authRes = await secureFetch('/api/admin/auth/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            username: 'admin',
+            password: loginPassword,
+          }),
+        });
+        const authData = await authRes.json().catch(() => null);
+        if (!authRes.ok || !authData?.success) {
+          const bf = recordClientLoginFailure();
+          setLoginSecurityError(
+            authData?.error ||
+              (bf.locked
+                ? `Demasiados intentos fallidos. Espera ${bf.retryAfterSec} segundos.`
+                : 'Credenciales de administrador inválidas.')
+          );
+          return;
+        }
+      } catch {
+        setLoginSecurityError('No se pudo verificar el acceso administrativo con el servidor.');
+        return;
+      }
+
+      resetClientLoginThrottle();
       const adminUser: UserSessionProfile = {
         id: 'usr-admin-001',
         name: 'Super Admin',
@@ -3191,6 +3452,8 @@ export default function App() {
       alert('🔑 Sesión iniciada con éxito como Administrador. Accediendo al Panel de Control...');
       return;
     }
+
+    resetClientLoginThrottle();
 
     // Check default Ernesto investor
     if (cleanUsername === 'ernesto' || cleanUsername === 'ernestovs') {
@@ -3249,6 +3512,12 @@ export default function App() {
     }
 
     // Otherwise create/simulate a customized Investor profile with this custom username
+    // Sync authoritative balance from server DB if this username (or canonical alias like @marcos <-> @marcos_inv) already exists
+    const serverAccount = await fetchAuthoritativeUserBalance({ username: cleanUsername });
+    const syncedServerBalance =
+      serverAccount?.found && serverAccount.user
+        ? Number(serverAccount.user.balance)
+        : 0.00;
     const fallbackLoginId = generateNextUserId();
     const fallbackProfile: UserSessionProfile = {
       id: fallbackLoginId,
@@ -3257,7 +3526,7 @@ export default function App() {
       referenceNumber: getOrAssignReferenceNumber(fallbackLoginId, cleanUsername),
       role: 'investor',
       patrocinadorId: models[0]?.id || 'model-1',
-      balance: 0.00,
+      balance: syncedServerBalance,
       totalEarnings: 0,
       totalInvested: 0,
       totalCommissions: 0,
@@ -3271,6 +3540,15 @@ export default function App() {
       bio: `Inversor registrado en la red Fashion Finances con usuario de simulación @${cleanUsername}.`,
       isNewlyRegistered: true
     };
+
+    try {
+      const existingRegRaw = localStorage.getItem('coll_registered_users');
+      const existingReg = existingRegRaw ? JSON.parse(existingRegRaw) : [];
+      const regList = Array.isArray(existingReg) ? existingReg : [];
+      if (!regList.some((u: any) => u && String(u.username || '').toLowerCase() === cleanUsername)) {
+        localStorage.setItem('coll_registered_users', JSON.stringify([fallbackProfile, ...regList]));
+      }
+    } catch {}
 
     resetSocialAndActivityCountersForNewUser();
     userProfileRef.current = fallbackProfile;
@@ -3628,6 +3906,11 @@ export default function App() {
                   </div>
 
                   <form onSubmit={handleLoginSubmit} className="space-y-4 text-left">
+                    {loginSecurityError && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                        {loginSecurityError}
+                      </div>
+                    )}
                     <div>
                       <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1 tracking-wider">
                         Nombre de Usuario (Username)
@@ -3779,6 +4062,47 @@ export default function App() {
         models={models}
         projects={projects}
         messages={messages}
+        onManualBalanceUpdated={({ userId, username, email, newBalance, delta, reason }) => {
+          const safeBalance = Number(Math.max(0, newBalance).toFixed(2));
+          updateLocalRegisteredUsersBalance({ id: userId, username, email }, safeBalance);
+
+          if (!userProfile) return;
+          const isCurrentUserMatch = isSameUserAccount(userProfile, {
+            id: userId,
+            username,
+            email
+          });
+
+          if (!isCurrentUserMatch) return;
+
+          const nextProfile = {
+            ...userProfile,
+            balance: safeBalance
+          };
+          userProfileRef.current = nextProfile;
+          setUserProfile(nextProfile);
+
+          if (delta !== 0) {
+            handleAddMovement({
+              id: `mov-admin-bal-${Date.now()}`,
+              userId: userProfile.id,
+              type: delta >= 0 ? 'deposit' : 'withdrawal',
+              amount: Number(Math.abs(delta).toFixed(2)),
+              date: new Date().toISOString(),
+              description: `Ajuste manual de saldo (Admin): ${reason}`
+            });
+          } else {
+            saveStateToLocalStorage(
+              modelsRef.current,
+              nextProfile,
+              projectsRef.current,
+              sessionsRef.current,
+              messages,
+              movementsRef.current,
+              historyWonLogRef.current
+            );
+          }
+        }}
       />
     );
   }
@@ -3796,12 +4120,22 @@ export default function App() {
           currentUserName={userProfile.name}
           onSyncBackofficeBalance={(nextBalance, movementDescription, deltaAmount) => {
             if (!userProfile) return;
+            const safeNextBalance = Number(Math.max(0, nextBalance).toFixed(2));
             const nextProfile = {
               ...userProfile,
-              balance: Number(Math.max(0, nextBalance).toFixed(2))
+              balance: safeNextBalance
             };
             userProfileRef.current = nextProfile;
             setUserProfile(nextProfile);
+            void pushWalletBalanceToServer({
+              id: nextProfile.id,
+              username: nextProfile.username,
+              email: nextProfile.email,
+              name: nextProfile.name,
+              balance: safeNextBalance,
+              delta: deltaAmount,
+              reason: movementDescription || 'Actualización Backoffice'
+            });
             if (movementDescription && typeof deltaAmount === 'number') {
               handleAddMovement({
                 id: `mov-dep-${Date.now()}`,
@@ -3821,6 +4155,7 @@ export default function App() {
           }}
           models={models}
           movements={movements}
+          isVisitor={userProfile.role === 'visitor'}
           onSelectModel={(model) => {
             setSelectedModelForView(model);
             setModelViewSourceTab('ranking');
@@ -4253,8 +4588,8 @@ export default function App() {
               hideRanking={true}
               isFriendSuggestions={true}
               hideFriendSuggestions={activeTab === 'casting_live'}
-              hideDirectoAndRegalosBanners={activeTab === 'finance' || activeTab === 'create_project' || activeTab === 'chat'}
-              hideSalonAndDirectoBanners={activeTab === 'sessions' || activeTab === 'chat'}
+              hideDirectoAndRegalosBanners={activeTab === 'finance' || activeTab === 'create_project' || activeTab === 'chat' || activeTab === 'contact'}
+              hideSalonAndDirectoBanners={activeTab === 'sessions' || activeTab === 'chat' || activeTab === 'contact'}
               hideSalonBanner={activeTab === 'patrocinados' || activeTab === 'casting_live'}
               hideRegalosBanner={activeTab === 'casting_live'}
               invertDirectoAndRegalos={activeTab === 'patrocinados'}
@@ -6309,6 +6644,11 @@ export default function App() {
                 </div>
 
                 <form onSubmit={handleLoginSubmit} className="space-y-4">
+                  {loginSecurityError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
+                      {loginSecurityError}
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[10px] uppercase font-bold text-slate-500 mb-1 tracking-wider">
                       Nombre de Usuario (Username)

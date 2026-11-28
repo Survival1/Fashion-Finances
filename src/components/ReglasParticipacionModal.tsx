@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { 
   X, 
   BookOpen, 
@@ -24,13 +24,207 @@ interface ReglasParticipacionModalProps {
   onClose: () => void;
 }
 
+const POOL_OPTIONS = [
+  { pool: 100, entry: 10, label: 'Pool 100 €' },
+  { pool: 1000, entry: 100, label: 'Pool 1.000 €' },
+  { pool: 10000, entry: 1000, label: 'Pool 10.000 €' },
+] as const;
+
+const WINNER_COUNTS = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1] as const;
+
+const formatEuro = (value: number): string => {
+  const [intPart, decPart] = value.toFixed(2).split('.');
+  const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${grouped},${decPart} €`;
+};
+
+const formatEuroInt = (value: number): string => {
+  return `${Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')} €`;
+};
+
 export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> = ({
   isOpen,
   onClose
 }) => {
   const [activeTab, setActiveTab] = useState<'dinamica' | 'categorias' | 'requisitos' | 'etica' | 'ganancias' | 'distribucion'>('dinamica');
+  const [selectedPool, setSelectedPool] = useState<number>(100);
+  const [distributionView, setDistributionView] = useState<'winners' | 'sponsors'>('winners');
+  const [tab6TableView, setTab6TableView] = useState<'winners' | 'sponsors' | null>(null);
+  const distributionTableRef = useRef<HTMLDivElement | null>(null);
+  const tab6TableRef = useRef<HTMLDivElement | null>(null);
 
   if (!isOpen) return null;
+
+  const currentPoolOption = POOL_OPTIONS.find((opt) => opt.pool === selectedPool) || POOL_OPTIONS[0];
+  const winnersPoolTotal = currentPoolOption.pool * 0.8;
+  const sponsorsPoolTotal = currentPoolOption.pool * 0.1;
+  const companyPoolTotal = currentPoolOption.pool * 0.1;
+
+  const handleSelectDistributionView = (view: 'winners' | 'sponsors') => {
+    setDistributionView(view);
+    requestAnimationFrame(() => {
+      distributionTableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+
+  const handleToggleTab6Table = (view: 'winners' | 'sponsors') => {
+    setTab6TableView((prev) => {
+      const next = prev === view ? null : view;
+      if (next) {
+        requestAnimationFrame(() => {
+          tab6TableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+      return next;
+    });
+  };
+
+  const renderPoolSelector = (accent: 'pink' | 'amber' = 'pink') => (
+    <div
+      className={`inline-flex items-center gap-1.5 p-1 rounded-xl bg-white border shadow-2xs shrink-0 self-start sm:self-center ${
+        accent === 'amber' ? 'border-amber-200' : 'border-pink-200'
+      }`}
+      role="tablist"
+      aria-label="Seleccionar tamaño del pool"
+    >
+      {POOL_OPTIONS.map((opt) => {
+        const isActive = opt.pool === selectedPool;
+        return (
+          <button
+            key={opt.pool}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => setSelectedPool(opt.pool)}
+            className={`custom-bg px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+              isActive
+                ? accent === 'amber'
+                  ? 'bg-gradient-to-r from-[#f59e0b] to-[#d97706] text-white shadow-sm border border-[#d97706]'
+                  : 'bg-gradient-to-r from-[#ec4899] to-[#db2777] text-white shadow-sm border border-[#db2777]'
+                : accent === 'amber'
+                  ? 'bg-white text-amber-900 hover:bg-[#FFFBEB] border border-transparent hover:border-amber-200'
+                  : 'bg-white text-[#831843] hover:bg-[#FFF0F6] border border-transparent hover:border-pink-200'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const renderDistributionTable = (view: 'winners' | 'sponsors') => {
+    const isSponsors = view === 'sponsors';
+    return (
+      <div
+        className={`overflow-x-auto rounded-xl border bg-white shadow-2xs ${
+          isSponsors ? 'border-amber-200/90' : 'border-pink-200/90'
+        }`}
+      >
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr
+              className={
+                isSponsors
+                  ? 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7] to-[#FFFBEB] border-b border-amber-200 text-amber-900'
+                  : 'bg-gradient-to-r from-[#FFF0F6] via-[#FCE7F3] to-[#FFF0F6] border-b border-pink-200 text-[#831843]'
+              }
+            >
+              <th className="py-2.5 px-3 sm:px-4 text-[11px] sm:text-xs font-black uppercase tracking-wider">
+                Ganadores
+              </th>
+              {isSponsors ? (
+                <>
+                  <th className="py-2.5 px-3 sm:px-4 text-[11px] sm:text-xs font-black uppercase tracking-wider text-right">
+                    Fondo comisión (10 %)
+                  </th>
+                  <th className="py-2.5 px-3 sm:px-4 text-[11px] sm:text-xs font-black uppercase tracking-wider text-right">
+                    Comisión por patrocinador
+                  </th>
+                </>
+              ) : (
+                <>
+                  <th className="py-2.5 px-3 sm:px-4 text-[11px] sm:text-xs font-black uppercase tracking-wider text-right">
+                    Premio por ganador
+                  </th>
+                  <th className="py-2.5 px-3 sm:px-4 text-[11px] sm:text-xs font-black uppercase tracking-wider text-right">
+                    Patrocinador por ganador*
+                  </th>
+                </>
+              )}
+            </tr>
+          </thead>
+          <tbody className={`divide-y text-xs sm:text-[13px] ${isSponsors ? 'divide-amber-100' : 'divide-pink-100'}`}>
+            {WINNER_COUNTS.map((winners) => {
+              const prizePerWinner = winnersPoolTotal / winners;
+              const sponsorPerWinner = sponsorsPoolTotal / winners;
+              const isSingleWinner = winners === 1;
+              return (
+                <tr
+                  key={winners}
+                  className={`transition-colors ${
+                    isSingleWinner
+                      ? isSponsors
+                        ? 'bg-gradient-to-r from-[#FFFBEB] via-[#FEF3C7]/70 to-[#FFFBEB] font-bold'
+                        : 'bg-gradient-to-r from-[#FFF5F9] via-[#FCE7F3]/70 to-[#FFF5F9] font-bold'
+                      : isSponsors
+                        ? 'hover:bg-[#FFFDF5]'
+                        : 'hover:bg-[#FFF9FB]'
+                  }`}
+                >
+                  <td className="py-2 px-3 sm:px-4 font-mono tabular-nums font-black text-slate-800">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`w-6 h-6 rounded-full text-[11px] font-black inline-flex items-center justify-center ${
+                          isSingleWinner
+                            ? isSponsors
+                              ? 'bg-gradient-to-tr from-[#f59e0b] to-[#d97706] text-white shadow-2xs'
+                              : 'bg-gradient-to-tr from-[#ec4899] to-[#db2777] text-white shadow-2xs'
+                            : isSponsors
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-pink-50 text-[#be185d] border border-pink-200'
+                        }`}
+                      >
+                        {winners}
+                      </span>
+                      {isSingleWinner && (
+                        <span
+                          className={`text-[10px] font-sans font-black uppercase tracking-wide ${
+                            isSponsors ? 'text-amber-700' : 'text-[#be185d]'
+                          }`}
+                        >
+                          Ganador único
+                        </span>
+                      )}
+                    </span>
+                  </td>
+                  {isSponsors ? (
+                    <>
+                      <td className="py-2 px-3 sm:px-4 text-right font-mono tabular-nums font-bold text-slate-600">
+                        {formatEuro(sponsorsPoolTotal)}
+                      </td>
+                      <td className="py-2 px-3 sm:px-4 text-right font-mono tabular-nums font-black text-amber-700">
+                        {formatEuro(sponsorPerWinner)}
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="py-2 px-3 sm:px-4 text-right font-mono tabular-nums font-black text-[#be185d]">
+                        {formatEuro(prizePerWinner)}
+                      </td>
+                      <td className="py-2 px-3 sm:px-4 text-right font-mono tabular-nums font-bold text-slate-700">
+                        {formatEuro(sponsorPerWinner)}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
 
   return (
     <div 
@@ -74,8 +268,11 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
           </button>
         </div>
 
+        {/* Espacio en blanco entre el cartel Reglas de Participación y el contenedor siguiente */}
+        <div className="h-6 sm:h-8 bg-white shrink-0 w-full" aria-hidden="true" />
+
         {/* Tab Navigation */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 sm:gap-2 p-2 sm:px-4 bg-[#FFF9FB]/90 backdrop-blur-md border-b border-pink-100 shrink-0 w-full">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5 sm:gap-2 py-2.5 px-2 sm:px-4 bg-[#FFF9FB]/90 backdrop-blur-md border-t border-b border-pink-100 shrink-0 w-full">
           <button
             type="button"
             onClick={() => setActiveTab('dinamica')}
@@ -218,6 +415,146 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
                   </p>
                 </div>
 
+              </div>
+
+              {/* Tabla de distribución según el número de ganadores / patrocinadores (Pool 100 €, 1.000 € y 10.000 €) */}
+              <div
+                className={`rounded-2xl border-2 p-4 sm:p-5 shadow-xs space-y-4 transition-colors ${
+                  distributionView === 'sponsors'
+                    ? 'border-amber-200/90 bg-gradient-to-br from-white via-[#FFFDF7] to-[#FEF3C7]/45'
+                    : 'border-pink-200/90 bg-gradient-to-br from-white via-[#FFF7FA] to-[#FCE7F3]/60'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <PieChart
+                        className={`w-4 h-4 shrink-0 ${
+                          distributionView === 'sponsors' ? 'text-amber-600' : 'text-[#db2777]'
+                        }`}
+                      />
+                      <h4 className="font-serif font-black text-slate-900 text-sm sm:text-base m-0">
+                        {distributionView === 'sponsors'
+                          ? 'Tabla de distribución para patrocinadores (comisión 10 %)'
+                          : 'Tabla de distribución según el número de ganadores'}
+                      </h4>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      {distributionView === 'sponsors' ? (
+                        <>
+                          Pool de <strong>{formatEuroInt(currentPoolOption.pool)}</strong>, formado por <strong>10 usuarios</strong> que aportan <strong>{formatEuroInt(currentPoolOption.entry)}</strong> cada uno. La comisión total del <strong>10 %</strong> (<strong>{formatEuroInt(sponsorsPoolTotal)}</strong>) se reparte a partes iguales entre los patrocinadores de todos los ganadores.
+                        </>
+                      ) : (
+                        <>
+                          Pool de <strong>{formatEuroInt(currentPoolOption.pool)}</strong>, formado por <strong>10 usuarios</strong> que aportan <strong>{formatEuroInt(currentPoolOption.entry)}</strong> cada uno. Si el número de ganadores cambia, los <strong>{formatEuroInt(winnersPoolTotal)}</strong> se reparten a partes iguales entre ellos.
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Selector de Pool: 100 € | 1.000 € | 10.000 € */}
+                  {renderPoolSelector(distributionView === 'sponsors' ? 'amber' : 'pink')}
+                </div>
+
+                {/* Resumen interactivo de la distribución 80% / 10% / 10% */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    id="btn-reglas-tabla-ganadores"
+                    onClick={() => handleSelectDistributionView('winners')}
+                    aria-pressed={distributionView === 'winners'}
+                    className={`custom-bg w-full text-left rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
+                      distributionView === 'winners'
+                        ? 'bg-[#FFF5F9] border-2 border-[#db2777] shadow-sm ring-2 ring-pink-200/70'
+                        : 'bg-white border border-pink-200/80 hover:border-pink-400 hover:bg-[#FFF9FB] shadow-2xs'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-[#be185d] block">
+                        Premios ganadores (80 %)
+                      </span>
+                      <span className="text-[11px] text-slate-500 block">
+                        Para los usuarios ganadores
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#be185d] mt-0.5">
+                        {distributionView === 'winners' ? 'Tabla activa' : 'Ver tabla'}
+                        {distributionView !== 'winners' && <ArrowRight className="w-3 h-3" />}
+                      </span>
+                    </div>
+                    <strong className="font-mono tabular-nums text-sm sm:text-base font-black text-[#be185d] shrink-0">
+                      {formatEuroInt(winnersPoolTotal)}
+                    </strong>
+                  </button>
+
+                  <button
+                    type="button"
+                    id="btn-reglas-tabla-patrocinadores"
+                    onClick={() => handleSelectDistributionView('sponsors')}
+                    aria-pressed={distributionView === 'sponsors'}
+                    className={`custom-bg w-full text-left rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
+                      distributionView === 'sponsors'
+                        ? 'bg-[#FFFBEB] border-2 border-amber-500 shadow-sm ring-2 ring-amber-200/80'
+                        : 'bg-white border border-pink-200/80 hover:border-amber-400 hover:bg-[#FFFDF5] shadow-2xs'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 block">
+                        Patrocinadores (10 %)
+                      </span>
+                      <span className="text-[11px] text-slate-500 block">
+                        Comisiones de ganadores
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 mt-0.5">
+                        {distributionView === 'sponsors' ? 'Tabla activa' : 'Ver tabla'}
+                        {distributionView !== 'sponsors' && <ArrowRight className="w-3 h-3" />}
+                      </span>
+                    </div>
+                    <strong className="font-mono tabular-nums text-sm sm:text-base font-black text-amber-700 shrink-0">
+                      {formatEuroInt(sponsorsPoolTotal)}
+                    </strong>
+                  </button>
+
+                  <div className="rounded-xl bg-white border border-pink-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 block">
+                        Empresa (10 %)
+                      </span>
+                      <span className="text-[11px] text-slate-500">Ingresos de la empresa</span>
+                    </div>
+                    <strong className="font-mono tabular-nums text-sm sm:text-base font-black text-slate-800 shrink-0">
+                      {formatEuroInt(companyPoolTotal)}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Tabla de reparto activa (Ganadores 80% o Patrocinadores 10%) */}
+                <div ref={distributionTableRef} className="space-y-2.5 scroll-mt-4">
+                  {distributionView === 'sponsors' && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50/90 border border-amber-200/90">
+                      <div className="flex items-center gap-2 text-xs font-black text-amber-900">
+                        <Award className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          Comisión de Patrocinadores (10 % = {formatEuroInt(sponsorsPoolTotal)}) repartida entre los ganadores
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectDistributionView('winners')}
+                        className="custom-bg self-start sm:self-auto px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:border-[#db2777] text-[11px] font-black text-amber-900 hover:text-[#be185d] transition cursor-pointer shrink-0"
+                      >
+                        Ver Premios Ganadores (80 %)
+                      </button>
+                    </div>
+                  )}
+
+                  {renderDistributionTable(distributionView)}
+                </div>
+
+                <p className="text-[11px] text-slate-500 leading-relaxed m-0">
+                  {distributionView === 'sponsors'
+                    ? `* La comisión fija del 10 % (${formatEuroInt(sponsorsPoolTotal)}) se reparte a partes iguales entre todos los patrocinadores de los usuarios ganadores de la ronda. Si hay un único ganador, su patrocinador recibe los ${formatEuroInt(sponsorsPoolTotal)} íntegros.`
+                    : `* La comisión del 10 % (${formatEuroInt(sponsorsPoolTotal)}) se distribuye a partes iguales entre los patrocinadores de los usuarios ganadores. Los ${formatEuroInt(companyPoolTotal)} restantes (10 %) corresponden a los ingresos de la empresa.`}
+                </p>
               </div>
             </div>
           )}
@@ -551,7 +888,16 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
 
               {/* Distribution Percentages Grid */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl border-2 border-emerald-400/80 bg-emerald-50/30 space-y-2 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => handleToggleTab6Table('winners')}
+                  aria-pressed={tab6TableView === 'winners'}
+                  className={`custom-bg text-left p-4 rounded-2xl border-2 space-y-2 transition cursor-pointer ${
+                    tab6TableView === 'winners'
+                      ? 'border-[#db2777] bg-[#FFF5F9] shadow-sm'
+                      : 'border-emerald-400/80 bg-emerald-50/30 hover:border-[#ec4899] shadow-2xs'
+                  }`}
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black uppercase text-emerald-700 tracking-wider">Ganador / Ganadores</span>
                     <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white font-mono text-[10px] font-black">
@@ -562,9 +908,23 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
                   <p className="text-xs text-slate-600 leading-relaxed">
                     El 80% se transfiere directamente al ganador o ganadores de la ronda para financiar la confección, producción y lanzamiento de su colección.
                   </p>
-                </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#be185d] pt-1">
+                    <span>{tab6TableView === 'winners' ? 'Ocultar tabla de ganadores' : 'Ver tabla de premios'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
 
-                <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2 shadow-2xs">
+                <button
+                  type="button"
+                  id="btn-distribucion-patrocinadores"
+                  onClick={() => handleToggleTab6Table('sponsors')}
+                  aria-pressed={tab6TableView === 'sponsors'}
+                  className={`custom-bg text-left p-4 rounded-2xl border-2 space-y-2 transition cursor-pointer ${
+                    tab6TableView === 'sponsors'
+                      ? 'border-amber-500 bg-[#FFFBEB] shadow-sm'
+                      : 'border-slate-200 bg-white hover:border-amber-400 hover:bg-[#FFFDF5] shadow-2xs'
+                  }`}
+                >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-black uppercase text-blue-700 tracking-wider">Patrocinador/as</span>
                     <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-mono text-[10px] font-black border border-blue-200">
@@ -575,7 +935,11 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
                   <p className="text-xs text-slate-600 leading-relaxed">
                     El 10% se transfiere directamente al patrocinador o patrocinadores/as de los ganadores de la ronda por su apoyo y compromiso directo.
                   </p>
-                </div>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-black text-amber-700 pt-1">
+                    <span>{tab6TableView === 'sponsors' ? 'Ocultar tabla de patrocinadores' : 'Ver tabla de comisiones (10 %)'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
 
                 <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2 shadow-2xs">
                   <div className="flex items-center justify-between">
@@ -590,6 +954,55 @@ export const ReglasParticipacionModal: React.FC<ReglasParticipacionModalProps> =
                   </p>
                 </div>
               </div>
+
+              {/* Tabla desplegable al hacer clic en Patrocinador/as o Ganador/es */}
+              {tab6TableView && (
+                <div
+                  ref={tab6TableRef}
+                  className={`rounded-2xl border-2 p-4 sm:p-5 shadow-xs space-y-4 animate-fade-in scroll-mt-4 ${
+                    tab6TableView === 'sponsors'
+                      ? 'border-amber-200/90 bg-gradient-to-br from-white via-[#FFFDF7] to-[#FEF3C7]/45'
+                      : 'border-pink-200/90 bg-gradient-to-br from-white via-[#FFF7FA] to-[#FCE7F3]/60'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <PieChart
+                          className={`w-4 h-4 shrink-0 ${
+                            tab6TableView === 'sponsors' ? 'text-amber-600' : 'text-[#db2777]'
+                          }`}
+                        />
+                        <h4 className="font-serif font-black text-slate-900 text-sm sm:text-base m-0">
+                          {tab6TableView === 'sponsors'
+                            ? 'Tabla de distribución para patrocinadores (comisión 10 %)'
+                            : 'Tabla de distribución según el número de ganadores (80 %)'}
+                        </h4>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                        {tab6TableView === 'sponsors' ? (
+                          <>
+                            Pool de <strong>{formatEuroInt(currentPoolOption.pool)}</strong> (10 usuarios × <strong>{formatEuroInt(currentPoolOption.entry)}</strong>). La comisión total del <strong>10 %</strong> (<strong>{formatEuroInt(sponsorsPoolTotal)}</strong>) se reparte a partes iguales entre los patrocinadores de todos los ganadores.
+                          </>
+                        ) : (
+                          <>
+                            Pool de <strong>{formatEuroInt(currentPoolOption.pool)}</strong> (10 usuarios × <strong>{formatEuroInt(currentPoolOption.entry)}</strong>). El premio total del <strong>80 %</strong> (<strong>{formatEuroInt(winnersPoolTotal)}</strong>) se reparte a partes iguales entre los ganadores.
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    {renderPoolSelector(tab6TableView === 'sponsors' ? 'amber' : 'pink')}
+                  </div>
+
+                  {renderDistributionTable(tab6TableView)}
+
+                  <p className="text-[11px] text-slate-500 leading-relaxed m-0">
+                    {tab6TableView === 'sponsors'
+                      ? `* La comisión del 10 % (${formatEuroInt(sponsorsPoolTotal)}) se divide a partes iguales entre todos los patrocinadores de los usuarios ganadores de la ronda.`
+                      : `* El 80 % (${formatEuroInt(winnersPoolTotal)}) se reparte entre los ganadores y el 10 % (${formatEuroInt(sponsorsPoolTotal)}) entre sus patrocinadores.`}
+                  </p>
+                </div>
+              )}
 
               {/* Special Tie-Breaker Rule Highlighted as requested */}
               <div className="p-5 rounded-2xl border-2 border-[#fe2c55]/30 bg-rose-50/50 space-y-3">

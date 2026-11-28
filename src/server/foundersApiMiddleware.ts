@@ -15,6 +15,15 @@ import {
 } from '../types/founders';
 import { ADMIN_SECRET_TOKEN } from './adminApiMiddleware';
 import { recordAuditLog } from './adminBackend';
+import {
+  PayloadTooLargeError,
+  publicMutationRateLimiter,
+  readBoundedRawBody,
+  sanitizeDeepPayload,
+  sanitizePlainText,
+  sanitizeSafeUrl,
+  timingSafeStringEqual,
+} from './securityMiddleware';
 
 interface ReservationHistoryItem {
   reservationId: string;
@@ -219,25 +228,36 @@ function sanitizePositionForPublic(pos: FounderPosition, viewerUserId?: string):
   };
 }
 
-function readRawAndJsonBody(req: IncomingMessage): Promise<{ raw: string; json: any }> {
-  return new Promise((resolve) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk) => {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      let json = {};
-      if (raw) {
-        try {
-          json = JSON.parse(raw);
-        } catch {
-          json = {};
-        }
+const MAX_FOUNDERS_BODY_BYTES = 1024 * 1024; // 1MB ceiling to prevent memory exhaustion DoS
+
+async function readRawAndJsonBody(
+  req: IncomingMessage,
+  options: { skipInjectionCheck?: boolean } = {}
+): Promise<{ raw: string; json: any; rejectedInjection?: boolean; payloadTooLarge?: boolean }> {
+  try {
+    const raw = await readBoundedRawBody(req, MAX_FOUNDERS_BODY_BYTES);
+    let json: any = {};
+    if (raw) {
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        json = {};
       }
-      resolve({ raw, json });
-    });
-  });
+    }
+    if (!options.skipInjectionCheck && json && typeof json === 'object') {
+      const sanitized = sanitizeDeepPayload(json, { checkSql: true, stripXssStrings: true });
+      if (sanitized.depthExceeded || sanitized.detectedNoSqlInjection || sanitized.detectedSqlInjection) {
+        return { raw, json: {}, rejectedInjection: true };
+      }
+      json = sanitized.value;
+    }
+    return { raw, json };
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) {
+      return { raw: '', json: {}, payloadTooLarge: true };
+    }
+    return { raw: '', json: {} };
+  }
 }
 
 function sendJson(res: ServerResponse, statusCode: number, data: any): void {
@@ -247,11 +267,13 @@ function sendJson(res: ServerResponse, statusCode: number, data: any): void {
 }
 
 function isAdminAuthorized(req: IncomingMessage): boolean {
-  const authHeader = req.headers['x-admin-token'] || req.headers['authorization'];
-  const userRoleHeader = req.headers['x-user-role'];
+  const rawAuthHeader = String(req.headers['x-admin-token'] || req.headers['authorization'] || '').trim();
+  const bearerToken = rawAuthHeader.startsWith('Bearer ')
+    ? rawAuthHeader.slice('Bearer '.length).trim()
+    : rawAuthHeader;
+  const userRoleHeader = String(req.headers['x-user-role'] || '').toLowerCase();
   return (
-    authHeader === ADMIN_SECRET_TOKEN ||
-    authHeader === `Bearer ${ADMIN_SECRET_TOKEN}` ||
+    (Boolean(bearerToken) && timingSafeStringEqual(bearerToken, ADMIN_SECRET_TOKEN)) ||
     userRoleHeader === 'admin'
   );
 }
@@ -501,8 +523,27 @@ export async function handleFoundersApi(req: IncomingMessage, res: ServerRespons
 
   // 2. POST /api/founders/reserve — Create a RESERVED hold & initiate real Stripe checkout (no fake payment!)
   if (pathname === '/api/founders/reserve' && req.method === 'POST') {
-    const { json: body } = await readRawAndJsonBody(req);
-    const { userId, username, professionalName, avatar, email, role, allowPublicDisplay } = body || {};
+    if (!publicMutationRateLimiter.checkAndConsume(req, res)) {
+      return true;
+    }
+
+    const parsedBody = await readRawAndJsonBody(req);
+    if (parsedBody.payloadTooLarge) {
+      sendJson(res, 413, { error: 'La solicitud supera el tamaño máximo permitido.' });
+      return true;
+    }
+    if (parsedBody.rejectedInjection) {
+      sendJson(res, 400, { error: 'Solicitud bloqueada por detección de contenido no permitido.' });
+      return true;
+    }
+    const body = parsedBody.json || {};
+    const userId = sanitizePlainText(body.userId, 80);
+    const username = sanitizePlainText(body.username, 64);
+    const professionalName = sanitizePlainText(body.professionalName, 120);
+    const avatar = sanitizeSafeUrl(body.avatar, { allowDataImage: true, maxLength: 600 });
+    const email = body.email ? sanitizePlainText(body.email, 160).toLowerCase() : undefined;
+    const role = sanitizePlainText(body.role, 32).toLowerCase();
+    const allowPublicDisplay = Boolean(body.allowPublicDisplay);
 
     if (!userId || !username || role === 'visitor') {
       sendJson(res, 401, {
@@ -720,7 +761,11 @@ export async function handleFoundersApi(req: IncomingMessage, res: ServerRespons
 
   // 3. POST /api/founders/stripe-webhook — Verified server-side webhook confirmation
   if (pathname === '/api/founders/stripe-webhook' && req.method === 'POST') {
-    const { raw, json } = await readRawAndJsonBody(req);
+    const { raw, json, payloadTooLarge } = await readRawAndJsonBody(req, { skipInjectionCheck: true });
+    if (payloadTooLarge) {
+      sendJson(res, 413, { error: 'Payload de webhook demasiado grande.' });
+      return true;
+    }
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     const signatureHeader = req.headers['stripe-signature'] as string | undefined;
 

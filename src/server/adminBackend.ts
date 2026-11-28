@@ -30,6 +30,25 @@ export interface AdminUserRecord {
   suspensionReason?: string | null;
 }
 
+export interface AdminManualBalanceAdjustment {
+  id: string;
+  userId: string;
+  userName: string;
+  username: string;
+  userAvatar?: string;
+  userRole: string;
+  operation: 'add' | 'subtract' | 'set';
+  amount: number;
+  delta: number;
+  previousBalance: number;
+  newBalance: number;
+  reason: string;
+  reference?: string;
+  adminUser: string;
+  adminRole: string;
+  timestamp: string;
+}
+
 export interface AdminProjectRecord {
   id: string;
   title: string;
@@ -1862,6 +1881,42 @@ export function loadAdminDatabase() {
             modified = true;
           }
         }
+        // Unify duplicate @marcos auto-synced account into canonical Marcos Inversor (usr-investor-002 / @marcos_inv)
+        const canonicalMarcosIdx = parsed.users.findIndex(
+          (u: any) => u && (u.id === 'usr-investor-002' || String(u.username || '').toLowerCase() === 'marcos_inv')
+        );
+        const dupMarcosIdx = parsed.users.findIndex(
+          (u: any, idx: number) =>
+            idx !== canonicalMarcosIdx &&
+            u &&
+            String(u.username || '').toLowerCase().replace(/^@+/, '') === 'marcos'
+        );
+        if (canonicalMarcosIdx !== -1 && dupMarcosIdx !== -1) {
+          const canonicalMarcos = parsed.users[canonicalMarcosIdx];
+          const dupMarcos = parsed.users[dupMarcosIdx];
+          const adjList: any[] = Array.isArray(parsed.manualBalanceAdjustments)
+            ? parsed.manualBalanceAdjustments
+            : [];
+          const latestCanonicalAdj = adjList.find((a) => a && a.userId === canonicalMarcos.id);
+          const latestDupAdj = adjList.find((a) => a && a.userId === dupMarcos.id);
+          if (
+            latestDupAdj &&
+            (!latestCanonicalAdj ||
+              new Date(latestDupAdj.timestamp).getTime() > new Date(latestCanonicalAdj.timestamp).getTime())
+          ) {
+            canonicalMarcos.balance = Number(dupMarcos.balance || 0);
+          }
+          // Re-point any historical adjustments on the duplicate to canonical Marcos
+          for (const a of adjList) {
+            if (a && a.userId === dupMarcos.id) {
+              a.userId = canonicalMarcos.id;
+              a.username = canonicalMarcos.username;
+              a.userName = canonicalMarcos.name;
+            }
+          }
+          parsed.users.splice(dupMarcosIdx, 1);
+          modified = true;
+        }
       }
       if (!Array.isArray(parsed.castingVotes)) {
         parsed.castingVotes = [];
@@ -1946,6 +2001,10 @@ export function loadAdminDatabase() {
             summary: 'Estructura inicial de 3 roles base configurada con control granular por módulo y acción.'
           }
         ];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.manualBalanceAdjustments)) {
+        parsed.manualBalanceAdjustments = [];
         modified = true;
       }
       if (modified) {
@@ -2201,3 +2260,88 @@ export function recordAuditLog(log: Omit<AdminAuditLog, 'id' | 'timestamp'>) {
   saveAdminAuditLogs(logs);
   return entry;
 }
+
+const SERVER_CANONICAL_ALIAS_GROUPS: string[][] = [
+  ['marcos', 'marcos_inv', 'usr-investor-002'],
+  ['ernesto', 'ernestovs', 'user-investor', 'usr-investor-001']
+];
+
+export function normalizeServerUserHandle(raw?: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_]/g, '')
+    .trim();
+}
+
+function getServerAliasGroupIndex(value: string): number {
+  const lower = value.trim().toLowerCase();
+  if (!lower) return -1;
+  const handle = normalizeServerUserHandle(lower);
+  for (let i = 0; i < SERVER_CANONICAL_ALIAS_GROUPS.length; i++) {
+    const group = SERVER_CANONICAL_ALIAS_GROUPS[i];
+    if (group.includes(lower) || (handle && group.includes(handle))) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Resolves a user index inside db.users using exact id, exact normalized username,
+ * canonical investor aliases (e.g. @marcos <-> @marcos_inv), email, or model base handle.
+ */
+export function findMatchingAdminUserIndex(
+  users: AdminUserRecord[],
+  query: { id?: string; username?: string; email?: string }
+): number {
+  if (!Array.isArray(users) || users.length === 0) return -1;
+  const qId = String(query.id || '').trim().toLowerCase();
+  const qUser = normalizeServerUserHandle(query.username);
+  const qEmail = String(query.email || '').trim().toLowerCase();
+  const qGroup = getServerAliasGroupIndex(qUser || qId);
+
+  // 1. Exact ID match
+  if (qId) {
+    const idx = users.findIndex((u) => String(u.id || '').trim().toLowerCase() === qId);
+    if (idx !== -1) return idx;
+  }
+
+  // 2. Exact normalized username match
+  if (qUser) {
+    const idx = users.findIndex((u) => normalizeServerUserHandle(u.username) === qUser);
+    if (idx !== -1) return idx;
+  }
+
+  // 3. Canonical alias group match (e.g. marcos <-> marcos_inv)
+  if (qGroup !== -1) {
+    const idx = users.findIndex((u) => {
+      const uGroup = getServerAliasGroupIndex(normalizeServerUserHandle(u.username) || String(u.id || ''));
+      return uGroup === qGroup;
+    });
+    if (idx !== -1) return idx;
+  }
+
+  // 4. Exact email match
+  if (qEmail && qEmail.includes('@')) {
+    const idx = users.findIndex((u) => String(u.email || '').trim().toLowerCase() === qEmail);
+    if (idx !== -1) return idx;
+  }
+
+  // 5. Base model handle match (e.g. adrianalima <-> adrianalima_w1)
+  if (qUser) {
+    const qBase = qUser.replace(/_[wm]\d+$/i, '');
+    if (qBase.length >= 5) {
+      const idx = users.findIndex((u) => {
+        const uBase = normalizeServerUserHandle(u.username).replace(/_[wm]\d+$/i, '');
+        return uBase === qBase;
+      });
+      if (idx !== -1) return idx;
+    }
+  }
+
+  return -1;
+}
+

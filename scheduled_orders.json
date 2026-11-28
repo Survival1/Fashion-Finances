@@ -61,6 +61,19 @@
     "recurrence": "weekly",
     "projectId": "proj-1",
     "projectName": "Milano Vintage Denim",
+    "status": "executed",
+    "executedAt": "2026-11-27T22:49:42.949Z"
+  },
+  {
+    "id": "sch-rec-1795819782949-687",
+    "userId": "user-buyer-1",
+    "userName": "Tú",
+    "userAvatar": "",
+    "entryFee": 1000,
+    "dateTime": "2026-11-28T12:28:02.070Z",
+    "recurrence": "weekly",
+    "projectId": "proj-1",
+    "projectName": "Milano Vintage Denim",
     "status": "pending"
   }
 ]

@@ -142,17 +142,22 @@ let polyfillInitialized = false;
 
 export function initSafeStoragePolyfill(): void {
   if (polyfillInitialized) return;
-  if (typeof window === 'undefined' || !window.localStorage) return;
+  if (typeof window === 'undefined') return;
 
   try {
-    const storageProto = Object.getPrototypeOf(window.localStorage) || window.Storage.prototype;
-    const originalSetItem = storageProto.setItem.bind(window.localStorage);
-    const originalGetItem = storageProto.getItem.bind(window.localStorage);
-    const originalRemoveItem = storageProto.removeItem.bind(window.localStorage);
-    const originalClear = storageProto.clear.bind(window.localStorage);
+    const ls = window.localStorage;
+    if (!ls) return;
+
+    const storageProto = Object.getPrototypeOf(ls) || window.Storage?.prototype;
+    if (!storageProto) return;
+
+    const originalSetItem = storageProto.setItem.bind(ls);
+    const originalGetItem = storageProto.getItem.bind(ls);
+    const originalRemoveItem = storageProto.removeItem.bind(ls);
+    const originalClear = storageProto.clear.bind(ls);
 
     // Monkey-patch setItem
-    window.localStorage.setItem = function (key: string, value: string): void {
+    ls.setItem = function (key: string, value: string): void {
       const strVal = String(value);
       
       // Skip redundant write if value is identical to last written

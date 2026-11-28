@@ -98,6 +98,14 @@ export interface AdminVideosPayload {
   moderationHistory: AdminVideoModerationItem[];
 }
 
+export interface AdminDirectoryPerson {
+  id?: string;
+  name: string;
+  username?: string;
+  avatar?: string;
+  role?: string;
+}
+
 interface AdminVideosManagementPageProps {
   data: AdminVideosPayload | null;
   isLoading: boolean;
@@ -111,6 +119,7 @@ interface AdminVideosManagementPageProps {
     dismissReports?: boolean
   ) => Promise<boolean>;
   onReportVideo: (videoId: string, reason: string) => Promise<boolean>;
+  directoryPeople?: AdminDirectoryPerson[];
 }
 
 const STATUS_META: Record<
@@ -157,6 +166,24 @@ function formatDateEs(iso?: string): string {
   });
 }
 
+function normalizeSearchText(value?: string): string {
+  return (value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/^@+/, '')
+    .toLowerCase()
+    .trim();
+}
+
+interface ResolvedDirectoryPerson {
+  key: string;
+  id: string;
+  name: string;
+  username: string;
+  avatar?: string;
+  videoCount: number;
+}
+
 export default function AdminVideosManagementPage({
   data,
   isLoading,
@@ -164,15 +191,29 @@ export default function AdminVideosManagementPage({
   onChangeOperatorRole,
   onRefresh,
   onUpdateVideoStatus,
-  onReportVideo
+  onReportVideo,
+  directoryPeople = []
 }: AdminVideosManagementPageProps) {
   const [activeSubTab, setActiveSubTab] = useState<'catalog' | 'reported' | 'history'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
+  const [selectedPerson, setSelectedPerson] = useState<ResolvedDirectoryPerson | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | AdminVideoStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [dateRangeFilter, setDateRangeFilter] = useState<'all' | 'today' | '7d' | '30d' | 'custom'>('all');
   const [customDateFrom, setCustomDateFrom] = useState('');
   const [customDateTo, setCustomDateTo] = useState('');
+  const searchBoxRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setIsSearchDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   // Video Player & Detail Modal
   const [playingVideo, setPlayingVideo] = useState<AdminVideoItem | null>(null);
@@ -226,11 +267,145 @@ export default function AdminVideosManagementPage({
     withdrawn: videos.filter((v) => v.status === 'withdrawn').length
   };
 
+  const doesVideoBelongToPerson = (video: AdminVideoItem, person: { id?: string; name?: string; username?: string }) => {
+    const pUser = normalizeSearchText(person.username);
+    const pName = normalizeSearchText(person.name);
+    const vUser = normalizeSearchText(video.uploaderUsername);
+    const vName = normalizeSearchText(video.uploaderName);
+    const vModel = normalizeSearchText(video.modelName);
+
+    if (person.id && video.uploaderId && video.uploaderId === person.id) return true;
+    if (person.id && video.modelId && video.modelId === person.id) return true;
+    if (pUser && vUser && pUser === vUser) return true;
+    if (pName && (vName === pName || vModel === pName)) return true;
+    return false;
+  };
+
+  // Unified directory of all people (registered users, models, and video uploaders)
+  const peopleDirectory = useMemo<ResolvedDirectoryPerson[]>(() => {
+    const byKey = new Map<string, { id: string; name: string; username: string; avatar?: string }>();
+
+    const upsertPerson = (entry: { id?: string; name?: string; username?: string; avatar?: string }) => {
+      const cleanName = (entry.name || '').trim();
+      const cleanUsername = (entry.username || '').replace(/^@+/, '').trim();
+      if (!cleanName && !cleanUsername) return;
+      const normUser = normalizeSearchText(cleanUsername);
+      const normName = normalizeSearchText(cleanName);
+
+      // Deduplicate by matching username or exact normalized name
+      let existingKey: string | null = null;
+      for (const [k, existing] of byKey.entries()) {
+        if (
+          (normUser && normalizeSearchText(existing.username) === normUser) ||
+          (normName && normalizeSearchText(existing.name) === normName)
+        ) {
+          existingKey = k;
+          break;
+        }
+      }
+
+      if (existingKey) {
+        const prev = byKey.get(existingKey)!;
+        byKey.set(existingKey, {
+          id: prev.id || entry.id || existingKey,
+          name: prev.name || cleanName || cleanUsername,
+          username: prev.username || cleanUsername || normName.replace(/\s+/g, '_'),
+          avatar: prev.avatar || entry.avatar
+        });
+      } else {
+        const key = normUser || normName || entry.id || `${Date.now()}-${byKey.size}`;
+        byKey.set(key, {
+          id: entry.id || key,
+          name: cleanName || cleanUsername,
+          username: cleanUsername || normName.replace(/\s+/g, '_'),
+          avatar: entry.avatar
+        });
+      }
+    };
+
+    videos.forEach((v) => {
+      upsertPerson({
+        id: v.uploaderId,
+        name: v.uploaderName,
+        username: v.uploaderUsername,
+        avatar: v.uploaderAvatar || v.thumbnailUrl
+      });
+      if (v.modelName && normalizeSearchText(v.modelName) !== normalizeSearchText(v.uploaderName)) {
+        upsertPerson({
+          id: v.modelId,
+          name: v.modelName,
+          username: v.modelName.toLowerCase().replace(/\s+/g, '_'),
+          avatar: v.thumbnailUrl
+        });
+      }
+    });
+
+    directoryPeople.forEach((p) => {
+      upsertPerson({
+        id: p.id,
+        name: p.name,
+        username: p.username,
+        avatar: p.avatar
+      });
+    });
+
+    const list: ResolvedDirectoryPerson[] = [];
+    byKey.forEach((person, key) => {
+      const videoCount = videos.filter((v) => doesVideoBelongToPerson(v, person)).length;
+      list.push({
+        key,
+        id: person.id,
+        name: person.name,
+        username: person.username,
+        avatar: person.avatar,
+        videoCount
+      });
+    });
+
+    return list.sort((a, b) => {
+      if (b.videoCount !== a.videoCount) return b.videoCount - a.videoCount;
+      return a.name.localeCompare(b.name, 'es');
+    });
+  }, [videos, directoryPeople]);
+
+  // Matching people for the search autocomplete dropdown
+  const matchingPeople = useMemo(() => {
+    const q = normalizeSearchText(searchQuery);
+    if (!q) return [];
+    return peopleDirectory
+      .filter((person) => {
+        const normName = normalizeSearchText(person.name);
+        const normUser = normalizeSearchText(person.username);
+        return normName.includes(q) || normUser.includes(q);
+      })
+      .slice(0, 12);
+  }, [peopleDirectory, searchQuery]);
+
+  const handleSelectPerson = (person: ResolvedDirectoryPerson) => {
+    setSelectedPerson(person);
+    setSearchQuery(`${person.name} (@${person.username})`);
+    setIsSearchDropdownOpen(false);
+    setActiveSubTab('catalog');
+    setStatusFilter('all');
+    setCategoryFilter('all');
+    setDateRangeFilter('all');
+  };
+
+  const handleClearSelectedPerson = () => {
+    setSelectedPerson(null);
+    setSearchQuery('');
+    setIsSearchDropdownOpen(false);
+  };
+
   // Filtered video list
   const filteredVideos = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearchText(searchQuery);
     const now = Date.now();
     return videos.filter((v) => {
+      if (selectedPerson) {
+        if (!doesVideoBelongToPerson(v, selectedPerson)) return false;
+      }
+
       if (activeSubTab === 'reported' && v.status !== 'reported' && (v.reportsCount || 0) === 0) {
         return false;
       }
@@ -261,14 +436,17 @@ export default function AdminVideosManagementPage({
         }
       }
 
-      if (q) {
-        const hay = `${v.title} ${v.description} ${v.uploaderName} ${v.uploaderUsername} ${v.modelName || ''} ${v.projectTitle || ''} ${v.category}`.toLowerCase();
+      if (q && !selectedPerson) {
+        const hay = normalizeSearchText(
+          `${v.title} ${v.description} ${v.uploaderName} ${v.uploaderUsername} ${v.modelName || ''} ${v.projectTitle || ''} ${v.category}`
+        );
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [
     videos,
+    selectedPerson,
     activeSubTab,
     statusFilter,
     categoryFilter,
@@ -513,16 +691,104 @@ export default function AdminVideosManagementPage({
           {/* Search & Multi-Filters Bar */}
           <div className="bg-white rounded-3xl border border-pink-100/90 p-4 shadow-xs space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-              {/* Search by user, model or project */}
-              <div className="relative xl:col-span-2">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              {/* Search by person (name or @username), model or video */}
+              <div ref={searchBoxRef} className="relative xl:col-span-2">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar por usuario, @handle, modelo, proyecto o título..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 focus:outline-none focus:border-rose-500"
+                  onFocus={() => {
+                    if (searchQuery.trim() && !selectedPerson) {
+                      setIsSearchDropdownOpen(true);
+                    }
+                  }}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setSearchQuery(nextVal);
+                    if (selectedPerson) {
+                      setSelectedPerson(null);
+                    }
+                    setIsSearchDropdownOpen(nextVal.trim().length > 0);
+                  }}
+                  placeholder="Buscar persona por nombre o @usuario, modelo o título..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-9 py-2 text-xs text-slate-900 focus:outline-none focus:border-rose-500"
                 />
+                {(searchQuery || selectedPerson) && (
+                  <button
+                    type="button"
+                    onClick={handleClearSelectedPerson}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                    title="Limpiar búsqueda"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Matching People Autocomplete Dropdown */}
+                {isSearchDropdownOpen && searchQuery.trim().length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-pink-200 rounded-2xl shadow-xl shadow-pink-500/10 z-[90] overflow-hidden animate-fade-in">
+                    <div className="px-3.5 py-2 bg-[#FFF9FB] border-b border-pink-100 flex items-center justify-between">
+                      <span className="text-[10px] font-mono font-black uppercase tracking-wider text-rose-600">
+                        Personas encontradas ({matchingPeople.length})
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-medium">
+                        Haz clic para ver sus vídeos
+                      </span>
+                    </div>
+
+                    {matchingPeople.length === 0 ? (
+                      <div className="px-4 py-3 text-xs text-slate-500">
+                        No se encontró ninguna persona con &ldquo;{searchQuery.trim()}&rdquo;.
+                      </div>
+                    ) : (
+                      <div className="max-h-64 overflow-y-auto divide-y divide-slate-100">
+                        {matchingPeople.map((person) => {
+                          const safeAvatar = sanitizeClientMediaUrl(person.avatar);
+                          return (
+                            <button
+                              key={person.key}
+                              type="button"
+                              onClick={() => handleSelectPerson(person)}
+                              className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-pink-50/70 transition cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {safeAvatar ? (
+                                  <img
+                                    src={safeAvatar}
+                                    alt={person.name}
+                                    className="w-8 h-8 rounded-full object-cover border border-pink-200 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-full bg-pink-100 text-rose-600 flex items-center justify-center shrink-0">
+                                    <User className="w-4 h-4" />
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="text-xs font-extrabold text-slate-900 truncate m-0">
+                                    {person.name}
+                                  </p>
+                                  <p className="text-[11px] font-mono text-slate-500 truncate m-0">
+                                    @{person.username}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <span
+                                className={`shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                  person.videoCount > 0
+                                    ? 'bg-pink-50 text-rose-700 border-pink-200'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200'
+                                }`}
+                              >
+                                {person.videoCount} {person.videoCount === 1 ? 'vídeo' : 'vídeos'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Category Filter */}
@@ -610,145 +876,217 @@ export default function AdminVideosManagementPage({
                 ))}
               </div>
             )}
+            {/* Selected Person Active Filter Banner */}
+            {selectedPerson && (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-pink-100 bg-[#FFF5F8] -mx-4 -mb-4 px-4 py-3 rounded-b-3xl">
+                <div className="flex items-center gap-3 min-w-0">
+                  {sanitizeClientMediaUrl(selectedPerson.avatar) ? (
+                    <img
+                      src={sanitizeClientMediaUrl(selectedPerson.avatar)}
+                      alt={selectedPerson.name}
+                      className="w-9 h-9 rounded-full object-cover border-2 border-rose-400 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                      <User className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                        {selectedPerson.name}
+                      </span>
+                      <span className="text-[11px] font-mono font-bold text-rose-600">
+                        @{selectedPerson.username}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 m-0">
+                      Mostrando todos los contenidos de vídeo subidos por esta persona ({filteredVideos.length}{' '}
+                      {filteredVideos.length === 1 ? 'vídeo' : 'vídeos'})
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClearSelectedPerson}
+                  className="px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 border border-pink-200 text-rose-700 text-[11px] font-extrabold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Ver todos los vídeos</span>
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Videos Grid */}
+          {/* Videos Grid (Compact Miniature Thumbnails) */}
           {filteredVideos.length === 0 ? (
             <div className="bg-white rounded-3xl border border-pink-100/90 p-12 text-center shadow-xs">
               <Video className="w-10 h-10 text-pink-300 mx-auto mb-3" />
               <p className="text-sm font-extrabold text-slate-800">
-                {activeSubTab === 'reported'
-                  ? 'No hay vídeos denunciados actualmente'
-                  : 'No se encontraron vídeos con los filtros aplicados'}
+                {selectedPerson
+                  ? `${selectedPerson.name} (@${selectedPerson.username}) no ha subido ningún vídeo todavía`
+                  : activeSubTab === 'reported'
+                    ? 'No hay vídeos denunciados actualmente'
+                    : 'No se encontraron vídeos con los filtros aplicados'}
               </p>
               <p className="text-xs text-slate-500 mt-1">
-                Los vídeos publicados desde Casting Live, Perfiles de Modelos y Proyectos se sincronizan automáticamente aquí.
+                {selectedPerson
+                  ? 'Cuando esta persona suba contenidos de vídeo, aparecerán automáticamente listados aquí.'
+                  : 'Los vídeos publicados desde Casting Live, Perfiles de Modelos y Proyectos se sincronizan automáticamente aquí.'}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5">
               {filteredVideos.map((video) => {
                 const statusInfo = STATUS_META[video.status] || STATUS_META.published;
                 const safeThumb = sanitizeClientMediaUrl(video.thumbnailUrl || video.uploaderAvatar);
                 return (
                   <div
                     key={video.id}
-                    className="bg-white rounded-3xl border border-pink-100/90 overflow-hidden shadow-xs hover:shadow-md transition flex flex-col"
+                    className="bg-white rounded-2xl border border-pink-100/90 p-3.5 shadow-xs hover:shadow-md transition flex flex-col justify-between gap-3"
                   >
-                    {/* Thumbnail & Direct Play Trigger */}
-                    <div
-                      onClick={() => setPlayingVideo(video)}
-                      className="relative h-48 bg-slate-900 cursor-pointer group overflow-hidden"
-                    >
-                      {safeThumb ? (
-                        <img
-                          src={safeThumb}
-                          alt={video.title}
-                          className="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-300"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
-                          <Video className="w-10 h-10 text-rose-400/70" />
-                        </div>
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent" />
-
-                      {/* Status Badge */}
-                      <span
-                        className={`absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold border backdrop-blur-xs ${statusInfo.badgeClass}`}
+                    {/* Top Row: Compact Miniature Thumbnail + Video Info */}
+                    <div className="flex items-start gap-3">
+                      {/* Compact Video Miniature Thumbnail */}
+                      <div
+                        onClick={() => setPlayingVideo(video)}
+                        className="relative w-28 h-20 sm:w-32 sm:h-[88px] shrink-0 rounded-xl bg-slate-900 cursor-pointer group overflow-hidden border border-slate-200/80 shadow-2xs"
+                        title="Reproducir vídeo"
                       >
-                        <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} />
-                        {statusInfo.label}
-                      </span>
+                        {safeThumb ? (
+                          <img
+                            src={safeThumb}
+                            alt={video.title}
+                            className="w-full h-full object-cover opacity-90 group-hover:scale-105 transition duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-950">
+                            <Video className="w-6 h-6 text-rose-400/70" />
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-slate-950/15 to-transparent" />
 
-                      {/* Category Badge */}
-                      <span className="absolute top-3 right-3 bg-slate-950/75 text-white text-[10px] font-mono font-bold px-2.5 py-1 rounded-full border border-white/15">
-                        {video.category}
-                      </span>
-
-                      {/* Play Button Overlay */}
-                      <div className="absolute inset-0 flex items-center justify-center">
-                        <div className="w-12 h-12 rounded-full bg-white/95 text-[#fe2c55] flex items-center justify-center shadow-lg group-hover:scale-110 transition">
-                          <Play className="w-5 h-5 fill-current ml-0.5" />
+                        {/* Miniature Play Button */}
+                        <div className="absolute inset-0 flex items-center justify-center">
+                          <div className="w-8 h-8 rounded-full bg-white/95 text-[#fe2c55] flex items-center justify-center shadow-md group-hover:scale-110 transition">
+                            <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Bottom Stats Overlay */}
-                      <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-white text-[11px] font-mono font-bold">
-                        <span className="inline-flex items-center gap-1">
-                          <Eye className="w-3.5 h-3.5 text-pink-300" />
+                        {/* Compact Views Overlay */}
+                        <span className="absolute bottom-1 left-1.5 inline-flex items-center gap-0.5 text-[9.5px] font-mono font-bold text-white drop-shadow">
+                          <Eye className="w-2.5 h-2.5 text-pink-300" />
                           {video.viewsCount.toLocaleString('es-ES')}
                         </span>
-                        <div className="flex items-center gap-2.5">
-                          <span className="inline-flex items-center gap-1">
-                            <Heart className="w-3 h-3 text-rose-400" />
-                            {video.likesCount.toLocaleString('es-ES')}
+                      </div>
+
+                      {/* Right Column: Badges, Title, Creator & Metrics */}
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border ${statusInfo.badgeClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} />
+                            {statusInfo.label}
                           </span>
-                          <span className="inline-flex items-center gap-1">
-                            <MessageCircle className="w-3 h-3 text-pink-200" />
-                            {video.commentsCount}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Share2 className="w-3 h-3 text-pink-200" />
-                            {video.sharesCount}
+                          <span className="bg-slate-900 text-white text-[9.5px] font-mono font-bold px-2 py-0.5 rounded-full">
+                            {video.category}
                           </span>
                         </div>
-                      </div>
-                    </div>
 
-                    {/* Metadata Body */}
-                    <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                      <div className="space-y-2">
-                        <h3 className="text-sm font-black text-slate-950 line-clamp-1" title={video.title}>
+                        <h3 className="text-xs sm:text-[13px] font-black text-slate-950 line-clamp-1 leading-snug m-0" title={video.title}>
                           {video.title}
                         </h3>
+
                         {video.description && (
-                          <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
+                          <p className="text-[10.5px] text-slate-500 line-clamp-1 leading-snug m-0">
                             {video.description}
                           </p>
                         )}
 
-                        {/* Uploader + Model / Project Identity */}
-                        <div className="space-y-1.5 pt-1 text-[11px]">
-                          <div className="flex items-center gap-2 text-slate-700">
-                            <User className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                        {/* Clickable Uploader Identity */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const found = peopleDirectory.find((p) => doesVideoBelongToPerson(video, p));
+                              handleSelectPerson(
+                                found || {
+                                  key: normalizeSearchText(video.uploaderUsername || video.uploaderName),
+                                  id: video.uploaderId,
+                                  name: video.uploaderName,
+                                  username: video.uploaderUsername,
+                                  avatar: video.uploaderAvatar || video.thumbnailUrl,
+                                  videoCount: videos.filter((item) =>
+                                    doesVideoBelongToPerson(item, {
+                                      id: video.uploaderId,
+                                      name: video.uploaderName,
+                                      username: video.uploaderUsername
+                                    })
+                                  ).length
+                                }
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 text-slate-700 hover:text-rose-600 transition cursor-pointer min-w-0"
+                            title="Ver todos los vídeos subidos por esta persona"
+                          >
+                            <User className="w-3 h-3 text-rose-500 shrink-0" />
                             <span className="font-bold truncate">{video.uploaderName}</span>
                             <span className="font-mono text-slate-400 truncate">@{video.uploaderUsername}</span>
-                          </div>
+                          </button>
 
-                          {video.modelName && (
-                            <div className="flex items-center gap-2 text-slate-600">
-                              <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                              <span className="truncate">
-                                Modelo: <strong className="text-slate-800">{video.modelName}</strong>
-                              </span>
-                            </div>
+                          {video.modelName && normalizeSearchText(video.modelName) !== normalizeSearchText(video.uploaderName) && (
+                            <span className="inline-flex items-center gap-1 text-slate-600 truncate">
+                              <Crown className="w-3 h-3 text-amber-500 shrink-0" />
+                              <strong className="text-slate-800">{video.modelName}</strong>
+                            </span>
                           )}
-
-                          {video.projectTitle && (
-                            <div className="flex items-center gap-2 text-slate-600">
-                              <FolderKanban className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                              <span className="truncate">
-                                Proyecto: <strong className="text-slate-800">{video.projectTitle}</strong>
-                              </span>
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-2 text-slate-400 font-mono text-[10px]">
-                            <Calendar className="w-3 h-3 shrink-0" />
-                            <span>Publicado: {formatDateEs(video.publishedAt)}</span>
-                          </div>
                         </div>
 
-                        {/* Report / Moderation Notice */}
+                        {/* Compact Engagement + Date Row */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-400 pt-0.5">
+                          <span className="inline-flex items-center gap-1">
+                            <Calendar className="w-2.5 h-2.5 shrink-0" />
+                            {formatDateEs(video.publishedAt)}
+                          </span>
+                          <div className="flex items-center gap-2 text-slate-500 font-bold">
+                            <span className="inline-flex items-center gap-0.5">
+                              <Heart className="w-2.5 h-2.5 text-rose-400" />
+                              {video.likesCount.toLocaleString('es-ES')}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <MessageCircle className="w-2.5 h-2.5 text-slate-400" />
+                              {video.commentsCount}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <Share2 className="w-2.5 h-2.5 text-slate-400" />
+                              {video.sharesCount}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Optional Project / Report / Moderation Notices */}
+                    {(video.projectTitle || video.reportsCount > 0 || video.moderationReason) && (
+                      <div className="space-y-1.5">
+                        {video.projectTitle && (
+                          <div className="flex items-center gap-1.5 text-[10.5px] text-slate-600 bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100">
+                            <FolderKanban className="w-3 h-3 text-indigo-500 shrink-0" />
+                            <span className="truncate">
+                              Proyecto: <strong className="text-slate-800">{video.projectTitle}</strong>
+                            </span>
+                          </div>
+                        )}
+
                         {video.reportsCount > 0 && (
-                          <div className="bg-orange-50 border border-orange-200/80 rounded-xl p-2.5 text-[11px] text-orange-800">
-                            <p className="font-extrabold flex items-center gap-1.5">
-                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <div className="bg-orange-50 border border-orange-200/80 rounded-xl p-2 text-[10.5px] text-orange-800">
+                            <p className="font-extrabold flex items-center gap-1.5 m-0">
+                              <AlertTriangle className="w-3 h-3 shrink-0" />
                               {video.reportsCount} denuncia(s) registrada(s)
                             </p>
                             {video.reportReasons?.[0] && (
-                              <p className="text-[10px] text-orange-700 mt-0.5 line-clamp-2">
+                              <p className="text-[10px] text-orange-700 mt-0.5 line-clamp-1 m-0">
                                 Última: {video.reportReasons[0].reason} ({video.reportReasons[0].reportedBy})
                               </p>
                             )}
@@ -756,91 +1094,91 @@ export default function AdminVideosManagementPage({
                         )}
 
                         {video.moderationReason && (
-                          <div className="bg-[#FFF5F8] border border-pink-200/70 rounded-xl p-2 text-[10.5px] text-slate-700">
+                          <div className="bg-[#FFF5F8] border border-pink-200/70 rounded-xl p-2 text-[10px] text-slate-700">
                             <span className="font-bold text-rose-700">Nota moderación:</span> {video.moderationReason}
                           </div>
                         )}
                       </div>
+                    )}
 
-                      {/* Direct Moderation Controls */}
-                      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                    {/* Direct Moderation Controls */}
+                    <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPlayingVideo(video)}
+                        className="px-2.5 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Reproducir</span>
+                      </button>
+
+                      {video.status !== 'published' && (
                         <button
                           type="button"
-                          onClick={() => setPlayingVideo(video)}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                          disabled={isSubmitting}
+                          onClick={() => handleQuickApprove(video, video.status === 'reported')}
+                          className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                         >
-                          <Play className="w-3 h-3" />
-                          <span>Reproducir</span>
+                          <CheckCircle className="w-3 h-3" />
+                          <span>{video.status === 'reported' ? 'Aprobar y Limpiar' : 'Aprobar'}</span>
                         </button>
+                      )}
 
-                        {video.status !== 'published' && (
-                          <button
-                            type="button"
-                            disabled={isSubmitting}
-                            onClick={() => handleQuickApprove(video, video.status === 'reported')}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
-                          >
-                            <CheckCircle className="w-3 h-3" />
-                            <span>{video.status === 'reported' ? 'Aprobar y Limpiar' : 'Aprobar'}</span>
-                          </button>
-                        )}
-
-                        {video.status !== 'pending_review' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ video, type: 'pending_review' });
-                              setActionReason('');
-                            }}
-                            className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                            title="Pasar a Pendiente de revisión"
-                          >
-                            <Clock className="w-3 h-3" />
-                            <span>Revisión</span>
-                          </button>
-                        )}
-
-                        {video.status !== 'rejected' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ video, type: 'reject' });
-                              setActionReason('');
-                            }}
-                            className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                          >
-                            <XCircle className="w-3 h-3" />
-                            <span>Rechazar</span>
-                          </button>
-                        )}
-
-                        {video.status !== 'withdrawn' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActionModal({ video, type: 'withdraw' });
-                              setActionReason('');
-                            }}
-                            className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                          >
-                            <Ban className="w-3 h-3" />
-                            <span>Retirar</span>
-                          </button>
-                        )}
-
+                      {video.status !== 'pending_review' && (
                         <button
                           type="button"
                           onClick={() => {
-                            setActionModal({ video, type: 'report' });
+                            setActionModal({ video, type: 'pending_review' });
                             setActionReason('');
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
-                          title="Registrar denuncia sobre este vídeo"
+                          className="px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer"
+                          title="Pasar a Pendiente de revisión"
                         >
-                          <Flag className="w-3 h-3" />
-                          <span>Denunciar</span>
+                          <Clock className="w-3 h-3" />
+                          <span>Revisión</span>
                         </button>
-                      </div>
+                      )}
+
+                      {video.status !== 'rejected' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionModal({ video, type: 'reject' });
+                            setActionReason('');
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer"
+                        >
+                          <XCircle className="w-3 h-3" />
+                          <span>Rechazar</span>
+                        </button>
+                      )}
+
+                      {video.status !== 'withdrawn' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActionModal({ video, type: 'withdraw' });
+                            setActionReason('');
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer"
+                        >
+                          <Ban className="w-3 h-3" />
+                          <span>Retirar</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModal({ video, type: 'report' });
+                          setActionReason('');
+                        }}
+                        className="px-2.5 py-1 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 text-[10.5px] font-bold flex items-center gap-1 transition cursor-pointer"
+                        title="Registrar denuncia sobre este vídeo"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Denunciar</span>
+                      </button>
                     </div>
                   </div>
                 );

@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { ModelProfile, FinancialMovement } from '../types';
 import { computeTotalRankingAndVideoLikes } from '../utils/likesCounter';
+import {
+  notifyUserGiftsVaultUpdated,
+  useSyncedUserGiftsValue,
+} from '../utils/userGiftsVaultSync';
 import { pushAppNotification } from './NotificationCenterModal';
 import { 
   Sparkles, 
@@ -1592,6 +1596,7 @@ interface VictoriaSecretRankingProps {
   onOpenFirst100?: () => void;
   foundersPositions?: FounderPosition[];
   initialTab?: 'ranking' | 'premios' | 'hall_of_fame' | 'regalos' | 'oferta_internacional';
+  isVisitor?: boolean;
 }
 
 export default function VictoriaSecretRanking({
@@ -1608,7 +1613,8 @@ export default function VictoriaSecretRanking({
   onNavigateToTab,
   onOpenFirst100,
   foundersPositions = [],
-  initialTab = 'ranking'
+  initialTab = 'ranking',
+  isVisitor
 }: VictoriaSecretRankingProps) {
   const [activeTab, setActiveTab] = useState<'ranking' | 'premios' | 'hall_of_fame' | 'regalos' | 'oferta_internacional'>(initialTab);
 
@@ -1630,27 +1636,8 @@ export default function VictoriaSecretRanking({
     });
   };
 
-  const vaultUserGiftsValue = useMemo(() => {
-    let effectiveMovements = movements;
-    if (!effectiveMovements) {
-      try {
-        const raw = localStorage.getItem('coll_movements');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) effectiveMovements = parsed;
-        }
-      } catch {}
-    }
-    const userGiftsBase = 180.00;
-    const userGiftsFromMovements = (effectiveMovements || [])
-      .filter((m) => {
-        const desc = (m.description || '').toLowerCase();
-        return desc.includes('regalo') || desc.includes('rosa') || desc.includes('perfume') || desc.includes('helado');
-      })
-      .reduce((sum, m) => sum + Math.abs(m.amount), 0);
-    const total = userGiftsBase + userGiftsFromMovements;
-    return total > 0 ? total : 180.00;
-  }, [movements]);
+  // Synchronized with "REGALOS DE USUARIOS" (DashboardStats -> Mis Finanzas)
+  const vaultUserGiftsValue = useSyncedUserGiftsValue(movements, isVisitor);
 
   useEffect(() => {
     if (initialTab) {
@@ -2312,6 +2299,7 @@ export default function VictoriaSecretRanking({
       });
       localStorage.setItem('coll_movements', JSON.stringify(movements));
       window.dispatchEvent(new CustomEvent('movements-updated', { detail: movements }));
+      notifyUserGiftsVaultUpdated();
 
       // Update received gifts storage
       const rawReceivedGifts = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);

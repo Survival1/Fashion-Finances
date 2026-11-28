@@ -17,7 +17,13 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { UserSessionProfile } from '../types';
-import FashionsFinanceLogo from './FashionsFinanceLogo';
+import {
+  checkSubmitCooldown,
+  containsSuspiciousInjection,
+  recordSubmitTimestamp,
+  sanitizeUserText,
+  secureFetch,
+} from '../utils/securityProtection';
 
 export interface ContactSubmission {
   id: string;
@@ -71,6 +77,8 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
   const [department, setDepartment] = useState(DEPARTMENTS[0]);
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
+  const [honeypotWebsite, setHoneypotWebsite] = useState('');
+  const [formStartedAt, setFormStartedAt] = useState<number>(() => Date.now());
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -115,16 +123,36 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
     e.preventDefault();
     setErrorMsg(null);
 
-    const trimmedName = name.trim();
-    const trimmedEmail = email.trim();
-    const trimmedSubject = subject.trim();
-    const trimmedMessage = message.trim();
+    // Anti-bot honeypot check (invisible field only bots fill)
+    if (honeypotWebsite.trim().length > 0) {
+      setErrorMsg('Envío bloqueado por verificación anti-bots.');
+      return;
+    }
+
+    // Anti-spam submission cooldown check
+    const cooldown = checkSubmitCooldown(15_000);
+    if (!cooldown.allowed) {
+      setErrorMsg(`Por favor, espera ${cooldown.waitSec} segundos antes de enviar otro mensaje.`);
+      return;
+    }
+
+    const rawCombined = `${name} ${email} ${subject} ${message}`;
+    if (containsSuspiciousInjection(rawCombined)) {
+      setErrorMsg('Se detectaron caracteres o código no permitido en el formulario. Revisa tu mensaje.');
+      return;
+    }
+
+    const trimmedName = sanitizeUserText(name, 120);
+    const trimmedEmail = sanitizeUserText(email, 160).toLowerCase();
+    const trimmedSubject = sanitizeUserText(subject, 140);
+    const trimmedMessage = sanitizeUserText(message, 2000);
+    const trimmedHandle = sanitizeUserText(handleOrPhone, 80);
 
     if (!trimmedName) {
       setErrorMsg('Por favor, introduce tu nombre completo.');
       return;
     }
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
       setErrorMsg('Por favor, introduce un correo electrónico válido.');
       return;
     }
@@ -145,7 +173,7 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
       referenceCode,
       name: trimmedName,
       email: trimmedEmail,
-      handleOrPhone: handleOrPhone.trim() || undefined,
+      handleOrPhone: trimmedHandle || undefined,
       department,
       subject: trimmedSubject,
       message: trimmedMessage,
@@ -154,18 +182,32 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
     };
 
     try {
-      const res = await fetch('/api/contact', {
+      const res = await secureFetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newRecord),
+        body: JSON.stringify({
+          ...newRecord,
+          _hp_website: honeypotWebsite,
+          _formStartedAt: formStartedAt,
+        }),
       });
       if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        if (res.status === 400 || res.status === 403 || res.status === 429) {
+          setIsSubmitting(false);
+          setErrorMsg(
+            errData?.error ||
+              'Tu solicitud ha sido bloqueada temporalmente por las protecciones de seguridad y anti-spam.'
+          );
+          return;
+        }
         console.warn('[ContactPage] Server returned non-OK, keeping local copy');
       }
     } catch {
       // Fallback gracefully to local persistence if offline or server unreachable
     }
 
+    recordSubmitTimestamp();
     const updatedHistory = [newRecord, ...recentMessages].slice(0, 10);
     setRecentMessages(updatedHistory);
     try {
@@ -178,11 +220,13 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
     setSubmittedRecord(newRecord);
     setSubject('');
     setMessage('');
+    setFormStartedAt(Date.now());
   };
 
   const handleWriteAnother = () => {
     setSubmittedRecord(null);
     setErrorMsg(null);
+    setFormStartedAt(Date.now());
   };
 
   return (
@@ -339,6 +383,23 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
                   <span>{errorMsg}</span>
                 </div>
               )}
+
+              {/* Anti-bot hidden honeypot field (invisible to real users) */}
+              <div
+                aria-hidden="true"
+                className="absolute -left-[9999px] w-px h-px overflow-hidden opacity-0 pointer-events-none"
+              >
+                <label htmlFor="contact-hp-website">Sitio web</label>
+                <input
+                  id="contact-hp-website"
+                  name="_hp_website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypotWebsite}
+                  onChange={(e) => setHoneypotWebsite(e.target.value)}
+                />
+              </div>
 
               {/* Row 1 */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -575,23 +636,6 @@ export default function ContactPage({ userProfile, onBack }: ContactPageProps) {
             )}
           </div>
         )}
-        {/* Brand Footer Lockup matching image.png */}
-        <footer className="mt-6 pt-5 border-t border-pink-200/60 flex items-center justify-center">
-          <div className="inline-flex items-center gap-3 select-none px-4 py-2 rounded-2xl bg-white/85 backdrop-blur-xs border border-pink-100/80 shadow-2xs">
-            <FashionsFinanceLogo
-              mode="light"
-              className="w-10 h-10 sm:w-11 sm:h-11 bg-white !border-slate-800/80 shadow-2xs"
-            />
-            <div className="leading-none text-left">
-              <span className="font-display font-semibold text-base sm:text-lg text-slate-950 leading-tight block">
-                Fashion Finances
-              </span>
-              <p className="text-[9px] sm:text-[10px] text-slate-400 tracking-widest uppercase mt-0.5">
-                Casting Live &amp; Fashion Models
-              </p>
-            </div>
-          </div>
-        </footer>
       </div>
     </div>
   );

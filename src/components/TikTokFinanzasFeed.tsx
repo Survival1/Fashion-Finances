@@ -545,6 +545,8 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   useEffect(() => {
     if (showFinanzasRecount) {
       setIsContestPendingClose(false);
+      setShowTenWindowsVotingLive(false);
+      setLocalCameraFullscreenOverride(false);
       try {
         localStorage.removeItem('finanzas_contest_pending_close');
       } catch (e) {}
@@ -5749,6 +5751,27 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
       >
         {currentChannel !== 'Finanzas' || activeSubTab === 'amigos' ? (
           renderMultimediaChannelVideoFeed()
+        ) : showFinanzasRecount ? (
+          /* 📊 ESTADO: ESCRUTINIO Y RECUENTO DE VOTACIONES -> PERMANECE ACTIVO HASTA QUE VOTEN LOS 10/10 PARTICIPANTES */
+          <div
+            className="w-full max-w-[480px] h-[calc(100dvh-50px)] min-h-[580px] bg-[#fdf2f8] rounded-none sm:rounded-3xl overflow-hidden shadow-2xl relative flex flex-col z-[300] pointer-events-auto border border-pink-200"
+            id="finanzas-recount-locked-screen"
+            onWheel={(e) => {
+              e.stopPropagation();
+              const container = document.getElementById('finanzas-recount-container');
+              if (container && !(e.target as HTMLElement | null)?.closest('#finanzas-recount-container')) {
+                container.scrollBy({ top: e.deltaY, behavior: 'auto' });
+              }
+            }}
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            {renderFinanzasRecountContent ? (
+              renderFinanzasRecountContent()
+            ) : null}
+          </div>
         ) : (!showFinanzasRecount && (typeof window !== 'undefined' && localStorage.getItem('finanzas_results_unlocked_by_vote_v1') === 'true') && (isContestPendingClose || localStorage.getItem('finanzas_contest_pending_close') === 'true' || showFinanzasResults)) ? (
           /* 🏆 ESTADO: PENDIENTE DE CERRAR CONCURSO -> MOSTRAR PÁGINA IMAGE.PNG BLOQUEADA HASTA PULSAR CERRAR CONCURSO */
           <div 
@@ -6027,7 +6050,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 )}
 
                 {/* 👥 10 VENTANAS DE LOS PARTICIPANTES EN VIVO (Strictly matching captura z.png) */}
-                {showTenWindowsVotingLive && !showFinanzasResults && isCurrentlyActiveRound && (
+                {showTenWindowsVotingLive && !showFinanzasResults && !showFinanzasRecount && isCurrentlyActiveRound && (
                   <div 
                     className="absolute inset-0 z-[230] bg-[#070b14] w-full h-full rounded-none overflow-hidden flex flex-col shadow-2xl animate-fade-in text-white font-sans pointer-events-auto select-none"
                     id={`ten-windows-live-modal-${session.id}`}
@@ -6135,7 +6158,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 )}
 
                 {/* 🪟 VENTANA EN GRANDE DEL PARTICIPANTE CON COMENTARIOS Y REGALOS EN VIVO */}
-                {enlargedWindowUser && !showFinanzasResults && isCurrentlyActiveRound && renderEnlargedParticipantWindow && (
+                {enlargedWindowUser && !showFinanzasResults && !showFinanzasRecount && isCurrentlyActiveRound && renderEnlargedParticipantWindow && (
                   <div 
                     className="absolute inset-0 z-[260] bg-[#070b14] w-full h-full rounded-none overflow-hidden flex flex-col shadow-2xl animate-fade-in text-white font-sans pointer-events-auto"
                     id={`enlarged-window-in-channel-${session.id}`}

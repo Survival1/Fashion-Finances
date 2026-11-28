@@ -2662,7 +2662,20 @@ export default function ModelFacebookProfile({
   });
 
   const defaultInteractionExtraSettings = {
-    commentsFrom: 'everyone' as 'everyone' | 'followers' | 'off',
+    commentsFrom: 'everyone' as 'everyone' | 'followers' | 'following' | 'verified' | 'off',
+    reelsCommentsFrom: 'same' as 'same' | 'everyone' | 'followers' | 'off',
+    commentSortOrder: 'featured' as 'featured' | 'newest' | 'oldest',
+    requireCommentApproval: false,
+    hideOffensiveComments: true,
+    blockLinksInComments: true,
+    allowGifAndStickerComments: true,
+    limitUnfollowedComments: false,
+    notifyOnAllComments: true,
+    notifyOnRepliesAndMentions: true,
+    notifyOnCreatorLikes: true,
+    autoReplyGreetingEnabled: false,
+    autoReplyGreetingText: 'Gracias por comentar en mi perfil de Fashion Finances. Mantengamos una comunidad respetuosa.',
+    commentBlockedUserIds: [] as string[],
     allowStoryReshare: true,
     allowProfilePostShare: true,
     allowExternalEmbedShare: true,
@@ -2680,10 +2693,93 @@ export default function ModelFacebookProfile({
   const [interactionExtraSettings, setInteractionExtraSettings] = useState<typeof defaultInteractionExtraSettings>(() => {
     try {
       const saved = localStorage.getItem(`interaction_extra_settings_${userProfile.id}`);
-      if (saved) return { ...defaultInteractionExtraSettings, ...JSON.parse(saved) };
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          ...defaultInteractionExtraSettings,
+          ...parsed,
+          commentBlockedUserIds: Array.isArray(parsed?.commentBlockedUserIds) ? parsed.commentBlockedUserIds : []
+        };
+      }
     } catch (_) {}
     return defaultInteractionExtraSettings;
   });
+
+  const [commentBlockedSearchQuery, setCommentBlockedSearchQuery] = useState('');
+  const [newCommentKeyword, setNewCommentKeyword] = useState('');
+
+  const commentFilteredKeywords = useMemo(() => {
+    return String(interactionExtraSettings.filteredWordsRaw || '')
+      .split(',')
+      .map((w) => w.trim())
+      .filter((w, i, arr) => w.length > 0 && arr.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i);
+  }, [interactionExtraSettings.filteredWordsRaw]);
+
+  const handleAddCommentKeyword = (rawWord: string) => {
+    const clean = rawWord.trim().replace(/,/g, '');
+    if (!clean) return;
+    if (commentFilteredKeywords.some((w) => w.toLowerCase() === clean.toLowerCase())) {
+      setNewCommentKeyword('');
+      return;
+    }
+    const nextList = [...commentFilteredKeywords, clean];
+    updateInteractionExtraSettings(
+      { filteredWordsRaw: nextList.join(', ') },
+      `Palabra "${clean}" añadida al filtro de comentarios.`
+    );
+    setNewCommentKeyword('');
+  };
+
+  const handleRemoveCommentKeyword = (wordToRemove: string) => {
+    const nextList = commentFilteredKeywords.filter((w) => w.toLowerCase() !== wordToRemove.toLowerCase());
+    updateInteractionExtraSettings(
+      { filteredWordsRaw: nextList.join(', ') },
+      `Palabra "${wordToRemove}" eliminada del filtro.`
+    );
+  };
+
+  const handleBlockUserComments = (id: string, name?: string) => {
+    const current = Array.isArray(interactionExtraSettings.commentBlockedUserIds)
+      ? interactionExtraSettings.commentBlockedUserIds
+      : [];
+    if (current.includes(id)) return;
+    updateInteractionExtraSettings(
+      { commentBlockedUserIds: [...current, id] },
+      name ? `Comentarios bloqueados para ${name}.` : 'Cuenta silenciada en comentarios.'
+    );
+  };
+
+  const handleUnblockUserComments = (id: string, name?: string) => {
+    const current = Array.isArray(interactionExtraSettings.commentBlockedUserIds)
+      ? interactionExtraSettings.commentBlockedUserIds
+      : [];
+    updateInteractionExtraSettings(
+      { commentBlockedUserIds: current.filter((item) => item !== id) },
+      name ? `${name} puede volver a comentar en tus publicaciones.` : 'Cuenta reactivada para comentar.'
+    );
+  };
+
+  const handleResetCommentSettings = () => {
+    updateInteractionExtraSettings(
+      {
+        commentsFrom: 'everyone',
+        reelsCommentsFrom: 'same',
+        commentSortOrder: 'featured',
+        requireCommentApproval: false,
+        hideOffensiveComments: true,
+        blockLinksInComments: true,
+        allowGifAndStickerComments: true,
+        limitUnfollowedComments: false,
+        notifyOnAllComments: true,
+        notifyOnRepliesAndMentions: true,
+        notifyOnCreatorLikes: true,
+        autoReplyGreetingEnabled: false,
+        autoReplyGreetingText: defaultInteractionExtraSettings.autoReplyGreetingText,
+        commentBlockedUserIds: []
+      },
+      'Ajustes de comentarios restablecidos a los valores recomendados.'
+    );
+  };
 
   const [restrictedUserIds, setRestrictedUserIds] = useState<string[]>(() => {
     try {
@@ -14940,37 +15036,586 @@ export default function ModelFacebookProfile({
                   </div>
                 )}
 
-                {activeSettingsTab === 'comments' && (
-                  <div className="space-y-4 animate-fade-in text-xs text-slate-700">
-                    <div className="border-b border-slate-100 pb-3">
-                      <h4 className="text-sm font-black text-slate-900 uppercase">Comentarios</h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">Define quién puede comentar en tus publicaciones y reels.</p>
-                    </div>
-                    <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-3">
-                      <label className="font-bold text-slate-800 block">Permitir comentarios de:</label>
-                      <div className="flex flex-wrap gap-2">
-                        {[
-                          { id: 'everyone', label: 'Todos los usuarios' },
-                          { id: 'followers', label: 'Solo seguidores' },
-                          { id: 'off', label: 'Desactivar comentarios' }
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updateInteractionExtraSettings({ commentsFrom: opt.id as any }, 'Preferencia de comentarios guardada.')}
-                            className={`custom-bg px-3 py-1.5 rounded-xl text-[11px] font-bold border transition cursor-pointer ${
-                              interactionExtraSettings.commentsFrom === opt.id
-                                ? 'bg-pink-600 text-white border-pink-600'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
+                {activeSettingsTab === 'comments' && (() => {
+                  const activeAudienceLabel =
+                    interactionExtraSettings.commentsFrom === 'everyone'
+                      ? 'Todos los usuarios'
+                      : interactionExtraSettings.commentsFrom === 'followers'
+                        ? 'Solo seguidores'
+                        : interactionExtraSettings.commentsFrom === 'following'
+                          ? 'Personas que sigues'
+                          : interactionExtraSettings.commentsFrom === 'verified'
+                            ? 'Solo cuentas verificadas'
+                            : 'Comentarios desactivados';
+                  const activeModerationCount = [
+                    interactionExtraSettings.hideOffensiveComments,
+                    interactionExtraSettings.blockLinksInComments,
+                    interactionExtraSettings.requireCommentApproval,
+                    interactionExtraSettings.limitUnfollowedComments
+                  ].filter(Boolean).length;
+                  const blockedCommentIds = Array.isArray(interactionExtraSettings.commentBlockedUserIds)
+                    ? interactionExtraSettings.commentBlockedUserIds
+                    : [];
+                  const suggestedKeywords = ['spam', 'estafa', 'bot', 'enlace externo', 'promoción', 'dm barato'].filter(
+                    (kw) => !commentFilteredKeywords.some((existing) => existing.toLowerCase() === kw.toLowerCase())
+                  );
+
+                  return (
+                    <div className="space-y-5 animate-fade-in text-xs text-slate-700">
+                      {/* Encabezado y resumen limpio */}
+                      <div className="border-b border-slate-100 pb-3.5 space-y-2">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h4 className="text-sm font-black text-slate-900 uppercase tracking-tight">Comentarios</h4>
+                          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                            {activeAudienceLabel} · {activeModerationCount} filtros activos · {commentFilteredKeywords.length} palabras bloqueadas · {blockedCommentIds.length} silenciados
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Define quién puede comentar en tus publicaciones y reels, configura filtros de moderación automática, bloquea palabras clave y gestiona excepciones por cuenta.
+                        </p>
+                      </div>
+
+                      {/* 1. Alcance y Permisos */}
+                      <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-4 divide-y divide-slate-100">
+                        <div className="space-y-2.5">
+                          <div>
+                            <h5 className="font-black text-slate-900 text-xs">Permitir comentarios en publicaciones de</h5>
+                            <p className="text-[10px] text-slate-500 mt-0.5">
+                              Elige qué grupos de la comunidad pueden dejar comentarios en tus fotos, lookbooks y proyectos.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              { id: 'everyone', label: 'Todos los usuarios' },
+                              { id: 'followers', label: 'Solo seguidores' },
+                              { id: 'following', label: 'Personas que sigues' },
+                              { id: 'verified', label: 'Solo verificados' },
+                              { id: 'off', label: 'Desactivar comentarios' }
+                            ].map((opt) => {
+                              const active = interactionExtraSettings.commentsFrom === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    updateInteractionExtraSettings(
+                                      { commentsFrom: opt.id as any },
+                                      `Permiso de comentarios actualizado: ${opt.label}.`
+                                    )
+                                  }
+                                  className={`custom-bg px-3.5 py-2 rounded-xl text-[11px] font-bold border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                    active
+                                      ? 'bg-pink-600 text-white border-pink-600 shadow-xs'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="pt-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                          <div className="space-y-2">
+                            <div>
+                              <span className="font-bold text-slate-900 block">Comentarios en Reels y Pasarelas</span>
+                              <span className="text-[10px] text-slate-500">Regla independiente para tus vídeos verticales y desfiles.</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { id: 'same', label: 'Igual que publicaciones' },
+                                { id: 'everyone', label: 'Todos' },
+                                { id: 'followers', label: 'Solo seguidores' },
+                                { id: 'off', label: 'Desactivados' }
+                              ].map((opt) => {
+                                const active = interactionExtraSettings.reelsCommentsFrom === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      updateInteractionExtraSettings(
+                                        { reelsCommentsFrom: opt.id as any },
+                                        'Preferencia de comentarios en Reels actualizada.'
+                                      )
+                                    }
+                                    className={`custom-bg px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                      active
+                                        ? 'bg-slate-900 text-white border-slate-900'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div>
+                              <span className="font-bold text-slate-900 block">Orden predeterminado de visualización</span>
+                              <span className="text-[10px] text-slate-500">Define cómo verán los visitantes los comentarios al abrir un post.</span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { id: 'featured', label: 'Destacados primero' },
+                                { id: 'newest', label: 'Más recientes' },
+                                { id: 'oldest', label: 'Más antiguos' }
+                              ].map((opt) => {
+                                const active = interactionExtraSettings.commentSortOrder === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      updateInteractionExtraSettings(
+                                        { commentSortOrder: opt.id as any },
+                                        `Orden de comentarios fijado en: ${opt.label}.`
+                                      )
+                                    }
+                                    className={`custom-bg px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer whitespace-nowrap shrink-0 ${
+                                      active
+                                        ? 'bg-slate-900 text-white border-slate-900'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 2. Moderación y Seguridad Automática */}
+                      <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3 divide-y divide-slate-100">
+                        <div>
+                          <h5 className="font-black text-slate-900 text-xs">Moderación y seguridad automática</h5>
+                          <p className="text-[10px] text-slate-500 mt-0.5">
+                            Protege tu reputación filtrando automáticamente comentarios no deseados antes de que aparezcan en tu perfil.
+                          </p>
+                        </div>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Ocultar comentarios ofensivos y spam automáticamente</span>
+                            <span className="text-[10px] text-slate-500">Filtra insultos, acoso y mensajes repetitivos enviados por cuentas automatizadas.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.hideOffensiveComments}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { hideOffensiveComments: e.target.checked },
+                                e.target.checked ? 'Filtro antispam activado.' : 'Filtro antispam desactivado.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Bloquear enlaces externos y URLs promocionales</span>
+                            <span className="text-[10px] text-slate-500">Evita que terceros publiquen enlaces sospechosos o publicidad sin autorización.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.blockLinksInComments}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { blockLinksInComments: e.target.checked },
+                                e.target.checked ? 'Bloqueo de enlaces activado.' : 'Bloqueo de enlaces desactivado.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Aprobar comentarios manualmente antes de publicarlos</span>
+                            <span className="text-[10px] text-slate-500">Los comentarios nuevos quedan en revisión privada hasta que los autorices.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.requireCommentApproval}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { requireCommentApproval: e.target.checked },
+                                e.target.checked ? 'Aprobación manual previa activada.' : 'Aprobación manual previa desactivada.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Limitar comentarios de cuentas nuevas o sin verificar</span>
+                            <span className="text-[10px] text-slate-500">Restringe temporalmente perfiles recién creados o sin actividad previa.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.limitUnfollowedComments}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { limitUnfollowedComments: e.target.checked },
+                                'Regla de cuentas nuevas actualizada.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Permitir GIFs, stickers y reacciones visuales</span>
+                            <span className="text-[10px] text-slate-500">Autoriza respuestas con stickers animados y reacciones enriquecidas en tus hilos.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.allowGifAndStickerComments}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { allowGifAndStickerComments: e.target.checked },
+                                'Preferencia de GIFs y stickers actualizada.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+                      </div>
+
+                      {/* 3. Palabras Bloqueadas y Silenciar Cuentas (2 columnas en desktop) */}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+                        {/* Palabras bloqueadas */}
+                        <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h5 className="font-black text-slate-900 text-xs">Palabras y frases bloqueadas</h5>
+                              <p className="text-[10px] text-slate-500 mt-0.5">
+                                Oculta automáticamente cualquier comentario que contenga estos términos.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleSettingsTabClick('filters')}
+                              className="custom-bg text-[10px] font-bold text-pink-600 hover:text-pink-700 hover:underline cursor-pointer whitespace-nowrap shrink-0 bg-transparent border-0 p-0"
+                            >
+                              Ver lista completa
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={newCommentKeyword}
+                              onChange={(e) => setNewCommentKeyword(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddCommentKeyword(newCommentKeyword);
+                                }
+                              }}
+                              placeholder="Añadir palabra o frase..."
+                              className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-pink-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleAddCommentKeyword(newCommentKeyword)}
+                              disabled={!newCommentKeyword.trim()}
+                              className="custom-bg px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer transition flex items-center gap-1 whitespace-nowrap shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Añadir</span>
+                            </button>
+                          </div>
+
+                          {commentFilteredKeywords.length === 0 ? (
+                            <p className="text-[11px] text-slate-400 italic py-2">
+                              No has añadido palabras bloqueadas todavía.
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {commentFilteredKeywords.map((word) => (
+                                <button
+                                  key={word}
+                                  type="button"
+                                  onClick={() => handleRemoveCommentKeyword(word)}
+                                  title={`Quitar "${word}"`}
+                                  className="custom-bg inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-[11px] font-semibold cursor-pointer transition"
+                                >
+                                  <span>{word}</span>
+                                  <X className="w-3 h-3" />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {suggestedKeywords.length > 0 && (
+                            <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                              <span className="text-[10px] font-semibold text-slate-400 block">
+                                Sugerencias rápidas:
+                              </span>
+                              <div className="flex flex-wrap gap-1.5">
+                                {suggestedKeywords.slice(0, 4).map((kw) => (
+                                  <button
+                                    key={kw}
+                                    type="button"
+                                    onClick={() => handleAddCommentKeyword(kw)}
+                                    className="custom-bg px-2.5 py-1 rounded-lg bg-white hover:bg-pink-50 text-slate-600 hover:text-pink-700 border border-dashed border-slate-300 hover:border-pink-300 text-[10px] font-semibold cursor-pointer transition"
+                                  >
+                                    + {kw}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Bloquear comentarios de cuentas específicas */}
+                        <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                          <div>
+                            <h5 className="font-black text-slate-900 text-xs">Bloquear comentarios de cuentas específicas</h5>
+                            <p className="text-[10px] text-slate-500 mt-0.5">
+                              Sus comentarios futuros permanecerán ocultos para el resto sin enviarles aviso.
+                            </p>
+                          </div>
+
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                            <input
+                              type="text"
+                              value={commentBlockedSearchQuery}
+                              onChange={(e) => setCommentBlockedSearchQuery(e.target.value)}
+                              placeholder="Buscar por nombre o @usuario..."
+                              className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-pink-500"
+                            />
+                          </div>
+
+                          {commentBlockedSearchQuery.trim() !== '' && (() => {
+                            const q = commentBlockedSearchQuery.trim().toLowerCase();
+                            const matches = models
+                              .filter(
+                                (m) =>
+                                  m.id !== userProfile.id &&
+                                  !blockedCommentIds.includes(m.id) &&
+                                  (m.name.toLowerCase().includes(q) || m.username.toLowerCase().includes(q))
+                              )
+                              .slice(0, 4);
+
+                            return (
+                              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden bg-white">
+                                {matches.length === 0 ? (
+                                  <div className="p-3 text-center text-[11px] text-slate-400">
+                                    No se encontraron usuarios disponibles.
+                                  </div>
+                                ) : (
+                                  matches.map((m) => (
+                                    <div key={m.id} className="flex items-center justify-between gap-2 p-2 hover:bg-slate-50">
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <img
+                                          src={m.avatar}
+                                          alt={m.name}
+                                          referrerPolicy="no-referrer"
+                                          className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
+                                        />
+                                        <div className="min-w-0">
+                                          <span className="font-bold text-slate-800 block truncate text-[11px]">{m.name}</span>
+                                          <span className="text-[10px] text-slate-400 font-mono">@{m.username}</span>
+                                        </div>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          handleBlockUserComments(m.id, m.name);
+                                          setCommentBlockedSearchQuery('');
+                                        }}
+                                        className="custom-bg px-2.5 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-[10px] font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+                                      >
+                                        Silenciar
+                                      </button>
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {blockedCommentIds.length === 0 ? (
+                            <div className="rounded-xl bg-slate-50 border border-slate-100 p-3 text-[11px] text-slate-500">
+                              No has silenciado comentarios de ninguna cuenta todavía.
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                              {blockedCommentIds.map((uid) => {
+                                const found = models.find((m) => m.id === uid);
+                                if (!found) return null;
+                                return (
+                                  <div
+                                    key={uid}
+                                    className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200/80"
+                                  >
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <img
+                                        src={found.avatar}
+                                        alt={found.name}
+                                        referrerPolicy="no-referrer"
+                                        className="w-7 h-7 rounded-full object-cover border border-slate-200 shrink-0"
+                                      />
+                                      <div className="min-w-0">
+                                        <span className="font-bold text-slate-800 block truncate text-[11px]">{found.name}</span>
+                                        <span className="text-[10px] text-slate-400 font-mono">@{found.username}</span>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUnblockUserComments(uid, found.name)}
+                                      className="custom-bg px-2.5 py-1 rounded-lg bg-white hover:bg-pink-50 text-pink-700 border border-pink-200 text-[10px] font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+                                    >
+                                      Permitir
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 4. Notificaciones y Mensaje de Bienvenida Fijado */}
+                      <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3 divide-y divide-slate-100">
+                        <div>
+                          <h5 className="font-black text-slate-900 text-xs">Notificaciones y guía de conversación</h5>
+                          <p className="text-[10px] text-slate-500 mt-0.5">
+                            Configura qué avisos recibes y si deseas mostrar una norma de convivencia fijada al inicio de tus comentarios.
+                          </p>
+                        </div>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Notificarme cada nuevo comentario</span>
+                            <span className="text-[10px] text-slate-500">Recibe un aviso en el centro de notificaciones al comentar en tus posts.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.notifyOnAllComments}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { notifyOnAllComments: e.target.checked },
+                                'Preferencia de alertas de comentarios guardada.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Notificarme respuestas y menciones en hilos</span>
+                            <span className="text-[10px] text-slate-500">Te avisa cuando alguien responde directamente a un comentario tuyo.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.notifyOnRepliesAndMentions}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { notifyOnRepliesAndMentions: e.target.checked },
+                                'Preferencia de respuestas actualizada.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <label className="pt-3 flex items-center justify-between gap-4 cursor-pointer">
+                          <div>
+                            <span className="font-bold text-slate-900 block">Priorizar comentarios de patrocinadores y cuentas verificadas</span>
+                            <span className="text-[10px] text-slate-500">Resalta los mensajes de marcas, agencias y creadores verificados.</span>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={interactionExtraSettings.notifyOnCreatorLikes}
+                            onChange={(e) =>
+                              updateInteractionExtraSettings(
+                                { notifyOnCreatorLikes: e.target.checked },
+                                'Prioridad de comentarios verificados actualizada.'
+                              )
+                            }
+                            className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                          />
+                        </label>
+
+                        <div className="pt-3 space-y-2.5">
+                          <label className="flex items-center justify-between gap-4 cursor-pointer">
+                            <div>
+                              <span className="font-bold text-slate-900 block">Mostrar mensaje fijado de bienvenida en comentarios</span>
+                              <span className="text-[10px] text-slate-500">Se muestra en la parte superior del cajón de comentarios para orientar a tu audiencia.</span>
+                            </div>
+                            <input
+                              type="checkbox"
+                              checked={interactionExtraSettings.autoReplyGreetingEnabled}
+                              onChange={(e) =>
+                                updateInteractionExtraSettings(
+                                  { autoReplyGreetingEnabled: e.target.checked },
+                                  e.target.checked ? 'Mensaje fijado activado.' : 'Mensaje fijado desactivado.'
+                                )
+                              }
+                              className="w-4 h-4 accent-pink-600 cursor-pointer shrink-0"
+                            />
+                          </label>
+
+                          {interactionExtraSettings.autoReplyGreetingEnabled && (
+                            <div className="space-y-1.5">
+                              <textarea
+                                rows={2}
+                                maxLength={180}
+                                value={interactionExtraSettings.autoReplyGreetingText}
+                                onChange={(e) =>
+                                  updateInteractionExtraSettings({ autoReplyGreetingText: e.target.value })
+                                }
+                                placeholder="Escribe el mensaje fijado para tus visitantes..."
+                                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-pink-500 focus:bg-white transition"
+                              />
+                              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                                <span>Visible para quienes puedan comentar en tu perfil</span>
+                                <span className="tabular-nums font-mono">
+                                  {(interactionExtraSettings.autoReplyGreetingText || '').length}/180
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Barra de acciones final */}
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={handleResetCommentSettings}
+                          className="custom-bg px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 text-xs font-bold cursor-pointer transition whitespace-nowrap shrink-0"
+                        >
+                          Restablecer valores recomendados
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            triggerSettingsToast('Todos los ajustes de Comentarios han sido guardados correctamente.')
+                          }
+                          className="custom-bg px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold cursor-pointer shadow-xs transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Guardar ajustes de comentarios</span>
+                        </button>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {activeSettingsTab === 'sharing' && (
                   <div className="space-y-5 animate-fade-in text-xs text-slate-700">
