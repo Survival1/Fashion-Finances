@@ -42,6 +42,12 @@ import {
   setFollowStateFromProfile,
   FollowedUser
 } from '../utils/followingService';
+import {
+  computePatrocinadosTotalCommissions,
+  PATROCINADOS_UPDATED_EVENT,
+  readStoredPatrocinados
+} from '../utils/patrocinadosSync';
+import { useSyncedParticipatedProjects } from '../utils/participatedProjects';
 import CorporateHiringPortalModal from './CorporateHiringPortalModal';
 import VideoShareModal, { ShareableVideoInfo } from './VideoShareModal';
 import {
@@ -141,11 +147,10 @@ import { SoundTrackSheetModal, SoundVideoReference } from './SoundTrackSheetModa
 import FoundingModelBadge from './FoundingModelBadge';
 import { FounderPosition } from '../types/founders';
 import {
-  CASTING_VOTES_SYNC_EVENT,
-  fetchSyncedCastingVotesFromServer,
-  getAccumulatedLikesForUser,
-  SyncedCastingVoteEntry
+  buildParaTiVoteEntry,
+  upsertSyncedCastingVotes
 } from '../utils/castingVotesSync';
+import { useSyncedAccumulatedLikes } from '../utils/likesCounter';
 
 interface FBComment {
   id: string;
@@ -1566,52 +1571,11 @@ export default function ModelFacebookProfile({
     });
   }, [userProfile.role, userProfile.username, userProfile.name, currentModel, models]);
 
-  // Synchronized likes accumulated in Para Ti (Fashion Feed) + Canales en Vivo (LIVE)
-  const [castingLikesSummary, setCastingLikesSummary] = useState<{
-    paraTiLikes: number;
-    liveLikes: number;
-    totalLikes: number;
-  }>(() => getAccumulatedLikesForUser({ username: userProfile.username, name: userProfile.name }));
-
-  useEffect(() => {
-    const identity = { username: userProfile.username, name: userProfile.name };
-    const refreshLocal = (entries?: SyncedCastingVoteEntry[]) => {
-      setCastingLikesSummary(getAccumulatedLikesForUser(identity, entries));
-    };
-
-    refreshLocal();
-    fetchSyncedCastingVotesFromServer()
-      .then((entries) => refreshLocal(entries))
-      .catch(() => {});
-
-    const onSyncEvent = (ev: Event) => {
-      const detail = (ev as CustomEvent).detail;
-      refreshLocal(Array.isArray(detail) ? detail : undefined);
-    };
-    const onStorageChange = (ev: StorageEvent) => {
-      if (
-        !ev.key ||
-        ev.key === 'ff_synced_casting_votes_v1' ||
-        ev.key === 'coll_casting_live_likes_map' ||
-        ev.key === 'coll_hero_video_liked' ||
-        ev.key === 'ff_hero_live_likes_count' ||
-        ev.key === 'ff_live_channels_likes_map' ||
-        ev.key === 'coll_casting_live_videos' ||
-        ev.key === 'last_published_video'
-      ) {
-        refreshLocal();
-      }
-    };
-
-    window.addEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
-    window.addEventListener('ranking_likes_updated', onSyncEvent);
-    window.addEventListener('storage', onStorageChange);
-    return () => {
-      window.removeEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
-      window.removeEventListener('ranking_likes_updated', onSyncEvent);
-      window.removeEventListener('storage', onStorageChange);
-    };
-  }, [userProfile.username, userProfile.name]);
+  // Synchronized likes accumulated across Para Ti (Fashion Feed), Canales en Vivo (LIVE), and Profile videos
+  const castingLikesSummary = useSyncedAccumulatedLikes({
+    username: userProfile.username,
+    name: userProfile.name
+  });
 
   // Check if profile is verified by uploading a video in the ranking video drawer
   const checkIsProfileVerified = useCallback(() => {
@@ -1900,18 +1864,63 @@ export default function ModelFacebookProfile({
     const handleSyncFriends = () => {
       setSyncedFriendsList(getFriendsFromStorage(userProfile));
     };
+    const handleStorageFriends = (e: StorageEvent) => {
+      if (e.key === 'coll_friends' || e.key === 'ff_accepted_extra_friends') {
+        handleSyncFriends();
+      }
+    };
     handleSyncFriends();
     window.addEventListener('sync-friends-list', handleSyncFriends);
     window.addEventListener('sync-friend-requests', handleSyncFriends);
+    window.addEventListener('storage', handleStorageFriends);
     return () => {
       window.removeEventListener('sync-friends-list', handleSyncFriends);
       window.removeEventListener('sync-friend-requests', handleSyncFriends);
+      window.removeEventListener('storage', handleStorageFriends);
     };
   }, [userProfile]);
 
   const socialFriendsList = useMemo(() => {
-    return syncedFriendsList;
+    const seen = new Set<string>();
+    const list: FriendUser[] = [];
+    for (const item of syncedFriendsList) {
+      if (!item) continue;
+      const key = (item.username || item.id || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+    return list;
   }, [syncedFriendsList]);
+
+  const [profilePatrocinadosTick, setProfilePatrocinadosTick] = useState(0);
+  useEffect(() => {
+    const refreshPatrocinados = () => setProfilePatrocinadosTick((t) => t + 1);
+    window.addEventListener(PATROCINADOS_UPDATED_EVENT, refreshPatrocinados);
+    window.addEventListener('storage', refreshPatrocinados);
+    return () => {
+      window.removeEventListener(PATROCINADOS_UPDATED_EVENT, refreshPatrocinados);
+      window.removeEventListener('storage', refreshPatrocinados);
+    };
+  }, []);
+
+  const syncedProfilePatrocinados = useMemo(() => {
+    if (userProfile.role === 'visitor') return [];
+    return readStoredPatrocinados();
+  }, [userProfile.role, profilePatrocinadosTick]);
+
+  const syncedProfileCommissions = useMemo(() => {
+    if (userProfile.role === 'visitor') return 0;
+    if (isOwnProfile && syncedProfilePatrocinados.length > 0) {
+      return computePatrocinadosTotalCommissions(syncedProfilePatrocinados);
+    }
+    return userProfile.totalCommissions || 0;
+  }, [isOwnProfile, userProfile.role, userProfile.totalCommissions, syncedProfilePatrocinados]);
+
+  const { effectiveTotalInvested: syncedProfileInvested } = useSyncedParticipatedProjects(
+    userProfile.totalInvested,
+    userProfile.role === 'visitor'
+  );
 
   const readStoredFollowers = (): any[] | null => {
     try {
@@ -3615,19 +3624,49 @@ export default function ModelFacebookProfile({
 
   const handleToggleLikeSavedVideo = (videoId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    let updatedVideo: any = null;
     const next = savedVideos.map((v: any) => {
       if (v.id === videoId) {
         const isLiked = !v.isLiked;
-        return {
+        const baseLikes = typeof v.likes === 'number' ? v.likes : Number(v.likes) || 0;
+        const nextLikes = isLiked ? baseLikes + 1 : Math.max(0, baseLikes - 1);
+        updatedVideo = {
           ...v,
           isLiked,
-          likes: isLiked ? (v.likes || 423) + 1 : Math.max(0, (v.likes || 423) - 1)
+          likes: nextLikes
         };
+        return updatedVideo;
       }
       return v;
     });
     setSavedVideos(next);
     localStorage.setItem(`saved_videos_${userProfile.id}`, JSON.stringify(next));
+    if (updatedVideo) {
+      try {
+        const rawMap = localStorage.getItem('coll_casting_live_likes_map');
+        const likesMap = rawMap ? JSON.parse(rawMap) : {};
+        likesMap[updatedVideo.id] = {
+          count: Number(updatedVideo.likes) || 0,
+          userLiked: Boolean(updatedVideo.isLiked)
+        };
+        localStorage.setItem('coll_casting_live_likes_map', JSON.stringify(likesMap));
+      } catch {}
+      void upsertSyncedCastingVotes([
+        buildParaTiVoteEntry(
+          {
+            id: updatedVideo.id,
+            username: updatedVideo.username || userProfile.username,
+            name: updatedVideo.name || userProfile.name,
+            avatar: updatedVideo.avatar || userProfile.avatar,
+            title: updatedVideo.title,
+            description: updatedVideo.description,
+            videoCategory: updatedVideo.videoCategory || updatedVideo.category,
+            likes: updatedVideo.likes
+          },
+          updatedVideo.likes
+        )
+      ]);
+    }
     window.dispatchEvent(new Event('ranking_likes_updated'));
   };
 
@@ -4053,7 +4092,7 @@ export default function ModelFacebookProfile({
     if (c.includes('reel')) return 'Reels';
     if (c.includes('runway') || c.includes('model')) return 'Modelos';
     if (c.includes('backstage')) return 'BackStage';
-    if (c.includes('jewel') || c.includes('invest')) return 'Investors';
+    if (c.includes('jewel') || c.includes('invest') || c.includes('joyer')) return 'Investors';
     if (c.includes('catwalk') || c.includes('casting')) return 'Casting';
     if (c.includes('luxur') || c.includes('lujo')) return 'Luxury';
     if (c.includes('interview') || c.includes('entrevist')) return 'Interview';
@@ -7655,7 +7694,9 @@ export default function ModelFacebookProfile({
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Referidos Activos</span>
                         <div className="flex items-center justify-center gap-1 mt-0.5">
                           <Users className="w-3.5 h-3.5 text-indigo-500" />
-                          <strong className="text-slate-800 text-sm font-mono">{currentModel?.referidosCount ?? 0}</strong>
+                          <strong className="text-slate-800 text-sm font-mono tabular-nums">
+                            {isOwnProfile ? syncedProfilePatrocinados.length : (currentModel?.referidosCount ?? 0)}
+                          </strong>
                         </div>
                       </div>
 
@@ -7666,7 +7707,7 @@ export default function ModelFacebookProfile({
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Likes Acumulados</span>
                         <div className="flex items-center justify-center gap-1 mt-0.5">
                           <Heart className="w-3.5 h-3.5 text-[#ff2d85] fill-[#ff2d85]" />
-                          <strong className="text-slate-800 text-sm font-mono">
+                          <strong className="text-slate-800 text-sm font-mono tabular-nums">
                             {castingLikesSummary.totalLikes.toLocaleString('es-ES')}
                           </strong>
                         </div>
@@ -7677,7 +7718,7 @@ export default function ModelFacebookProfile({
 
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Comisiones Ganadas</span>
-                        <strong className="text-emerald-600 text-sm font-mono block mt-0.5">+{userProfile.totalCommissions.toFixed(2)}€</strong>
+                        <strong className="text-emerald-600 text-sm font-mono block mt-0.5 tabular-nums">+{syncedProfileCommissions.toFixed(2)}€</strong>
                       </div>
 
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
@@ -7689,7 +7730,7 @@ export default function ModelFacebookProfile({
                     <>
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Mi Balance</span>
-                        <strong className="text-indigo-600 text-sm font-mono block mt-0.5">{userProfile.balance.toFixed(2)}€</strong>
+                        <strong className="text-indigo-600 text-sm font-mono block mt-0.5 tabular-nums">{userProfile.balance.toFixed(2)}€</strong>
                       </div>
 
                       {isModelProfile ? (
@@ -7700,7 +7741,7 @@ export default function ModelFacebookProfile({
                           <span className="text-[10px] text-slate-400 font-bold uppercase block">Likes Acumulados</span>
                           <div className="flex items-center justify-center gap-1 mt-0.5">
                             <Heart className="w-3.5 h-3.5 text-[#ff2d85] fill-[#ff2d85]" />
-                            <strong className="text-slate-800 text-sm font-mono">
+                            <strong className="text-slate-800 text-sm font-mono tabular-nums">
                               {castingLikesSummary.totalLikes.toLocaleString('es-ES')}
                             </strong>
                           </div>
@@ -7709,20 +7750,25 @@ export default function ModelFacebookProfile({
                           </span>
                         </div>
                       ) : (
-                        <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">Inversión Total</span>
-                          <strong className="text-emerald-600 text-sm font-mono block mt-0.5">{userProfile.totalInvested.toFixed(2)}€</strong>
+                        <div
+                          className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center"
+                          title="Sincronizado en tiempo real con Inversión Rondas"
+                        >
+                          <span className="text-[10px] text-slate-400 font-bold uppercase block">Inversión en rondas</span>
+                          <strong className="text-emerald-600 text-sm font-mono block mt-0.5 tabular-nums">
+                            {(isOwnProfile ? syncedProfileInvested : (Number(userProfile.totalInvested) || 0)).toFixed(2)}€
+                          </strong>
                         </div>
                       )}
 
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Ganancias Totales</span>
-                        <strong className="text-slate-800 text-sm font-mono block mt-0.5">{userProfile.totalEarnings.toFixed(2)}€</strong>
+                        <strong className="text-slate-800 text-sm font-mono block mt-0.5 tabular-nums">{userProfile.totalEarnings.toFixed(2)}€</strong>
                       </div>
 
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                         <span className="text-[10px] text-slate-400 font-bold uppercase block">Comisiones Recibidas</span>
-                        <strong className="text-[#ff2d85] text-sm font-mono block mt-0.5">+{userProfile.totalCommissions.toFixed(2)}€</strong>
+                        <strong className="text-[#ff2d85] text-sm font-mono block mt-0.5 tabular-nums">+{syncedProfileCommissions.toFixed(2)}€</strong>
                       </div>
                     </>
                   )}
@@ -10320,16 +10366,31 @@ export default function ModelFacebookProfile({
                     }
 
                     if (activeGalleryTab === 'saved_videos') {
+                      const normalizeVideoCatKey = (raw: string) => {
+                        const c = (raw || '').toLowerCase().trim();
+                        if (!c) return '';
+                        if (c === 'todos') return 'todos';
+                        if (c.includes('jewel') || c.includes('invest') || c.includes('joyer')) return 'jewellery';
+                        if (c.includes('runway') || c.includes('model')) return 'runway';
+                        if (c.includes('backstage') || c.includes('back stage')) return 'backstage';
+                        if (c.includes('casting') || c.includes('catwalk')) return 'casting';
+                        if (c.includes('finanz')) return 'finanzas';
+                        if (c.includes('fash')) return 'fashion';
+                        if (c.includes('fitn')) return 'fitnes';
+                        if (c.includes('beauty') || c.includes('belleza')) return 'beauty';
+                        if (c.includes('influenc')) return 'influencer';
+                        if (c.includes('luxur') || c.includes('lujo')) return 'luxury';
+                        if (c.includes('interview') || c.includes('entrevist')) return 'interview';
+                        return c;
+                      };
+
                       const rawFiltered = savedVideos.filter((vid: any) => {
-                        const vidCat = (vid.videoCategory || '').toLowerCase();
-                        const filterCat = (savedVideoCategoryFilter || '').toLowerCase();
-                        if (filterCat === 'todos') {
+                        const filterKey = normalizeVideoCatKey(savedVideoCategoryFilter || 'todos');
+                        if (filterKey === 'todos') {
                           return true;
                         }
-                        if (filterCat === 'modelos' || filterCat === 'runway') {
-                          return vidCat === 'modelos' || vidCat === 'runway';
-                        }
-                        return vidCat === filterCat;
+                        const vidKey = normalizeVideoCatKey(vid.videoCategory || vid.category || '');
+                        return vidKey === filterKey;
                       });
 
                       const filteredSavedVideos: any[] = [];
@@ -10387,7 +10448,17 @@ export default function ModelFacebookProfile({
                               <p className="text-xs font-black text-slate-700">
                                 {savedVideoCategoryFilter === 'Todos'
                                   ? 'No tienes vídeos publicados'
-                                  : `No hay vídeos publicados en la categoría ${savedVideoCategoryFilter === 'Catwalk' ? 'Catwalks' : savedVideoCategoryFilter}`}
+                                  : `No hay vídeos publicados en la categoría ${
+                                      savedVideoCategoryFilter === 'Investors'
+                                        ? 'Jewellery'
+                                        : savedVideoCategoryFilter === 'Modelos'
+                                          ? 'Runway'
+                                          : savedVideoCategoryFilter === 'BackStage'
+                                            ? 'Backstage'
+                                            : savedVideoCategoryFilter === 'Catwalk'
+                                              ? 'Casting'
+                                              : savedVideoCategoryFilter
+                                    }`}
                               </p>
                               <p className="text-[11px] text-slate-400 mt-1">
                                 {savedVideoCategoryFilter === 'Todos'

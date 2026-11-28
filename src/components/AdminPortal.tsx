@@ -53,7 +53,8 @@ import {
   History,
   MessageSquare,
   KeyRound,
-  Wallet
+  Wallet,
+  ArrowLeftRight
 } from 'lucide-react';
 import { UserSessionProfile, InvestmentSession, ProjectData, ModelProfile, ChatMessage } from '../types';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
@@ -67,6 +68,12 @@ import AdminRegisteredModelsPage from './AdminRegisteredModelsPage';
 import AdminVideosManagementPage, { AdminVideosPayload, AdminVideoStatus } from './AdminVideosManagementPage';
 import AdminChatManagementPage, { AdminChatPayload, AdminChatMessageItem } from './AdminChatManagementPage';
 import AdminManualBalancePage, { ManualBalanceAdjustmentItem } from './AdminManualBalancePage';
+import AdminTransfersPage from './AdminTransfersPage';
+import {
+  BALANCE_TRANSFERS_STORAGE_KEY,
+  BALANCE_TRANSFERS_SYNC_EVENT,
+  BalanceTransferRecord
+} from './TransferBalancePage';
 import AdminRolesPermissionsPage, {
   AdminRbacOverviewPayload,
   AdminCustomPermissionOverrides,
@@ -120,7 +127,7 @@ export default function AdminPortal({
   onManualBalanceUpdated
 }: AdminPortalProps) {
   // Navigation Modules
-  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions' | 'manual_balance'>('dashboard');
+  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions' | 'manual_balance' | 'transfers'>('dashboard');
   const [operatorRole, setOperatorRole] = useState<'admin' | 'moderator'>('admin');
   const [activeAdminAccountId, setActiveAdminAccountId] = useState<string>('adm-super-001');
   const [rbacSession, setRbacSession] = useState<{
@@ -163,6 +170,17 @@ export default function AdminPortal({
     totalDebited: number;
   }>({ totalAdjustments: 0, totalCredited: 0, totalDebited: 0 });
   const [isLoadingManualBalance, setIsLoadingManualBalance] = useState<boolean>(false);
+  const [balanceTransfers, setBalanceTransfers] = useState<BalanceTransferRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem(BALANCE_TRANSFERS_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isLoadingTransfers, setIsLoadingTransfers] = useState<boolean>(false);
 
   // The First 100 Admin State
   const [first100Data, setFirst100Data] = useState<FoundersAdminResponse | null>(null);
@@ -463,6 +481,41 @@ export default function AdminPortal({
               });
             }
           }
+        }
+
+        // Sync any local user-to-user transfers up to server and fetch full transfers history
+        let localTransfers: BalanceTransferRecord[] = [];
+        try {
+          const rawLocal = localStorage.getItem(BALANCE_TRANSFERS_STORAGE_KEY);
+          if (rawLocal) {
+            const parsedLocal = JSON.parse(rawLocal);
+            if (Array.isArray(parsedLocal)) localTransfers = parsedLocal;
+          }
+        } catch {}
+
+        if (localTransfers.length > 0) {
+          await fetch('/api/admin/transfers/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transfers: localTransfers })
+          }).catch(() => {});
+        }
+
+        const trfRes = await adminFetch('/api/admin/transfers');
+        if (trfRes.ok) {
+          const trfJson = await trfRes.json();
+          const serverTransfers: BalanceTransferRecord[] = Array.isArray(trfJson.transfers) ? trfJson.transfers : [];
+          const mergedMap = new Map<string, BalanceTransferRecord>();
+          for (const item of [...serverTransfers, ...localTransfers]) {
+            const key = String(item.id || item.referenceCode || '').trim();
+            if (key && !mergedMap.has(key)) mergedMap.set(key, item);
+          }
+          const merged = Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          if (isMounted) setBalanceTransfers(merged);
+        } else if (isMounted && localTransfers.length > 0) {
+          setBalanceTransfers(localTransfers);
         }
 
         // Fetch The First 100 admin overview
@@ -819,6 +872,92 @@ export default function AdminPortal({
   const handleOpenManualBalance = () => {
     setActiveModule('manual_balance');
     fetchManualBalanceHistory();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Independent module fetch & action handlers: TRANSFERENCIAS DE SALDO
+  const fetchTransfersHistory = async () => {
+    setIsLoadingTransfers(true);
+    try {
+      let localTransfers: BalanceTransferRecord[] = [];
+      try {
+        const rawLocal = localStorage.getItem(BALANCE_TRANSFERS_STORAGE_KEY);
+        if (rawLocal) {
+          const parsedLocal = JSON.parse(rawLocal);
+          if (Array.isArray(parsedLocal)) localTransfers = parsedLocal;
+        }
+      } catch {}
+
+      if (localTransfers.length > 0) {
+        await fetch('/api/admin/transfers/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transfers: localTransfers })
+        }).catch(() => {});
+      }
+
+      const [uRes, trfRes] = await Promise.all([
+        adminFetch('/api/admin/users'),
+        adminFetch('/api/admin/transfers')
+      ]);
+
+      if (uRes.ok) {
+        const uData = await uRes.json();
+        if (Array.isArray(uData)) setUsersList(uData);
+      }
+
+      const serverTransfers: BalanceTransferRecord[] = trfRes.ok
+        ? (await trfRes.json().then((j) => (Array.isArray(j.transfers) ? j.transfers : [])).catch(() => []))
+        : [];
+
+      const mergedMap = new Map<string, BalanceTransferRecord>();
+      for (const item of [...serverTransfers, ...localTransfers]) {
+        const key = String(item.id || item.referenceCode || '').trim();
+        if (key && !mergedMap.has(key)) mergedMap.set(key, item);
+      }
+      const merged = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+      setBalanceTransfers(merged);
+    } catch {
+      setStatusMessage({ text: 'Error de conexión al cargar las transferencias de saldo.', type: 'error' });
+    } finally {
+      setIsLoadingTransfers(false);
+    }
+  };
+
+  useEffect(() => {
+    const handleSync = () => {
+      try {
+        const rawLocal = localStorage.getItem(BALANCE_TRANSFERS_STORAGE_KEY);
+        const localTransfers: BalanceTransferRecord[] = rawLocal ? JSON.parse(rawLocal) : [];
+        if (!Array.isArray(localTransfers)) return;
+        setBalanceTransfers((prev) => {
+          const mergedMap = new Map<string, BalanceTransferRecord>();
+          for (const item of [...localTransfers, ...prev]) {
+            const key = String(item.id || item.referenceCode || '').trim();
+            if (key && !mergedMap.has(key)) mergedMap.set(key, item);
+          }
+          return Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        });
+      } catch {}
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === BALANCE_TRANSFERS_STORAGE_KEY) handleSync();
+    };
+    window.addEventListener(BALANCE_TRANSFERS_SYNC_EVENT, handleSync);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(BALANCE_TRANSFERS_SYNC_EVENT, handleSync);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  const handleOpenTransfers = () => {
+    setActiveModule('transfers');
+    fetchTransfersHistory();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -2032,6 +2171,32 @@ export default function AdminPortal({
                   <Lock className="w-2.5 h-2.5" />
                 ) : (
                   manualBalanceStats.totalAdjustments
+                )}
+              </span>
+            </button>
+
+            {/* 14. Transferencias (Buscador de usuarios y auditoría de transferencias de saldo) */}
+            <button
+              type="button"
+              onClick={handleOpenTransfers}
+              id="btn-admin-sidebar-transferencias"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'transfers'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <ArrowLeftRight className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Transferencias</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1 ${
+                activeModule === 'transfers' ? 'bg-white/20 text-white' : 'bg-pink-50 text-rose-700'
+              }`}>
+                {!hasModuleReadAccess('payments') ? (
+                  <Lock className="w-2.5 h-2.5" />
+                ) : (
+                  balanceTransfers.length
                 )}
               </span>
             </button>
@@ -3804,6 +3969,30 @@ export default function AdminPortal({
                 )}
                 onRefresh={fetchManualBalanceHistory}
                 onApplyBalance={handleApplyManualBalance}
+              />
+            )
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 16. MÓDULO INDEPENDIENTE: TRANSFERENCIAS DE SALDO ENTRE USUARIOS */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'transfers' && (
+            !hasModuleReadAccess('payments') ? (
+              <div className="bg-white rounded-3xl border border-pink-100/90 p-10 text-center shadow-xs space-y-3">
+                <span className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                  <Lock className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-black text-slate-900">Acceso restringido a Transferencias</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Tu rol actual ({rbacSession?.activeAccount?.roleName || 'Operador'}) no dispone de permisos en el módulo de Pagos para consultar las transferencias de saldo entre usuarios.
+                </p>
+              </div>
+            ) : (
+              <AdminTransfersPage
+                users={usersList}
+                transfers={balanceTransfers}
+                isLoading={isLoadingTransfers}
+                onRefresh={fetchTransfersHistory}
               />
             )
           )}

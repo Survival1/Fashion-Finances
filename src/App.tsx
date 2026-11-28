@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.5
  */
 
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import { ModelProfile, UserSessionProfile, InvestmentSession, ProjectData, ChatMessage, FinancialMovement, HistoryWonRecord } from './types';
 import { seedInitialData, generateTop100Ranking, RankingModel } from './utils/seedData';
@@ -18,16 +18,18 @@ import {
   resetClientLoginThrottle,
   secureFetch,
 } from './utils/securityProtection';
-import ModelGrid from './components/ModelGrid';
-import DashboardStats from './components/DashboardStats';
-import SessionSimulator from './components/SessionSimulator';
-import ProjectForm from './components/ProjectForm';
-import DirectMessageChat from './components/DirectMessageChat';
+const ModelGrid = lazy(() => import('./components/ModelGrid'));
+const DashboardStats = lazy(() => import('./components/DashboardStats'));
+const SessionSimulator = lazy(() => import('./components/SessionSimulator'));
+const ProjectForm = lazy(() => import('./components/ProjectForm'));
+const DirectMessageChat = lazy(() => import('./components/DirectMessageChat'));
 import ContactForm from './components/ContactForm';
-import ContactPage from './components/ContactPage';
+const ContactPage = lazy(() => import('./components/ContactPage'));
 import ModelFacebookProfile, { ProfileIntroAndSponsors } from './components/ModelFacebookProfile';
 import HeartRainOverlay from './components/HeartRainOverlay';
-import PatrocinadosView, { Patrocinado } from './components/PatrocinadosView';
+import type { Patrocinado } from './components/PatrocinadosView';
+const PatrocinadosView = lazy(() => import('./components/PatrocinadosView'));
+const TransferBalancePage = lazy(() => import('./components/TransferBalancePage'));
 import {
   computePatrocinadosTotalCommissions,
   addMonthlyExtraIncome,
@@ -35,24 +37,24 @@ import {
   readStoredPatrocinados,
 } from './utils/patrocinadosSync';
 import { notifyUserGiftsVaultUpdated } from './utils/userGiftsVaultSync';
-import SavedProjectsManager from './components/SavedProjectsManager';
-import CastingLiveSection from './components/CastingLiveSection';
-import HashtagDetailPage from './components/HashtagDetailPage';
+const SavedProjectsManager = lazy(() => import('./components/SavedProjectsManager'));
+const CastingLiveSection = lazy(() => import('./components/CastingLiveSection'));
+const HashtagDetailPage = lazy(() => import('./components/HashtagDetailPage'));
 import LandingPage from './components/LandingPage';
-import VictoriaSecretRanking from './components/VictoriaSecretRanking';
+const VictoriaSecretRanking = lazy(() => import('./components/VictoriaSecretRanking'));
 import FashionsFinanceLogo from './components/FashionsFinanceLogo';
 import FashionRankingSlider from './components/FashionRankingSlider';
 import GlobalMobileImageLightbox from './components/GlobalMobileImageLightbox';
 import MobileNavigationMenu from './components/MobileNavigationMenu';
 import { ModelFullscreenExpandedView } from './components/ModelFullscreenExpandedView';
-import AdminPortal from './components/AdminPortal';
+const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import NotificationCenterModal, {
   isSelfSenderNotification,
   isNotificationForDifferentRecipient,
   isDisallowedBrandCommissionNotification
 } from './components/NotificationCenterModal';
 import RegisterModal from './components/RegisterModal';
-import TheFirst100Page from './components/TheFirst100Page';
+const TheFirst100Page = lazy(() => import('./components/TheFirst100Page'));
 import { FounderPosition } from './types/founders';
 import LanguageTranslatorDropdown from './components/LanguageTranslatorDropdown';
 import {
@@ -112,13 +114,17 @@ import {
   Bell,
   Send,
   Check,
-  Mail
+  Mail,
+  Menu,
+  ArrowLeftRight
 } from 'lucide-react';
 import { getFollowedUsersFromStorage, DEFAULT_FOLLOWED_USERS } from './utils/followingService';
 import {
   getFriendsFromStorage,
   saveFriendsToStorage,
   DEFAULT_FRIENDS,
+  ensureErnestoSimulatedFriends,
+  isErnestoUser,
   isPendingFriendRequestForUser,
   isSameSocialIdentity
 } from './utils/friendsService';
@@ -583,8 +589,15 @@ export default function App() {
   const appRootScrollRef = useRef<HTMLDivElement>(null);
 
   // --- UI/Navigation State Hooks ---
-  const [activeTab, setActiveTabTab] = useState<'home' | 'finance' | 'sessions' | 'create_project' | 'chat' | 'profile' | 'patrocinados' | 'saved_projects' | 'casting_live' | 'menu' | 'admin' | 'hashtag' | 'first_100' | 'contact'>('profile');
+  const [activeTab, setActiveTabTab] = useState<'home' | 'finance' | 'sessions' | 'create_project' | 'chat' | 'profile' | 'patrocinados' | 'transfer_balance' | 'saved_projects' | 'casting_live' | 'menu' | 'admin' | 'hashtag' | 'first_100' | 'contact'>('profile');
+  const [hasMountedCastingLive, setHasMountedCastingLive] = useState(false);
   const [foundersPositions, setFoundersPositions] = useState<FounderPosition[]>([]);
+
+  useEffect(() => {
+    if (activeTab === 'casting_live' && !hasMountedCastingLive) {
+      setHasMountedCastingLive(true);
+    }
+  }, [activeTab, hasMountedCastingLive]);
 
   // Load Founders ("The First 100") live positions & verify Stripe return sessions
   useEffect(() => {
@@ -987,6 +1000,15 @@ export default function App() {
     return getFriendsFromStorage();
   });
 
+  useEffect(() => {
+    if (isErnestoUser(userProfile)) {
+      const seeded = ensureErnestoSimulatedFriends(userProfile);
+      if (seeded) {
+        setFriendsList(seeded);
+      }
+    }
+  }, [userProfile?.id, userProfile?.username]);
+
   const [followersList, setFollowersList] = useState<any[]>(() => {
     try {
       const raw = localStorage.getItem('coll_followers');
@@ -1216,44 +1238,65 @@ export default function App() {
     );
   }, [investorSentRequests, userProfile]);
 
-  // Filter social lists to never include the logged-in user
+  // Filter & deduplicate social lists identically to ModelFacebookProfile (never include the logged-in user)
   const displayedFriends = useMemo(() => {
-    return friendsList.filter(item => {
-      if (!item) return false;
-      const isSelf = 
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const item of friendsList) {
+      if (!item) continue;
+      const isSelf =
         (userProfile?.id && item.id && userProfile.id.toLowerCase() === item.id.toLowerCase()) ||
         (userProfile?.name && item.name && userProfile.name.toLowerCase() === item.name.toLowerCase()) ||
         (userProfile?.username && item.username && userProfile.username.toLowerCase() === item.username.toLowerCase()) ||
-        ((userProfile?.name?.toLowerCase().includes('adriana') || userProfile?.username?.toLowerCase().includes('adrianalima')) && 
-         (item.name?.toLowerCase().includes('adriana') || item.username?.toLowerCase().includes('adrianalima') || item.id === 'friend-1'));
-      return !isSelf;
-    });
+        ((userProfile?.name?.toLowerCase().includes('adriana') || userProfile?.username?.toLowerCase().includes('adrianalima')) &&
+          (item.name?.toLowerCase().includes('adriana') || item.username?.toLowerCase().includes('adrianalima') || item.id === 'friend-1'));
+      if (isSelf) continue;
+      const key = (item.username || item.id || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+    return list;
   }, [friendsList, userProfile?.id, userProfile?.name, userProfile?.username]);
 
   const displayedFollowers = useMemo(() => {
-    return followersList.filter(item => {
-      if (!item) return false;
-      const isSelf = 
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const item of followersList) {
+      if (!item) continue;
+      const isSelf =
         (userProfile?.id && item.id && userProfile.id.toLowerCase() === item.id.toLowerCase()) ||
         (userProfile?.name && item.name && userProfile.name.toLowerCase() === item.name.toLowerCase()) ||
         (userProfile?.username && item.username && userProfile.username.toLowerCase() === item.username.toLowerCase()) ||
-        ((userProfile?.name?.toLowerCase().includes('adriana') || userProfile?.username?.toLowerCase().includes('adrianalima')) && 
-         (item.name?.toLowerCase().includes('adriana') || item.username?.toLowerCase().includes('adrianalima') || item.id === 'fol-1'));
-      return !isSelf;
-    });
+        ((userProfile?.name?.toLowerCase().includes('adriana') || userProfile?.username?.toLowerCase().includes('adrianalima')) &&
+          (item.name?.toLowerCase().includes('adriana') || item.username?.toLowerCase().includes('adrianalima') || item.id === 'fol-1'));
+      if (isSelf) continue;
+      const key = (item.username || item.id || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+    return list;
   }, [followersList, userProfile?.id, userProfile?.name, userProfile?.username]);
 
   const displayedFollowing = useMemo(() => {
-    return followingList.filter(item => {
-      if (!item) return false;
-      const isSelf = 
+    const seen = new Set<string>();
+    const list: any[] = [];
+    for (const item of followingList) {
+      if (!item) continue;
+      const isSelf =
         (userProfile?.id && item.id && userProfile.id.toLowerCase() === item.id.toLowerCase()) ||
         (userProfile?.name && item.name && userProfile.name.toLowerCase() === item.name.toLowerCase()) ||
         (userProfile?.username && item.username && userProfile.username.toLowerCase() === item.username.toLowerCase()) ||
-        ((userProfile?.name?.toLowerCase().includes('adriana') || userProfile?.username?.toLowerCase().includes('adrianalima')) && 
-         (item.name?.toLowerCase().includes('adriana') || item.username?.toLowerCase().includes('adrianalima') || item.id === 'fol-1'));
-      return !isSelf;
-    });
+        ((userProfile?.name?.toLowerCase().includes('adriana') || userProfile?.username?.toLowerCase().includes('adrianalima')) &&
+          (item.name?.toLowerCase().includes('adriana') || item.username?.toLowerCase().includes('adrianalima') || item.id === 'fol-1'));
+      if (isSelf) continue;
+      const key = (item.username || item.id || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      list.push(item);
+    }
+    return list;
   }, [followingList, userProfile?.id, userProfile?.name, userProfile?.username]);
 
   // 👥 Sincronización en tiempo real de seguidos (z.png) entre componentes
@@ -1313,22 +1356,46 @@ export default function App() {
         }
       } catch (_) {}
     };
+    const handleFollowersSync = (e: any) => {
+      const list = e?.detail;
+      if (Array.isArray(list)) {
+        setFollowersList(list);
+      } else {
+        try {
+          const raw = localStorage.getItem('coll_followers');
+          if (raw !== null) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) setFollowersList(parsed);
+          }
+        } catch (_) {}
+      }
+    };
+    const handleOpenFollowersTab = () => {
+      setActiveSocialModalInvestor('followers');
+    };
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'coll_friends' || e.key === 'ff_accepted_extra_friends') {
         setFriendsList(getFriendsFromStorage());
+      }
+      if (e.key === 'coll_followers') {
+        handleFollowersSync(undefined);
       }
       if (e.key === 'ff_pending_received_requests' || e.key === 'ff_sent_friend_requests') {
         handleFriendRequestsSync();
       }
     };
     window.addEventListener('sync-friends-list', handleFriendsSync);
+    window.addEventListener('sync-followers-list', handleFollowersSync);
     window.addEventListener('sync-friend-requests', handleFriendRequestsSync);
     window.addEventListener('open-friends-modal-tab', handleOpenTab);
+    window.addEventListener('open-followers-modal-tab', handleOpenFollowersTab);
     window.addEventListener('storage', handleStorage);
     return () => {
       window.removeEventListener('sync-friends-list', handleFriendsSync);
+      window.removeEventListener('sync-followers-list', handleFollowersSync);
       window.removeEventListener('sync-friend-requests', handleFriendRequestsSync);
       window.removeEventListener('open-friends-modal-tab', handleOpenTab);
+      window.removeEventListener('open-followers-modal-tab', handleOpenFollowersTab);
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
@@ -1886,6 +1953,24 @@ export default function App() {
     );
   }, [activeTab, selectedModelForView, userProfile]);
 
+  // Determinar si la cuenta conectada pertenece a Adriana Lima
+  const isAdrianaLimaAccount = useMemo(() => {
+    if (!userProfile) return false;
+    const name = (userProfile.name || '').toLowerCase().trim();
+    const username = (userProfile.username || '').toLowerCase().trim().replace(/^@/, '');
+    const id = (userProfile.id || '').toLowerCase().trim();
+    return (
+      name === 'adriana lima' ||
+      name === 'adriana lim' ||
+      name.includes('adriana') ||
+      username === 'adrianalima_w1' ||
+      username === 'adrianalima' ||
+      id === 'topf-1' ||
+      id === 'friend-1' ||
+      id === 'model-1'
+    );
+  }, [userProfile]);
+
   // Save changes to localStorage helper
   const saveStateToLocalStorage = (
     nextModels: ModelProfile[],
@@ -2241,6 +2326,12 @@ export default function App() {
       messages,
       movementsRef.current,
       historyWonLogRef.current
+    );
+
+    window.dispatchEvent(
+      new CustomEvent('participated-projects-sync', {
+        detail: { totalInvested: Number(nextProfile.totalInvested) || 0 }
+      })
     );
   };
 
@@ -3039,7 +3130,9 @@ export default function App() {
       setEditShareTelefono(ernestoProfile.shareTelefono !== false);
       setEditShareEmail(ernestoProfile.shareEmail !== false);
 
-      saveStateToLocalStorage(models, ernestoProfile, projects, sessions, messages, movements);
+      const ernestoFriends = ensureErnestoSimulatedFriends(ernestoProfile) || friendsList;
+      setFriendsList(ernestoFriends);
+      saveStateToLocalStorage(models, ernestoProfile, projects, sessions, messages, movements, historyWonLog, ernestoFriends);
       setActiveTabTab('profile');
       alert('Iniciada la cuenta de Ernesto vs (Inversor). Tienes 1500.00€ de saldo para unirte a mesas de inversión, apoyar al ranking y subir proyectos.');
     } else if (role === 'visitor') {
@@ -4051,64 +4144,74 @@ export default function App() {
   // Find user's active sponsor info for display
   const userSponsor = models.find(m => m.id === userProfile.patrocinadorId);
 
+  const lazyViewFallback = (
+    <div className="w-full min-h-[260px] flex flex-col items-center justify-center gap-3 py-16 text-slate-500">
+      <div className="w-9 h-9 rounded-xl border-2 border-pink-200 border-t-[#ff2d85] animate-spin" />
+      <span className="text-[11px] font-bold uppercase tracking-widest text-slate-500">Cargando...</span>
+    </div>
+  );
+
   // 🛡️ FULL-SUITE ADMINISTRATOR PAGE
   if (activeTab === 'admin') {
     return (
-      <AdminPortal
-        currentUser={userProfile}
-        onExitAdmin={() => setActiveTabTab(previousTab && previousTab !== 'admin' ? previousTab : 'home')}
-        onNavigateToTab={(tab) => setActiveTabTab(tab)}
-        sessions={sessions}
-        models={models}
-        projects={projects}
-        messages={messages}
-        onManualBalanceUpdated={({ userId, username, email, newBalance, delta, reason }) => {
-          const safeBalance = Number(Math.max(0, newBalance).toFixed(2));
-          updateLocalRegisteredUsersBalance({ id: userId, username, email }, safeBalance);
+      <Suspense fallback={lazyViewFallback}>
+        <AdminPortal
+          currentUser={userProfile}
+          onExitAdmin={() => setActiveTabTab(previousTab && previousTab !== 'admin' ? previousTab : 'home')}
+          onNavigateToTab={(tab) => setActiveTabTab(tab)}
+          sessions={sessions}
+          models={models}
+          projects={projects}
+          messages={messages}
+          onManualBalanceUpdated={({ userId, username, email, newBalance, delta, reason }) => {
+            const safeBalance = Number(Math.max(0, newBalance).toFixed(2));
+            updateLocalRegisteredUsersBalance({ id: userId, username, email }, safeBalance);
 
-          if (!userProfile) return;
-          const isCurrentUserMatch = isSameUserAccount(userProfile, {
-            id: userId,
-            username,
-            email
-          });
-
-          if (!isCurrentUserMatch) return;
-
-          const nextProfile = {
-            ...userProfile,
-            balance: safeBalance
-          };
-          userProfileRef.current = nextProfile;
-          setUserProfile(nextProfile);
-
-          if (delta !== 0) {
-            handleAddMovement({
-              id: `mov-admin-bal-${Date.now()}`,
-              userId: userProfile.id,
-              type: delta >= 0 ? 'deposit' : 'withdrawal',
-              amount: Number(Math.abs(delta).toFixed(2)),
-              date: new Date().toISOString(),
-              description: `Ajuste manual de saldo (Admin): ${reason}`
+            if (!userProfile) return;
+            const isCurrentUserMatch = isSameUserAccount(userProfile, {
+              id: userId,
+              username,
+              email
             });
-          } else {
-            saveStateToLocalStorage(
-              modelsRef.current,
-              nextProfile,
-              projectsRef.current,
-              sessionsRef.current,
-              messages,
-              movementsRef.current,
-              historyWonLogRef.current
-            );
-          }
-        }}
-      />
+
+            if (!isCurrentUserMatch) return;
+
+            const nextProfile = {
+              ...userProfile,
+              balance: safeBalance
+            };
+            userProfileRef.current = nextProfile;
+            setUserProfile(nextProfile);
+
+            if (delta !== 0) {
+              handleAddMovement({
+                id: `mov-admin-bal-${Date.now()}`,
+                userId: userProfile.id,
+                type: delta >= 0 ? 'deposit' : 'withdrawal',
+                amount: Number(Math.abs(delta).toFixed(2)),
+                date: new Date().toISOString(),
+                description: `Ajuste manual de saldo (Admin): ${reason}`
+              });
+            } else {
+              saveStateToLocalStorage(
+                modelsRef.current,
+                nextProfile,
+                projectsRef.current,
+                sessionsRef.current,
+                messages,
+                movementsRef.current,
+                historyWonLogRef.current
+              );
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
-    <div ref={appRootScrollRef} className={`min-h-screen bg-slate-50 font-sans text-slate-900 flex flex-col justify-between max-w-full overflow-x-hidden ${activeTab === 'casting_live' ? 'max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:overflow-hidden max-md:min-h-0' : 'overflow-y-auto'} select-none no-scrollbar scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden`}>
+    <Suspense fallback={lazyViewFallback}>
+    <div ref={appRootScrollRef} className={`min-h-[100dvh] bg-slate-50 font-sans text-slate-900 flex flex-col justify-between max-w-full overflow-x-clip ${activeTab === 'casting_live' ? 'max-md:h-[100dvh] max-md:max-h-[100dvh] max-md:overflow-hidden max-md:min-h-0' : ''} select-none no-scrollbar scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden`}>
       <HeartRainOverlay />
       
       {showVictoriaSecretRanking && (
@@ -4118,6 +4221,7 @@ export default function App() {
           backofficeBalance={userProfile.balance}
           currentUserAvatar={userProfile.avatar}
           currentUserName={userProfile.name}
+          currentUserUsername={userProfile.username}
           onSyncBackofficeBalance={(nextBalance, movementDescription, deltaAmount) => {
             if (!userProfile) return;
             const safeNextBalance = Number(Math.max(0, nextBalance).toFixed(2));
@@ -4246,6 +4350,8 @@ export default function App() {
           })()}
           onBack={() => {
             setActiveTabTab(previousTab && previousTab !== 'first_100' ? (previousTab as any) : 'profile');
+            setRankingInitialTab('ranking');
+            setShowVictoriaSecretRanking(true);
             scrollAppToTop();
           }}
           onOpenRegister={() => setShowRegisterModal(true)}
@@ -4266,28 +4372,28 @@ export default function App() {
       ) : (
       <>
       {/* PRIMARY HEADER BRANDING (Hidden on mobile when in casting_live so the live round screen fits 100% without scrolling) */}
-      <header className={`bg-white border-b border-slate-100 py-2 sm:py-4 px-3 sm:px-6 sticky top-0 z-[100] shrink-0 shadow-sm ${activeTab === 'casting_live' ? 'max-md:hidden' : ''}`}>
-        <div className="mx-auto flex justify-between items-center transition-all max-w-[1720px] 2xl:max-w-[1920px]">
-          <div className="flex items-center gap-3">
-            <FashionsFinanceLogo mode="light" className="w-10 h-10" />
-            <div>
-              <h1 className="font-display font-semibold text-lg text-slate-950 leading-tight">Fashion Finances</h1>
-              <p className="text-[10px] text-slate-400 tracking-widest uppercase">Casting Live & Fashion Models</p>
+      <header className={`bg-white border-b border-slate-100 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:py-4 px-2.5 sm:px-6 sticky top-0 z-[100] shrink-0 shadow-sm ${activeTab === 'casting_live' ? 'max-md:hidden' : ''}`}>
+        <div className="mx-auto flex justify-between items-center gap-1.5 sm:gap-3 transition-all max-w-[1720px] 2xl:max-w-[1920px] min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
+            <FashionsFinanceLogo mode="light" className="w-9 h-9 sm:w-10 sm:h-10 shrink-0" />
+            <div className="min-w-0">
+              <h1 className="font-display font-semibold text-sm sm:text-lg text-slate-950 leading-tight truncate">Fashion Finances</h1>
+              <p className="text-[10px] text-slate-400 tracking-widest uppercase hidden sm:block">Casting Live & Fashion Models</p>
             </div>
           </div>
 
           {/* Wallet and user status trigger */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             {/* Contenedor Traductor, Notificaciones, Backoffice & Panel Admin: alineados horizontalmente */}
-            <div className="flex items-center gap-1.5 sm:gap-2.5">
+            <div className="flex items-center gap-1 sm:gap-2.5">
               {/* 🌐 TRADUCTOR DE IDIOMAS (EN / ES / FR / DE) */}
-              <LanguageTranslatorDropdown />
+              <LanguageTranslatorDropdown compact />
 
               {/* 🔔 BOTÓN DE NOTIFICACIONES JUSTO A LA IZQUIERDA DEL BOTÓN BACKOFFICE */}
               <button
                 type="button"
                 onClick={() => setShowNotificationsModal(true)}
-                className="relative bg-white hover:bg-pink-50/50 border border-slate-200/90 hover:border-pink-300 text-slate-700 hover:text-pink-600 rounded-xl p-2 sm:p-2.5 transition-all cursor-pointer shadow-3xs flex items-center justify-center shrink-0 active:scale-95 group"
+                className="relative bg-white hover:bg-pink-50/50 border border-slate-200/90 hover:border-pink-300 text-slate-700 hover:text-pink-600 rounded-xl p-1.5 sm:p-2.5 transition-all cursor-pointer shadow-3xs flex items-center justify-center shrink-0 active:scale-95 group"
                 title="Notificaciones (Rondas, Comisiones, Regalos, Admins, Redes, Mensajes)"
                 id="btn-header-notifications"
                 aria-label="Abrir centro de notificaciones"
@@ -4301,24 +4407,26 @@ export default function App() {
               </button>
 
               {/* Botón Backoffice */}
-              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-1 sm:p-1.5 flex items-center justify-between gap-2 sm:gap-3 w-auto">
-                <div className="px-2 sm:px-2.5">
-                  <span className="text-[8.5px] sm:text-[9px] text-slate-400 uppercase font-mono block">Backoffice</span>
+              <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-1 sm:p-1.5 flex items-center justify-between gap-1 sm:gap-3 w-auto shrink-0">
+                <div className="px-1 sm:px-2.5">
+                  <span className="text-[7.5px] sm:text-[9px] text-slate-400 uppercase font-mono block leading-none">Backoffice</span>
                   <strong
                     data-no-translate="true"
-                    className="font-mono text-[11px] sm:text-xs text-slate-900 font-bold"
+                    className="font-mono text-[10px] sm:text-xs text-slate-900 font-bold"
                   >
                     {`${(Number(userProfile.balance) || 0).toFixed(2)}€`}
                   </strong>
                 </div>
-                <button
-                  onClick={() => setShowAddFundsModal(true)}
-                  style={{ backgroundColor: '#FF48FE' }}
-                  className="hover:opacity-90 text-white rounded-lg p-1.5 sm:p-2 transition-all cursor-pointer flex items-center justify-center shrink-0 shadow-2xs active:scale-95"
-                  title="Añadir fondos simulados"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                </button>
+                {isAdrianaLimaAccount && (
+                  <button
+                    onClick={() => setShowAddFundsModal(true)}
+                    style={{ backgroundColor: '#FF48FE' }}
+                    className="hover:opacity-90 text-white rounded-lg p-1.5 sm:p-2 transition-all cursor-pointer flex items-center justify-center shrink-0 shadow-2xs active:scale-95"
+                    title="Añadir fondos simulados"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                )}
               </div>
 
               {/* 🛡️ Botón Panel de Administración (solo sale en el perfil de Adriana Lima) */}
@@ -4328,12 +4436,12 @@ export default function App() {
                     setPreviousTab(activeTab);
                     setActiveTabTab('admin');
                   }}
-                  className="w-full sm:w-auto justify-center px-2.5 sm:px-3.5 py-1 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black flex items-center gap-1.5 cursor-pointer transition shadow-2xs hover:shadow-xs active:scale-95"
+                  className="w-auto justify-center px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black flex items-center gap-1 sm:gap-1.5 cursor-pointer transition shadow-2xs hover:shadow-xs active:scale-95 shrink-0"
                   id="btn-header-admin-portal"
                   title="Abrir Panel de Administración Integral"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#fe2c55]" />
-                  <span className="font-mono uppercase text-[10px] sm:text-[11px] tracking-wide">Panel Admin</span>
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#fe2c55] shrink-0" />
+                  <span className="font-mono uppercase text-[10px] sm:text-[11px] tracking-wide hidden sm:inline">Panel Admin</span>
                 </button>
               )}
             </div>
@@ -4373,7 +4481,7 @@ export default function App() {
       <main className={`w-full mx-auto flex-1 flex flex-col lg:flex-row min-h-0 transition-all max-w-[1720px] 2xl:max-w-[1920px] ${
         activeTab === 'casting_live'
           ? 'p-2 sm:p-4 lg:p-6 gap-6 max-md:p-0 max-md:h-full max-md:gap-0 max-md:overflow-hidden'
-          : 'p-2 sm:p-4 lg:p-6 gap-6'
+          : 'p-2 sm:p-4 lg:p-6 gap-6 max-md:pb-24'
       }`}>
         {/* LEFT NAV PANEL - Styled with high contrast and desktop responsiveness */}
         <aside className={`lg:w-64 shrink-0 flex flex-col gap-4 max-md:hidden ${activeTab === 'menu' || activeTab === 'hashtag' ? 'hidden' : ''}`}>
@@ -4553,6 +4661,27 @@ export default function App() {
               </button>
             )}
 
+            {userProfile.role !== 'visitor' && (
+              <button
+                onClick={() => {
+                  if (activeTab !== 'transfer_balance') {
+                    setPreviousTab(activeTab);
+                  }
+                  setActiveTabTab('transfer_balance');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-semibold tracking-wide transition-all cursor-pointer ${
+                  activeTab === 'transfer_balance'
+                    ? 'bg-slate-950 text-white shadow-md'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+                id="btn-nav-transfer_balance"
+              >
+                <ArrowLeftRight className="w-4 h-4" />
+                <span>Transferir Saldo</span>
+              </button>
+            )}
+
             <button
               onClick={() => {
                 if (activeTab !== 'contact') {
@@ -4588,9 +4717,9 @@ export default function App() {
               hideRanking={true}
               isFriendSuggestions={true}
               hideFriendSuggestions={activeTab === 'casting_live'}
-              hideDirectoAndRegalosBanners={activeTab === 'finance' || activeTab === 'create_project' || activeTab === 'chat' || activeTab === 'contact'}
-              hideSalonAndDirectoBanners={activeTab === 'sessions' || activeTab === 'chat' || activeTab === 'contact'}
-              hideSalonBanner={activeTab === 'patrocinados' || activeTab === 'casting_live'}
+              hideDirectoAndRegalosBanners={activeTab === 'finance' || activeTab === 'create_project' || activeTab === 'chat' || activeTab === 'contact' || activeTab === 'patrocinados' || activeTab === 'transfer_balance'}
+              hideSalonAndDirectoBanners={activeTab === 'sessions' || activeTab === 'chat' || activeTab === 'contact' || activeTab === 'transfer_balance'}
+              hideSalonBanner={activeTab === 'patrocinados' || activeTab === 'casting_live' || activeTab === 'transfer_balance'}
               hideRegalosBanner={activeTab === 'casting_live'}
               invertDirectoAndRegalos={activeTab === 'patrocinados'}
               userProfile={selectedModelForView ? {
@@ -4628,9 +4757,9 @@ export default function App() {
         </aside>
 
         {/* RIGHT MASTER DETAIL CONTENT VIEWPORT */}
-        <section className={`flex-1 flex flex-col min-w-0 max-w-full overflow-x-hidden ${activeTab === 'casting_live' ? 'gap-0 max-md:h-full max-md:overflow-hidden' : 'gap-6'} no-scrollbar scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden`} id="master-viewport">
-          {/* 📱 MOBILE NAVIGATION MENU - Visible on general tabs; hidden on casting_live and hashtag to prevent overflow and lateral scrollbar */}
-          {((activeTab !== 'casting_live' && activeTab !== 'hashtag') || activeTab === 'menu') && (
+        <section className={`flex-1 flex flex-col min-w-0 max-w-full overflow-x-clip ${activeTab === 'casting_live' ? 'gap-0 max-md:h-full max-md:overflow-hidden' : 'gap-6'} no-scrollbar scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden`} id="master-viewport">
+          {/* 📱 MOBILE NAVIGATION MENU - Shown when user opens the full Menu tab (bottom tab bar provides instant 1-tap navigation on iPhone) */}
+          {activeTab === 'menu' && (
             <MobileNavigationMenu
               activeTab={activeTab}
               userRole={userProfile.role}
@@ -4929,6 +5058,8 @@ export default function App() {
                 movements={movements}
                 models={models}
                 patrocinadorId={userProfile.patrocinadorId}
+                currentUserUsername={userProfile.username}
+                currentUserName={userProfile.name}
                 balance={userProfile.balance}
                 totalEarnings={userProfile.totalEarnings}
                 totalInvested={userProfile.totalInvested}
@@ -4941,6 +5072,9 @@ export default function App() {
                 onNavigateToTab={setActiveTabTab}
                 onOpenFriendsModal={() => {
                   setActiveSocialModalInvestor('friends');
+                }}
+                onOpenFollowersModal={() => {
+                  setActiveSocialModalInvestor('followers');
                 }}
                 onOpenFollowingModal={() => {
                   setActiveSocialModalInvestor('following');
@@ -5725,6 +5859,86 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === 'transfer_balance' && userProfile.role !== 'visitor' && (
+            <div className="flex-1 w-full flex flex-col animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
+              <Suspense fallback={lazyViewFallback}>
+                <TransferBalancePage
+                  userProfile={userProfile}
+                  models={models}
+                  friendsList={displayedFriends}
+                  onExecuteTransfer={async ({ recipient, amount, concept, referenceCode }) => {
+                    const activeProf = userProfileRef.current || userProfile;
+                    if (!activeProf) {
+                      throw new Error('Debes iniciar sesión para realizar una transferencia.');
+                    }
+                    const currentBalance = Number(activeProf.balance || 0);
+                    const safeAmount = Number(amount.toFixed(2));
+                    if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+                      throw new Error('El importe de la transferencia no es válido.');
+                    }
+                    if (safeAmount > currentBalance + 0.0001) {
+                      throw new Error('Saldo insuficiente en tu Backoffice.');
+                    }
+
+                    const nextBalance = Number(Math.max(0, currentBalance - safeAmount).toFixed(2));
+                    const nextProfile: UserSessionProfile = {
+                      ...activeProf,
+                      balance: nextBalance
+                    };
+                    userProfileRef.current = nextProfile;
+                    setUserProfile(nextProfile);
+
+                    const recipientHandle = (recipient.username || '').replace(/^@/, '');
+                    const movementDesc = `Transferencia de saldo a ${recipient.name}${recipientHandle ? ` (@${recipientHandle})` : ''}${concept ? ` · ${concept}` : ''} (${referenceCode})`;
+
+                    updateLocalRegisteredUsersBalance(
+                      {
+                        id: nextProfile.id,
+                        username: nextProfile.username,
+                        email: nextProfile.email
+                      },
+                      nextBalance
+                    );
+
+                    void pushWalletBalanceToServer({
+                      id: nextProfile.id,
+                      username: nextProfile.username,
+                      email: nextProfile.email,
+                      name: nextProfile.name,
+                      balance: nextBalance,
+                      delta: -safeAmount,
+                      reason: movementDesc
+                    });
+
+                    handleAddMovement({
+                      id: `mov-trf-${Date.now()}`,
+                      userId: nextProfile.id,
+                      type: 'withdrawal',
+                      amount: safeAmount,
+                      date: new Date().toISOString(),
+                      description: movementDesc
+                    });
+                  }}
+                  onOpenFriendsModal={() => {
+                    if (userProfile.role === 'model') {
+                      setActiveTabTab('home');
+                      setProfileSocialModalState('friends');
+                      window.dispatchEvent(new CustomEvent('open-friends-modal-tab', { detail: { subTab: 'friends' } }));
+                    } else {
+                      setActiveTabTab('profile');
+                      setActiveSocialModalInvestor('friends');
+                      setInvestorFriendsSubTab('friends');
+                    }
+                  }}
+                  canRecharge={isAdrianaLimaAccount}
+                  onOpenAddFunds={() => {
+                    if (isAdrianaLimaAccount) setShowAddFundsModal(true);
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
+
           {activeTab === 'contact' && (
             <div className="flex-1 w-full flex flex-col animate-fade-in min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px]">
               <ContactPage
@@ -5743,7 +5957,9 @@ export default function App() {
             </div>
           )}
 
+          {(hasMountedCastingLive || activeTab === 'casting_live') && (
           <div className={activeTab === 'casting_live' ? 'space-y-4 max-md:space-y-0 animate-fade-in pt-0 w-full max-w-full overflow-x-hidden min-w-0 max-md:h-full max-md:overflow-hidden flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] max-md:min-h-0' : 'hidden'}>
+            <Suspense fallback={lazyViewFallback}>
             <CastingLiveSection
               isActiveTab={activeTab === 'casting_live'}
               models={models}
@@ -5831,7 +6047,9 @@ export default function App() {
                 setShowVictoriaSecretRanking(true);
               }}
             />
+            </Suspense>
           </div>
+          )}
 
           {activeTab === 'hashtag' && (
             <div className="w-full animate-fade-in pb-12">
@@ -5882,7 +6100,7 @@ export default function App() {
       {/* --- MODAL DIALOGS --- */}
 
       {/* 1. Add simulated Funds modal */}
-      {showAddFundsModal && (
+      {showAddFundsModal && isAdrianaLimaAccount && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 backdrop-blur-[1px] p-4 animate-fade-in"
           onClick={(e) => {
@@ -7278,15 +7496,15 @@ export default function App() {
       )}
 
       {/* FOOTER */}
-      <footer className="bg-white border-t border-slate-200 py-8 px-6 text-slate-500 mt-12 max-md:hidden shrink-0 shadow-xs">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center gap-4 text-xs">
-          <div className="flex items-center gap-3">
+      <footer className="w-full bg-white border-t border-slate-200 py-8 px-6 text-slate-500 mt-12 max-md:hidden shrink-0 shadow-xs">
+        <div className="w-full flex flex-col sm:flex-row justify-between items-center gap-4 text-xs">
+          <div className="flex items-center gap-3 shrink-0">
             <div className="bg-white border border-slate-150 p-1 rounded-2xl shadow-3xs flex items-center justify-center transition-transform hover:scale-105">
               <FashionsFinanceLogo mode="light" className="w-12 h-12 bg-white" />
             </div>
             <span className="font-extrabold text-xs tracking-wider uppercase text-black font-display">Fashion Finances Inc.</span>
           </div>
-          <p className="text-slate-450 font-medium">© 2026 Fashion Finances Platform. Licencia Pública de Distribución Tecnológica.</p>
+          <p className="text-slate-450 font-medium sm:ml-auto sm:text-right">© 2026 Fashion Finances Platform. Licencia Pública de Distribución Tecnológica.</p>
         </div>
       </footer>
 
@@ -7304,8 +7522,103 @@ export default function App() {
         />
       )}
 
+      {/* 📱 iPHONE & MOBILE BOTTOM NAVIGATION BAR */}
+      {activeTab !== 'casting_live' && (
+        <nav
+          aria-label="Navegación móvil"
+          className="md:hidden fixed bottom-0 inset-x-0 z-[120] bg-white/95 backdrop-blur-md border-t border-pink-100 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedModelForView(null);
+                setModelViewSourceTab(null);
+                setActiveTabTab(userProfile.role === 'model' ? 'home' : 'profile');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`custom-bg flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-bold transition ${
+                (activeTab === 'home' && !selectedModelForView) || activeTab === 'profile'
+                  ? 'text-[#ff2d85] bg-pink-50/90'
+                  : 'text-slate-600 bg-transparent'
+              }`}
+            >
+              <User className="w-4 h-4" />
+              <span>Perfil</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTabTab('finance');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`custom-bg flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-bold transition ${
+                activeTab === 'finance' ? 'text-[#ff2d85] bg-pink-50/90' : 'text-slate-600 bg-transparent'
+              }`}
+            >
+              <Wallet className="w-4 h-4" />
+              <span>Finanzas</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (userProfile.role === 'visitor') {
+                  setActiveTabTab('contact');
+                } else {
+                  setActiveTabTab('sessions');
+                }
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`custom-bg flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-bold transition ${
+                activeTab === 'sessions' ? 'text-[#ff2d85] bg-pink-50/90' : 'text-slate-600 bg-transparent'
+              }`}
+            >
+              <Award className="w-4 h-4" />
+              <span>Rondas</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (userProfile.role === 'visitor') {
+                  setShowRegisterModal(true);
+                  return;
+                }
+                localStorage.removeItem('selectedLiveModelId');
+                setSelectedLiveModelId(undefined);
+                localStorage.setItem('casting_live_active_subtab', 'para-ti');
+                localStorage.setItem('casting_live_default_category_filter', 'Todos');
+                setActiveTabTab('casting_live');
+                window.dispatchEvent(new CustomEvent('nav_to_casting_live'));
+              }}
+              className="custom-bg flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-bold text-[#ff2d85] bg-transparent transition"
+            >
+              <Video className="w-4 h-4" />
+              <span>Casting</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTabTab('menu');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`custom-bg flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[10px] font-bold transition ${
+                activeTab === 'menu' ? 'text-[#ff2d85] bg-pink-50/90' : 'text-slate-600 bg-transparent'
+              }`}
+            >
+              <Menu className="w-4 h-4" />
+              <span>Menú</span>
+            </button>
+          </div>
+        </nav>
+      )}
+
       {/* 📱 VENTANA AMPLIADA GLOBAL PARA IMÁGENES EN VISTA MÓVIL */}
       <GlobalMobileImageLightbox />
     </div>
+    </Suspense>
   );
 }

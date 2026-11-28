@@ -20,7 +20,7 @@ import {
   GoldenRunwayProjectsGraphic,
   GoldenVaultWithdrawalGraphic
 } from './FinanceIcons';
-import { computeTotalRankingAndVideoLikes } from '../utils/likesCounter';
+import { useSyncedAccumulatedLikes } from '../utils/likesCounter';
 import { useSyncedParticipatedProjects } from '../utils/participatedProjects';
 import type { Patrocinado } from './PatrocinadosView';
 import {
@@ -34,6 +34,8 @@ interface DashboardStatsProps {
   movements: FinancialMovement[];
   models: ModelProfile[];
   patrocinadorId: string;
+  currentUserUsername?: string;
+  currentUserName?: string;
   balance: number;
   totalEarnings: number;
   totalInvested: number;
@@ -42,6 +44,7 @@ interface DashboardStatsProps {
   onSelectModel?: (model: ModelProfile) => void;
   onNavigateToTab?: (tab: any) => void;
   onOpenFriendsModal?: () => void;
+  onOpenFollowersModal?: () => void;
   onOpenFollowingModal?: () => void;
   friendsCount?: number;
   followersCount?: number;
@@ -54,6 +57,8 @@ export default function DashboardStats({
   movements: initialMovements,
   models,
   patrocinadorId,
+  currentUserUsername,
+  currentUserName,
   balance: rawBalance,
   totalEarnings: rawTotalEarnings,
   totalInvested: rawTotalInvested,
@@ -62,40 +67,33 @@ export default function DashboardStats({
   onSelectModel,
   onNavigateToTab,
   onOpenFriendsModal,
+  onOpenFollowersModal,
   onOpenFollowingModal,
-  friendsCount: rawFriendsCount = 11,
-  followersCount: rawFollowersCount = 8,
-  followingCount: rawFollowingCount = 14,
+  friendsCount: rawFriendsCount = 0,
+  followersCount: rawFollowersCount = 0,
+  followingCount: rawFollowingCount = 0,
   referralsOnlineCount: rawReferralsOnlineCount = 0,
   isVisitor = false
 }: DashboardStatsProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'charts'>('overview');
   const [highlightedChart, setHighlightedChart] = useState<'projects' | 'withdrawn' | null>(null);
-  const [likesSyncTick, setLikesSyncTick] = useState(0);
   const [patrocinadosSyncTick, setPatrocinadosSyncTick] = useState(0);
 
   useEffect(() => {
-    const refreshLikes = () => setLikesSyncTick((t) => t + 1);
     const refreshPatrocinados = () => setPatrocinadosSyncTick((t) => t + 1);
-    window.addEventListener('ranking_likes_updated', refreshLikes);
-    window.addEventListener('saved_videos_updated', refreshLikes);
-    window.addEventListener('coll_casting_live_videos_updated', refreshLikes);
     window.addEventListener(PATROCINADOS_UPDATED_EVENT, refreshPatrocinados);
-    window.addEventListener('storage', refreshLikes);
     window.addEventListener('storage', refreshPatrocinados);
     return () => {
-      window.removeEventListener('ranking_likes_updated', refreshLikes);
-      window.removeEventListener('saved_videos_updated', refreshLikes);
-      window.removeEventListener('coll_casting_live_videos_updated', refreshLikes);
       window.removeEventListener(PATROCINADOS_UPDATED_EVENT, refreshPatrocinados);
-      window.removeEventListener('storage', refreshLikes);
       window.removeEventListener('storage', refreshPatrocinados);
     };
   }, []);
 
-  const totalSyncedLikes = React.useMemo(() => {
-    return computeTotalRankingAndVideoLikes(models);
-  }, [models, likesSyncTick]);
+  const syncedLikesSummary = useSyncedAccumulatedLikes(
+    { username: currentUserUsername, name: currentUserName },
+    Boolean(isVisitor)
+  );
+  const totalSyncedLikes = syncedLikesSummary.totalLikes;
 
   const syncedPatrocinados = React.useMemo(() => {
     if (isVisitor) return [];
@@ -123,9 +121,9 @@ export default function DashboardStats({
     : (Array.isArray(propPatrocinados) || syncedPatrocinados.length > 0
         ? syncedPatrocinadosCommissions
         : rawTotalCommissions);
-  const friendsCount = isVisitor ? 0 : (rawFriendsCount > 0 ? rawFriendsCount : 11);
-  const followersCount = isVisitor ? 0 : (rawFollowersCount > 0 ? rawFollowersCount : 8);
-  const followingCount = isVisitor ? 0 : rawFollowingCount;
+  const friendsCount = isVisitor ? 0 : Math.max(0, rawFriendsCount);
+  const followersCount = isVisitor ? 0 : Math.max(0, rawFollowersCount);
+  const followingCount = isVisitor ? 0 : Math.max(0, rawFollowingCount);
   const referralsOnlineCount = isVisitor
     ? 0
     : (Array.isArray(propPatrocinados) || syncedPatrocinados.length > 0
@@ -165,11 +163,7 @@ export default function DashboardStats({
     }, 2400);
   };
 
-  const displayedBalance = isVisitor
-    ? 0
-    : ((movements.length > 0 || totalInvested > 0 || totalEarnings > 0)
-        ? balance
-        : (balance > 0 ? (balance === 45.5 ? 1500 : balance) : 1500));
+  const displayedBalance = isVisitor ? 0 : Math.max(0, Number(balance) || 0);
 
   // Render elegant custom SVG line chart for Balance Evolution
   // Let's draft coordinate points for 6 months (Jan - Jun) based on transaction data
@@ -351,9 +345,9 @@ export default function DashboardStats({
       : '';
 
   return (
-    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] rounded-[28px] border border-pink-200/90 overflow-hidden shadow-xl shadow-pink-900/5 bg-gradient-to-b from-[#FFF5F8] via-[#FDF2F8] to-[#FCE7F3] transition-all">
+    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] rounded-[28px] border border-pink-200/90 overflow-hidden shadow-xl shadow-pink-900/5 bg-white transition-all">
       {/* Upper Metrics Header */}
-      <div className="border-b border-pink-200/80 bg-white/75 backdrop-blur-md p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="border-b border-pink-200/80 bg-white p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-[#FF2D85] shadow-[0_0_8px_#ff2d85] animate-pulse" />
@@ -483,7 +477,7 @@ export default function DashboardStats({
                       INVERSIÓN RONDAS
                     </p>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none">
+                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none tabular-nums">
                     {totalInvested.toFixed(2)}€
                   </h3>
                 </div>
@@ -611,8 +605,8 @@ export default function DashboardStats({
                       AMIGOS
                     </p>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none">
-                    {friendsCount > 0 ? friendsCount : 11}
+                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none tabular-nums">
+                    {friendsCount}
                   </h3>
                 </div>
                 <div className="shrink-0 pl-2">
@@ -632,7 +626,16 @@ export default function DashboardStats({
 
             {/* Card 7: SEGUIDORES (Victoria's Secret Luxury Pink Satin) */}
             <div
-              className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px]"
+              onClick={() => {
+                if (onOpenFollowersModal) {
+                  onOpenFollowersModal();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-followers-modal-tab'));
+                }
+              }}
+              title="Ver todos los seguidores sincronizados"
+              id="card-seguidores-mis-finanzas"
+              className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px] cursor-pointer"
               style={{
                 background: 'linear-gradient(135deg, #FFFFFF 0%, #FFF5F8 35%, #FDF2F8 68%, #FCE7F3 100%)',
                 boxShadow: '0 10px 25px -5px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 2px rgba(244, 114, 182, 0.18)'
@@ -647,8 +650,8 @@ export default function DashboardStats({
                       SEGUIDORES
                     </p>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none">
-                    {followersCount > 0 ? followersCount : 8}
+                  <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none tabular-nums">
+                    {followersCount}
                   </h3>
                 </div>
                 <div className="shrink-0 pl-2">
@@ -762,7 +765,7 @@ export default function DashboardStats({
                     </p>
                   </div>
                   <h3 className="text-xl sm:text-2xl font-black text-rose-950 mt-1.5 font-serif tracking-tight leading-none tabular-nums">
-                    {totalSyncedLikes.toLocaleString()}
+                    {totalSyncedLikes.toLocaleString('es-ES')}
                   </h3>
                 </div>
                 <div className="shrink-0 pl-2">

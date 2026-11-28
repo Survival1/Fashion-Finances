@@ -160,15 +160,15 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
     'geolocation=(), microphone=(self), camera=(self), payment=(self), usb=(), magnetometer=()'
   );
 
-  // Content Security Policy tuned to prevent XSS while staying fully compatible with Vite, React, Google Fonts, media & iframe embedding
+  // Content Security Policy tuned to prevent XSS while staying fully compatible with Vite, React, Google Fonts, iOS Safari media & iframe embedding
   const cspDirectives = [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob: https:",
-    "media-src 'self' data: blob: https:",
-    "connect-src 'self' https: wss:",
+    "img-src 'self' data: blob: https: http:",
+    "media-src 'self' data: blob: https: http:",
+    "connect-src 'self' https: http: wss: ws: blob: data:",
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -893,7 +893,11 @@ export const globalApiRateLimiter = new MemoryRateLimiter({
   maxRequests: 240,
   skip: (req) => {
     const url = req.url || '';
-    return !url.startsWith('/api/') || url.startsWith('/api/founders/stripe-webhook');
+    return (
+      !url.startsWith('/api/') ||
+      url.startsWith('/api/founders/stripe-webhook') ||
+      url.startsWith('/api/live-rooms/')
+    );
   },
   message: 'Límite de solicitudes de la API alcanzado. Inténtalo de nuevo en unos segundos.',
 });

@@ -23,8 +23,17 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   X,
-  Instagram
+  Instagram,
+  ExternalLink,
+  Gift,
+  Trophy,
+  ArrowRight,
+  Play,
+  Download,
+  Lightbulb,
+  Star
 } from 'lucide-react';
 import { ModelProfile, UserSessionProfile } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -39,6 +48,11 @@ import {
   PATROCINADOS_UPDATED_EVENT,
   readMonthlyExtraIncome,
 } from '../utils/patrocinadosSync';
+import { useSyncedAccumulatedLikes } from '../utils/likesCounter';
+import sponsorGlamourBg from '../assets/images/patrocinio_sponsor_glamour_bg_1795861025853.jpg';
+import goldCrownImg from '../assets/images/patrocinio_gold_crown_1795861027633.jpg';
+import giftSilkCornerImg from '../assets/images/patrocinio_gift_silk_corner_1795861029784.jpg';
+import instagramPreviewImg from '../assets/images/patrocinio_instagram_preview_1795861029966.jpg';
 
 export interface Patrocinado {
   id: string;
@@ -87,6 +101,8 @@ export default function PatrocinadosView({
   const [copied, setCopied] = useState(false);
   const [showInstagramKit, setShowInstagramKit] = useState(true);
   const [copiedInstagramMsg, setCopiedInstagramMsg] = useState(false);
+  const [showPlatformInfo, setShowPlatformInfo] = useState(false);
+  const [showVideoPreviewModal, setShowVideoPreviewModal] = useState(false);
 
   const getValidAvatar = (p: Patrocinado) => {
     if (!p?.avatar || p.avatar.includes('1524504388940-b1c1722553e1') || p.name?.toLowerCase().includes('valeria russo')) {
@@ -96,6 +112,10 @@ export default function PatrocinadosView({
   };
 
   const sponsorModel = models.find(m => m.id === patrocinadorId) || models.find(m => m.id === 'topf-1' || m.id === 'model-1') || models[0];
+  const syncedSponsorLikes = useSyncedAccumulatedLikes({
+    username: sponsorModel?.username,
+    name: sponsorModel?.name
+  });
   const userReferenceNumber =
     currentUser && currentUser.role !== 'visitor'
       ? getOrAssignReferenceNumber(currentUser.id, currentUser.username, currentUser.referenceNumber)
@@ -302,9 +322,30 @@ export default function PatrocinadosView({
   const activeMembersCount = patrocinados.filter(p => p.status === 'active').length;
   const pendingMembersCount = patrocinados.filter(p => p.status === 'pending').length;
 
+  const instagramInvitationText = `✨ ¡Te invito a unirte a Fashion Finances! La primera plataforma que une la elegancia de la Alta Costura con inversiones inteligentes de patrocinio. 💎 Regístrate gratis con mi enlace preferente, descubre el portafolio de modelos top y gana comisiones reales: ${referralLink} #FashionFinances #ModayFinanzas #HauteCouture`;
+
+  const handleCopyInstagramInvitation = () => {
+    navigator.clipboard.writeText(instagramInvitationText).catch(() => {});
+    setCopiedInstagramMsg(true);
+    setTimeout(() => setCopiedInstagramMsg(false), 2500);
+  };
+
+  const scrollToNetworkTable = (filterTab?: 'all' | 'investor' | 'model' | 'pending') => {
+    if (filterTab) {
+      setActiveTab(filterTab);
+      setVisibleCount(5);
+    }
+    const el = document.getElementById('patrocinados-table-top') || document.getElementById('patrocinados-filter-bar');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   return (
-    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] bg-white rounded-3xl border border-pink-100 shadow-sm p-6 sm:p-8 space-y-8 relative overflow-hidden" id="patrocinados-section" style={{ backgroundImage: 'linear-gradient(to bottom, #fffdfd 0%, #ffffff 100%)' }}>
-      
+    <div
+      className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] rounded-[30px] border border-pink-200/80 shadow-sm p-4 sm:p-6 lg:p-7 space-y-6 relative overflow-hidden bg-gradient-to-br from-[#fff5f9] via-[#ffeef5] to-[#ffe4ef]"
+      id="patrocinados-section"
+    >
       {/* Floating Sparkles Commissions Animation list overlay */}
       <AnimatePresence>
         {recentCommissions.map(comm => (
@@ -331,13 +372,13 @@ export default function PatrocinadosView({
           <div className="flex items-start gap-2.5">
             <span className="text-lg bg-pink-950 p-1 rounded-lg border border-pink-900 shrink-0">💎</span>
             <div>
-              <strong className="text-rose-450 font-extrabold text-xs block text-pink-400 uppercase tracking-wider">MÓDULO DE PATROCINIOS</strong>
+              <strong className="font-extrabold text-xs block text-pink-400 uppercase tracking-wider">MÓDULO DE PATROCINIOS</strong>
               <p className="text-[11px] text-slate-200 mt-0.5 font-semibold leading-relaxed">
                 {notification.text}
               </p>
             </div>
           </div>
-          <button 
+          <button
             type="button"
             onClick={() => setNotification({ show: false, text: '' })}
             className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer border-0 bg-transparent"
@@ -347,48 +388,63 @@ export default function PatrocinadosView({
         </div>
       )}
 
-      {/* Header section with Stats & Title */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-pink-100 pb-5">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5 justify-center sm:justify-start">
-            <span className="p-1.5 bg-pink-100 rounded-xl text-rose-600 shadow-2xs">
-              <Users className="w-5 h-5" />
-            </span>
-            <h2 className="text-2xl font-serif font-black text-rose-950 tracking-tight uppercase">Mis Patrocinados</h2>
-          </div>
-          <p className="text-xs text-rose-800/70 leading-relaxed font-semibold">
-            Gestiona la red de inversores y modelos afiliados bajo tu patrocinio oficial. Consigues un 10% de comisión sobre sus premios de pasarela de alta costura.
-          </p>
-        </div>
-      </div>
+      {/* UPPER ROW: SPONSOR AFILIACIÓN (7 cols) & TU RED DE PATROCINADOS (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
 
-      {/* UPPER BLOCK: SPONSOR AFILIACIÓN & TU RED DE PATROCINADOS (2 EQUAL BALANCED COLUMNS) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-        
-        {/* CARD 1: "Mi Sponsor de Afiliación" Card */}
-        <div className="bg-gradient-to-br from-[#fffbfb] to-[#fff5f7] border border-pink-200 rounded-3xl p-5 sm:p-6 text-left shadow-xs flex flex-col justify-between space-y-4">
-          <div>
-            <h3 className="text-xs font-bold text-rose-600 uppercase tracking-widest flex items-center gap-1.5 font-mono mb-3">
-              <span className="p-1 bg-pink-100 rounded-lg text-rose-500">
-                <Users className="w-3.5 h-3.5" />
-              </span>
-              <span>SPONSOR AFILIACIÓN</span>
-            </h3>
+        {/* CARD 1: SPONSOR AFILIACIÓN — Fashion Glamour Hero Card */}
+        <div className="lg:col-span-7 relative rounded-[24px] overflow-hidden border border-pink-200/90 shadow-[0_14px_34px_-10px_rgba(190,24,93,0.18)] bg-white min-h-[275px] sm:min-h-[300px] flex flex-col justify-between text-left">
+          {/* Bespoke Couture Glamour Backdrop (model + pink ribbon + fuchsia diamond) */}
+          <img
+            src={sponsorGlamourBg}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover object-right select-none pointer-events-none"
+          />
+          {/* Subtle pearl-white left readability gradient so dark serif text pops effortlessly */}
+          <div
+            className="absolute inset-y-0 left-0 w-[72%] sm:w-[64%] pointer-events-none"
+            style={{
+              background: 'linear-gradient(90deg, rgba(255,252,254,0.96) 0%, rgba(255,248,252,0.88) 64%, rgba(255,248,252,0) 100%)'
+            }}
+          />
+
+          <div className="relative z-10 p-5 sm:p-6 flex flex-col justify-between h-full gap-4 max-w-[82%] sm:max-w-[66%]">
+            {/* Top Kicker Header with Faceted Pink Diamond & Gold Hairline */}
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/assets/aistudio/sponsor_diamond_white.webp"
+                  alt="Diamante Sponsor Afiliación"
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-6 sm:w-9 sm:h-7 object-contain bg-white rounded-md shrink-0 select-none"
+                />
+                <h3 className="text-sm sm:text-base font-serif font-extrabold text-[#b80c57] uppercase tracking-wider whitespace-nowrap">
+                  SPONSOR AFILIACIÓN
+                </h3>
+                <div className="hidden sm:block h-[1.5px] flex-1 bg-gradient-to-r from-[#d4af37] via-[#ebd07c] to-transparent" />
+              </div>
+              <div className="h-[1px] w-44 bg-gradient-to-r from-[#d4af37]/80 via-[#ebd07c]/60 to-transparent" />
+            </div>
 
             {sponsorModel ? (
-              <div className="space-y-4">
-                <div 
+              <>
+                <div
                   onClick={() => onSelectModel?.(sponsorModel)}
-                  className="flex items-center gap-3.5 p-1 rounded-xl transition hover:bg-rose-50/50 cursor-pointer group"
+                  className="flex items-center gap-4 cursor-pointer group"
                 >
-                  <img
-                    src={sponsorModel.avatar}
-                    alt={sponsorModel.name}
-                    referrerPolicy="no-referrer"
-                    className="w-14 h-14 rounded-2xl object-cover border border-pink-150 shadow-3xs transition-transform group-hover:scale-105"
-                  />
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-slate-900 text-base group-hover:text-rose-600 transition-colors leading-tight truncate">
+                  {/* Circular Gold-Ringed Sponsor Avatar */}
+                  <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full p-[3px] bg-gradient-to-br from-[#f8e49c] via-[#d4af37] to-[#9b721c] shadow-[0_8px_20px_-4px_rgba(180,126,30,0.45)] shrink-0 transition-transform duration-200 group-hover:scale-105">
+                    <img
+                      src={sponsorModel.avatar}
+                      alt={sponsorModel.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full rounded-full object-cover border-2 border-white bg-pink-50"
+                    />
+                  </div>
+
+                  <div className="min-w-0 space-y-1">
+                    <h4 className="font-serif font-extrabold text-slate-950 text-2xl sm:text-[26px] leading-tight tracking-tight group-hover:text-[#b80c57] transition-colors truncate">
                       {sponsorModel.name}
                     </h4>
                     <button
@@ -397,266 +453,438 @@ export default function PatrocinadosView({
                         e.stopPropagation();
                         if (onSelectModel) onSelectModel(sponsorModel);
                       }}
-                      className="text-xs text-rose-500 hover:text-rose-700 hover:underline cursor-pointer font-mono font-semibold truncate inline-flex items-center gap-1"
+                      className="text-sm sm:text-[15px] text-[#e11d74] hover:text-[#9b0844] font-bold inline-flex items-center gap-1.5 cursor-pointer bg-transparent border-0 p-0 transition-colors"
                       title={`Ver perfil de @${sponsorModel.username}`}
                     >
-                      <span>@{sponsorModel.username}</span>
-                      <span className="text-[10px]">↗</span>
+                      <span className="truncate">@{sponsorModel.username}</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </button>
+                    <p className="text-xs sm:text-[12.5px] text-slate-800 font-medium leading-relaxed line-clamp-3 pt-0.5">
+                      {sponsorModel.bio || "Top 1 en la comunidad FASHION FINANCES. Creadora oficial y orgullosa embajadora. Enfocada en conectar inversores con proyectos top."}
+                    </p>
                   </div>
                 </div>
-                
-                <p className="text-xs text-slate-600 font-medium leading-relaxed font-sans">
-                  {sponsorModel.bio || "Top 1 Modelo Masculino Global. Creador oficial registrado, enfocado en optimizar ganancias de patrocinios y reinversión."}
-                </p>
 
-                {/* THE RECUADRO WITH A THIN BLACK BORDER - COMPACT WITH LIKES NEXT TO COLON */}
-                <div className="border border-slate-900 rounded-xl px-3 py-1.5 inline-flex items-center gap-2 text-xs bg-white shadow-2xs max-w-max">
-                  <span className="text-pink-500 font-bold font-sans">Total Likes:</span>
-                  <span className="text-pink-600 font-black flex items-center gap-1">
-                    <Heart className="w-3.5 h-3.5 fill-pink-500 text-pink-500" />
-                    <span>{sponsorModel.totalLikes || 14183}</span>
-                  </span>
+                {/* Radiant Magenta Total Likes Pill (Synced with Profile, Ranking & Mis Finanzas) */}
+                <div className="pt-1">
+                  <div
+                    className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-r from-[#ff2d85] via-[#d91463] to-[#b80c57] text-white text-xs sm:text-[13px] shadow-[0_8px_20px_-4px_rgba(217,20,99,0.55)] border border-pink-300/40"
+                    title="Sincronizado en tiempo real con Likes Acumulados y el Ranking"
+                  >
+                    <Heart className="w-4 h-4 fill-white text-white shrink-0" />
+                    <span className="font-semibold tracking-tight">Total Likes:</span>
+                    <strong className="font-extrabold tabular-nums">
+                      {syncedSponsorLikes.totalLikes.toLocaleString('es-ES')}
+                    </strong>
+                  </div>
                 </div>
-              </div>
+              </>
             ) : (
-              <p className="text-xs text-rose-500 font-semibold text-center py-4">No tienes patrocinador asociado.</p>
+              <p className="text-xs text-rose-600 font-semibold py-6">No tienes patrocinador asociado.</p>
             )}
           </div>
         </div>
 
-        {/* CARD 2: "Tu red de patrocinados" Dashboard Stats */}
-        <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-100 shadow-2xs flex flex-col justify-between space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-700 uppercase tracking-widest font-sans flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-              <span>Tu red de patrocinados</span>
-            </h3>
+        {/* CARD 2: TU RED DE PATROCINADOS — Luxury Crown Header + 3 Elevated Stat Rows */}
+        <div className="lg:col-span-5 rounded-[24px] overflow-hidden border border-pink-200/90 shadow-[0_14px_34px_-10px_rgba(190,24,93,0.16)] bg-[#fff6fa] flex flex-col justify-between text-left">
+          {/* Glossy Magenta Header with Golden Royal Crown */}
+          <div className="relative px-5 py-3.5 bg-gradient-to-r from-[#ff2d85] via-[#d91463] to-[#9b0844] flex items-center justify-between gap-3 overflow-hidden">
+            <div className="flex items-center gap-2.5 relative z-10 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-white/95 text-[#c8105b] flex items-center justify-center shadow-xs shrink-0">
+                <Star className="w-4 h-4 fill-[#d91463] text-[#d91463]" />
+              </div>
+              <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider truncate">
+                TU RED DE PATROCINADOS
+              </h3>
+            </div>
+            <img
+              src={goldCrownImg}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="h-12 w-16 object-contain mix-blend-screen -my-2 -mr-1 shrink-0 pointer-events-none select-none relative z-10"
+            />
           </div>
 
-          <div className="space-y-2.5">
-            {/* CORE STAT 1: COMISIONES ACUMULADAS */}
-            <div className="bg-[#fafbfb] hover:bg-[#f7f8f9] border border-slate-100 rounded-2xl p-3 sm:p-3.5 flex justify-between items-center transition-all duration-200 text-left">
-              <div>
-                <span className="text-[10px] text-pink-600 font-bold uppercase tracking-wider block font-sans">
-                  💰 Comisiones
-                </span>
-                <span className="text-[9px] text-slate-400 font-sans block">Acumuladas</span>
+          {/* 3 Clean Elevated Metric Rows */}
+          <div className="p-4 sm:p-5 space-y-3 flex-1 flex flex-col justify-center">
+            {/* STAT 1: COMISIONES ACUMULADAS */}
+            <button
+              type="button"
+              onClick={() => scrollToNetworkTable('all')}
+              className="w-full bg-white hover:bg-[#fffbfd] border border-pink-100/90 hover:border-pink-300 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_4px_14px_-4px_rgba(190,24,93,0.08)] transition-all duration-200 text-left cursor-pointer group"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#ffe4f0] to-[#ffc8e2] flex items-center justify-center text-[#d91463] shrink-0 shadow-inner">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs sm:text-[13px] font-extrabold text-[#d91463] uppercase tracking-wide block leading-tight">
+                    COMISIONES
+                  </span>
+                  <span className="text-xs text-slate-500 font-medium block mt-0.5">Acumuladas</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-0.5">
-                <span className="text-base sm:text-lg font-sans font-bold text-slate-800 tracking-tight">
-                  {totalEarnings.toFixed(2)}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="text-xl sm:text-2xl font-extrabold text-[#b80c57] tabular-nums tracking-tight">
+                  {totalEarnings.toFixed(2)} €
                 </span>
-                <span className="text-xs font-bold text-rose-500">€</span>
+                <span className="w-6 h-6 rounded-full bg-pink-50 border border-pink-100 flex items-center justify-center text-slate-600 group-hover:bg-pink-100 group-hover:text-[#b80c57] transition-colors">
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </span>
               </div>
-            </div>
+            </button>
 
-            {/* CORE STAT 2: INGRESOS ESTE MES */}
-            <div className="bg-[#fafbfb] hover:bg-[#f7f8f9] border border-slate-100 rounded-2xl p-3 sm:p-3.5 flex justify-between items-center transition-all duration-200 text-left">
-              <div>
-                <span className="text-[10px] text-emerald-600 font-bold uppercase tracking-wider block font-sans">
-                  📈 Ingresos
-                </span>
-                <span className="text-[9px] text-slate-400 font-sans block">Este mes</span>
+            {/* STAT 2: INGRESOS CICLO ACTUAL */}
+            <button
+              type="button"
+              onClick={() => scrollToNetworkTable('all')}
+              className="w-full bg-white hover:bg-[#fffbfd] border border-pink-100/90 hover:border-pink-300 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_4px_14px_-4px_rgba(190,24,93,0.08)] transition-all duration-200 text-left cursor-pointer group"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#ffe4f0] to-[#ffc8e2] flex items-center justify-center text-[#d91463] shrink-0 shadow-inner">
+                  <TrendingUp className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs sm:text-[13px] font-extrabold text-emerald-700 uppercase tracking-wide block leading-tight">
+                    INGRESOS
+                  </span>
+                  <span className="text-xs text-slate-500 font-medium block mt-0.5">Ciclo actual</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-0.5">
-                <span className="text-base sm:text-lg font-sans font-bold text-slate-800 tracking-tight">
-                  +{(BASE_MONTHLY_SPONSOR_INCOME + monthlyExtraIncome + simulatedEarnings).toFixed(2)}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
+                  +{(BASE_MONTHLY_SPONSOR_INCOME + monthlyExtraIncome + simulatedEarnings).toFixed(2)} €
                 </span>
-                <span className="text-xs font-bold text-emerald-600">€</span>
+                <span className="w-6 h-6 rounded-full bg-pink-50 border border-pink-100 flex items-center justify-center text-slate-600 group-hover:bg-pink-100 group-hover:text-emerald-700 transition-colors">
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </span>
               </div>
-            </div>
+            </button>
 
-            {/* CORE STAT 3: PERSONAS EN TU RED */}
-            <div className="bg-[#fafbfb] hover:bg-[#f7f8f9] border border-slate-100 rounded-2xl p-3 sm:p-3.5 flex justify-between items-center transition-all duration-200 text-left">
-              <div>
-                <span className="text-[10px] text-indigo-600 font-bold uppercase tracking-wider block font-sans">
-                  👥 Personas
-                </span>
-                <span className="text-[9px] text-slate-400 font-sans block">En tu red</span>
+            {/* STAT 3: PERSONAS EN TU RED */}
+            <button
+              type="button"
+              onClick={() => scrollToNetworkTable('all')}
+              className="w-full bg-white hover:bg-[#fffbfd] border border-pink-100/90 hover:border-pink-300 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-[0_4px_14px_-4px_rgba(190,24,93,0.08)] transition-all duration-200 text-left cursor-pointer group"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#ffe4f0] to-[#ffc8e2] flex items-center justify-center text-[#d91463] shrink-0 shadow-inner">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs sm:text-[13px] font-extrabold text-slate-900 uppercase tracking-wide block leading-tight">
+                    PERSONAS
+                  </span>
+                  <span className="text-xs text-slate-500 font-medium block mt-0.5">En tu red</span>
+                </div>
               </div>
-              <div className="flex items-baseline gap-0.5">
-                <span className="text-base sm:text-lg font-sans font-bold text-slate-800 tracking-tight">
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="text-xl sm:text-2xl font-extrabold text-slate-950 tabular-nums tracking-tight">
                   {totalMembersCount}
                 </span>
+                <span className="w-6 h-6 rounded-full bg-pink-50 border border-pink-100 flex items-center justify-center text-slate-600 group-hover:bg-pink-100 group-hover:text-slate-900 transition-colors">
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </span>
               </div>
-            </div>
+            </button>
           </div>
         </div>
-
       </div>
 
-      {/* HORIZONTAL CENTERED MODULE: INVITAR NUEVO INVERSOR & COMPARTIR EN INSTAGRAM */}
-      <div className="w-full bg-gradient-to-br from-[#fff7f8] via-white to-[#fff0f2] border border-pink-200 rounded-3xl p-6 sm:p-7 shadow-xs text-left relative overflow-hidden">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
-          
-          {/* LEFT SUB-COLUMN: + INVITAR NUEVO INVERSOR */}
-          <div className="lg:col-span-5 flex flex-col justify-between space-y-4 lg:border-r lg:border-pink-150/80 lg:pr-7">
-            <div className="space-y-3.5">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[9.5px] font-sans font-black tracking-widest text-rose-500 uppercase block">
-                    🎁 PROGRAMA DE REGISTRO PREFERENTE
-                  </span>
-                  <span className="text-[10px] font-mono font-black text-rose-700 bg-rose-50 border border-pink-200 px-2.5 py-0.5 rounded-full">
-                    Tu Ref: #{userReferenceNumber}
-                  </span>
-                </div>
-                <h3 className="text-xl font-serif font-black text-rose-950 flex items-center gap-2 uppercase tracking-wide">
-                  <span>+ Invitar nuevo inversor</span>
+      {/* LOWER ROW: PROGRAMA DE REGISTRO PREFERENTE (6 cols) & COMPARTIR EN INSTAGRAM (6 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-stretch">
+
+        {/* CARD 3: PROGRAMA DE REGISTRO PREFERENTE / + INVITAR NUEVO INVERSOR */}
+        <div className="lg:col-span-6 relative rounded-[24px] overflow-hidden border border-pink-200/90 shadow-[0_14px_34px_-10px_rgba(190,24,93,0.16)] bg-white flex flex-col justify-between text-left">
+          {/* Silk Wave & Gold-Bowed Pink Gift Box Bottom Backdrop */}
+          <img
+            src={giftSilkCornerImg}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="absolute inset-x-0 bottom-0 w-full h-56 sm:h-64 object-cover object-bottom pointer-events-none select-none"
+          />
+          <div
+            className="absolute inset-x-0 bottom-0 h-56 sm:h-64 pointer-events-none"
+            style={{
+              background: 'linear-gradient(180deg, rgba(255,255,255,1) 0%, rgba(255,255,255,0.65) 28%, rgba(255,255,255,0) 65%)'
+            }}
+          />
+
+          {/* Glossy Magenta Header Bar */}
+          <div className="relative z-10 px-5 py-3 bg-gradient-to-r from-[#ff2d85] via-[#d91463] to-[#9b0844] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Gift className="w-4.5 h-4.5 text-white shrink-0" />
+              <span className="text-xs sm:text-[13px] font-extrabold text-white uppercase tracking-wider truncate">
+                PROGRAMA DE REGISTRO PREFERENTE
+              </span>
+            </div>
+            <span className="bg-white text-[#9b0844] font-extrabold text-xs px-3.5 py-1 rounded-full shadow-xs tabular-nums shrink-0 whitespace-nowrap">
+              Tu Ref: #{userReferenceNumber}
+            </span>
+          </div>
+
+          {/* Card Body */}
+          <div className="relative z-10 p-5 sm:p-6 flex-1 flex flex-col justify-between gap-5">
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <h3 className="font-serif font-extrabold text-2xl sm:text-[28px] leading-tight tracking-tight">
+                  <span className="text-[#d91463]">+ INVITAR</span>{' '}
+                  <span className="text-slate-950">NUEVO INVERSOR</span>
                 </h3>
-                <p className="text-xs text-slate-500 font-semibold leading-normal">
-                  "Comparte tu enlace y gana el 10% de sus premios"
+                <p className="text-sm text-slate-700 font-medium flex items-center gap-2">
+                  <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Comparte tu enlace y gana el 10% de sus premios</span>
                 </p>
               </div>
 
-              {/* Link field container */}
-              <div className="bg-white border border-pink-200 p-2 rounded-xl flex items-center justify-between gap-2 shadow-inner">
+              {/* Referral Link Field + Luxury Metallic Gold COPIAR Button */}
+              <div className="bg-white border border-pink-200/90 rounded-2xl p-1.5 pl-4 flex items-center justify-between gap-2 shadow-[inset_0_2px_6px_rgba(190,24,93,0.06)]">
                 <input
                   type="text"
                   readOnly
                   value={referralLink}
-                  className="bg-transparent text-xs font-mono font-bold text-rose-900 select-all flex-1 px-1.5 py-0.5 min-w-0"
+                  aria-label="Enlace de referido"
+                  className="bg-transparent text-xs sm:text-sm font-medium text-slate-800 select-all flex-1 py-1 min-w-0 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(referralLink);
+                    navigator.clipboard.writeText(referralLink).catch(() => {});
                     setCopied(true);
                     setTimeout(() => setCopied(false), 2500);
                   }}
-                  className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white font-black text-[10px] uppercase tracking-wider rounded-lg transition shrink-0 cursor-pointer flex items-center gap-1.5 border-0 shadow-xs"
+                  className="px-4 sm:px-5 py-2.5 rounded-xl bg-gradient-to-b from-[#f7e296] via-[#d9a93d] to-[#b37e1e] hover:brightness-105 text-slate-950 font-extrabold text-xs uppercase tracking-wider shadow-[0_6px_14px_-4px_rgba(179,126,30,0.5)] border border-[#ebd075] transition shrink-0 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copiado' : 'COPIAR'}</span>
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-900" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'COPIADO' : 'COPIAR'}</span>
                 </button>
               </div>
 
-              {/* Quick action grid (WhatsApp, Telegram, Instagram) */}
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(`Sigue mi enlace de Haute Couture en Fashion Finances y gana el 10% de premios: ${referralLink}`))}
-                  className="py-2.5 bg-[#25D366] hover:bg-[#20ba5a] text-white border border-transparent rounded-xl text-[10px] font-extrabold uppercase tracking-wide transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+              {/* 3 Glossy Pill Social Share Buttons */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`Sigue mi enlace de Haute Couture en Fashion Finances y gana el 10% de premios: ${referralLink}`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 bg-gradient-to-b from-[#25d366] to-[#128c3e] hover:brightness-105 text-white rounded-full text-[11px] font-extrabold uppercase tracking-wide transition flex items-center justify-center gap-1.5 shadow-[0_6px_14px_-4px_rgba(18,140,62,0.45)] active:scale-[0.98] whitespace-nowrap no-underline"
                 >
-                  <span className="text-xs">💬</span>
+                  <Send className="w-3.5 h-3.5 shrink-0" />
                   <span>WhatsApp</span>
-                </button>
-                
-                <button
-                  type="button"
-                  onClick={() => window.open('https://t.me/share/url?url=' + encodeURIComponent(referralLink) + '&text=' + encodeURIComponent('Únete a mi red de patrocinados de Haute Couture en Fashion Finances.'))}
-                  className="py-2.5 bg-[#0088cc] hover:bg-[#0077b5] text-white border border-transparent rounded-xl text-[10px] font-extrabold uppercase tracking-wide transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+                </a>
+
+                <a
+                  href={`https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('Únete a mi red de patrocinados de Haute Couture en Fashion Finances.')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-2.5 px-3 bg-gradient-to-b from-[#29a9ea] to-[#0077b5] hover:brightness-105 text-white rounded-full text-[11px] font-extrabold uppercase tracking-wide transition flex items-center justify-center gap-1.5 shadow-[0_6px_14px_-4px_rgba(0,119,181,0.45)] active:scale-[0.98] whitespace-nowrap no-underline"
                 >
-                  <span className="text-xs">✈️</span>
+                  <Send className="w-3.5 h-3.5 shrink-0" />
                   <span>Telegram</span>
-                </button>
+                </a>
 
                 <button
                   type="button"
-                  onClick={() => setShowInstagramKit(!showInstagramKit)}
-                  className="py-2.5 bg-gradient-to-r from-purple-600 via-pink-600 to-rose-600 hover:brightness-110 text-white border border-transparent rounded-xl text-[10px] font-extrabold uppercase tracking-wide transition flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.98]"
+                  onClick={() => {
+                    setShowInstagramKit(true);
+                    handleCopyInstagramInvitation();
+                  }}
+                  className="py-2.5 px-3 bg-gradient-to-r from-[#d91463] via-[#e11d74] to-[#b80c57] hover:brightness-110 text-white border-0 rounded-full text-[11px] font-extrabold uppercase tracking-wide transition flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_6px_14px_-4px_rgba(217,20,99,0.45)] active:scale-[0.98] whitespace-nowrap"
                 >
-                  <span className="text-xs">📸</span>
+                  <Instagram className="w-3.5 h-3.5 shrink-0" />
                   <span>Instagram</span>
                 </button>
               </div>
             </div>
 
-            {/* Bottom Actions */}
-            <div className="space-y-2.5 pt-2">
+            {/* Bottom Centered Pill Actions Floating Cleanly Beside the Gift Box */}
+            <div className="w-full max-w-[300px] mx-auto sm:ml-auto sm:mr-6 space-y-2.5 pt-4 pb-1">
               <button
                 type="button"
                 onClick={() => setShowQrModal(true)}
-                className="w-full py-2.5 bg-white hover:bg-rose-50/70 border border-pink-200 text-rose-700 font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition shadow-3xs flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 px-5 bg-white/95 hover:bg-pink-50 border border-pink-300/90 text-[#9b0844] font-extrabold text-xs uppercase tracking-wider rounded-full transition shadow-[0_6px_16px_-6px_rgba(190,24,93,0.2)] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
               >
-                <span className="w-5 h-5 rounded-full bg-pink-100 text-rose-600 flex items-center justify-center shrink-0">
-                  <QrCode className="w-3.5 h-3.5" />
-                </span>
+                <QrCode className="w-4 h-4 text-[#d91463] shrink-0" />
                 <span>MOSTRAR CÓDIGO QR</span>
               </button>
 
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={() => onOpenRegisterForm && onOpenRegisterForm()}
-                  className="text-[10.5px] font-black uppercase text-rose-600 hover:text-rose-700 underline tracking-wide bg-transparent border-0 cursor-pointer"
-                >
-                  ✍️ Registrar referido manual (+)
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenRegisterForm) {
+                    onOpenRegisterForm();
+                  } else {
+                    setShowAddForm((prev) => !prev);
+                  }
+                }}
+                className="w-full py-2.5 px-5 bg-[#fff5f9]/95 hover:bg-pink-100/80 border border-pink-300/90 text-[#9b0844] font-extrabold text-xs uppercase tracking-wider rounded-full transition shadow-[0_6px_16px_-6px_rgba(190,24,93,0.16)] flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              >
+                <Calendar className="w-4 h-4 text-[#d91463] shrink-0" />
+                <span>REGISTRAR REFERIDO MANUAL (+)</span>
+              </button>
             </div>
           </div>
+        </div>
 
-          {/* RIGHT SUB-COLUMN: COMPARTIR EN INSTAGRAM */}
-          <div className="lg:col-span-7 flex flex-col justify-between bg-white border border-pink-150 rounded-2xl p-5 shadow-2xs space-y-4">
-            <div className="space-y-3.5">
-              <div className="flex items-center justify-between border-b border-pink-100/70 pb-2.5">
-                <div className="flex items-center gap-2 text-xs font-black text-rose-950 uppercase tracking-wider">
-                  <span className="p-1 rounded-md bg-pink-100 text-rose-600">
-                    <Instagram className="w-4 h-4" />
-                  </span>
-                  <span>COMPARTIR EN INSTAGRAM</span>
-                </div>
-                <span className="text-[9.5px] font-bold text-rose-500 font-mono uppercase bg-rose-50 border border-pink-150 px-2.5 py-0.5 rounded-full">
-                  Kit de Difusión
-                </span>
-              </div>
-
-              {/* Upper row: Banner + Platform text side by side */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
-                <div className="sm:col-span-5 relative rounded-xl overflow-hidden h-28 border border-slate-100 shadow-3xs shrink-0">
-                  <img 
-                    src="https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=600" 
-                    alt="Fashion Finances" 
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent flex flex-col justify-end p-2.5">
-                    <span className="text-[11px] font-bold text-pink-300 uppercase tracking-wide">Fashion Finances</span>
-                    <span className="text-[9px] text-slate-200">Alta Costura & Finanzas</span>
-                  </div>
-                </div>
-
-                <div className="sm:col-span-7">
-                  <p className="text-xs text-slate-600 leading-relaxed bg-slate-50/80 p-3 rounded-xl border border-slate-100 font-medium">
-                    <strong className="text-slate-900">Fashion Finances</strong> es la plataforma exclusiva que unifica la elegancia de la Alta Costura con estrategias avanzadas de patrocinio, permitiendo monetizar portafolios y expandir redes de contactos.
-                  </p>
-                </div>
-              </div>
-
-              {/* Invitation message preview & copy */}
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-[9.5px] text-slate-500 font-mono font-bold uppercase">
-                    Mensaje de Invitación:
-                  </span>
-                  <span className="text-[9.5px] text-pink-600 font-semibold">Listo para portapapeles</span>
-                </div>
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 relative">
-                  <p className="text-xs text-slate-700 font-medium select-all leading-relaxed max-h-24 overflow-y-auto pr-1">
-                    ✨ ¡Te invito a unirte a Fashion Finances! La primera plataforma que une la elegancia de la Alta Costura con inversiones inteligentes de patrocinio. 💎 Regístrate gratis con mi enlace preferente, descubre el portafolio de modelos top y gana comisiones reales: {referralLink} #FashionFinances #ModayFinanzas #HauteCouture
-                  </p>
-                </div>
-              </div>
+        {/* CARD 4: COMPARTIR EN INSTAGRAM — Editorial Video Preview + Kit de Difusión */}
+        <div className="lg:col-span-6 rounded-[24px] overflow-hidden border border-pink-200/90 shadow-[0_14px_34px_-10px_rgba(190,24,93,0.16)] bg-white flex flex-col justify-between text-left">
+          {/* Glossy Magenta Header Bar */}
+          <div className="px-5 py-3 bg-gradient-to-r from-[#ff2d85] via-[#d91463] to-[#9b0844] flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Instagram className="w-5 h-5 text-white shrink-0" />
+              <span className="text-xs sm:text-[13px] font-extrabold text-white uppercase tracking-wider truncate">
+                COMPARTIR EN INSTAGRAM
+              </span>
             </div>
-
             <button
               type="button"
-              onClick={() => {
-                navigator.clipboard.writeText(`✨ ¡Te invito a unirte a Fashion Finances! La primera plataforma que une la elegancia de la Alta Costura con inversiones inteligentes de patrocinio. 💎 Regístrate gratis con mi enlace preferente, descubre el portafolio de modelos top y gana comisiones reales: ${referralLink} #FashionFinances #ModayFinanzas #HauteCouture`);
-                setCopiedInstagramMsg(true);
-                setTimeout(() => setCopiedInstagramMsg(false), 2500);
-              }}
-              className="w-full py-2.5 px-3 bg-gradient-to-r from-purple-600 via-pink-600 to-rose-500 hover:brightness-105 text-white font-extrabold text-[10.5px] uppercase tracking-wide rounded-xl transition flex items-center justify-center gap-2 cursor-pointer border-0 shadow-xs active:scale-[0.99]"
+              onClick={handleCopyInstagramInvitation}
+              className="bg-white hover:bg-pink-50 text-[#b80c57] font-extrabold text-[11px] uppercase tracking-wider px-3.5 py-1 rounded-full shadow-xs inline-flex items-center gap-1.5 cursor-pointer border-0 transition shrink-0 whitespace-nowrap"
+              title="Copiar kit de difusión completo"
             >
-              {copiedInstagramMsg ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
-              <span>{copiedInstagramMsg ? '¡Copiado al Portapapeles!' : 'Copiar Invitación para Instagram'}</span>
+              <span>{copiedInstagramMsg ? 'KIT COPIADO' : 'KIT DE DIFUSIÓN'}</span>
+              {copiedInstagramMsg ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Download className="w-3.5 h-3.5" />}
             </button>
           </div>
 
+          {/* Card Body */}
+          <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4">
+            {/* Upper Row: Editorial Video Preview + Platform Copy */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+              <button
+                type="button"
+                onClick={() => setShowVideoPreviewModal(true)}
+                className="sm:col-span-6 relative rounded-2xl overflow-hidden aspect-[16/10] border border-pink-200/90 shadow-md group cursor-pointer p-0 text-left bg-slate-950"
+                title="Ver presentación de Fashion Finances"
+              >
+                <img
+                  src={instagramPreviewImg}
+                  alt="Fashion Finances Alta Costura"
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                {/* Centered Play Button Overlay */}
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="w-11 h-11 rounded-full bg-black/55 border border-white/75 backdrop-blur-xs flex items-center justify-center text-white shadow-lg transition-transform duration-200 group-hover:scale-110">
+                    <Play className="w-5 h-5 fill-white ml-0.5" />
+                  </span>
+                </div>
+                {/* Editorial Title Scrim Bottom-Left */}
+                <div className="absolute bottom-2.5 left-3 right-3">
+                  <span className="font-serif font-bold text-white text-base sm:text-lg leading-none block tracking-wide drop-shadow">
+                    FASHION
+                  </span>
+                  <span className="font-serif font-bold text-white text-base sm:text-lg leading-tight block tracking-wide drop-shadow">
+                    FINANCES
+                  </span>
+                  <span className="text-[10px] text-pink-100/90 font-medium tracking-wider block mt-0.5">
+                    Fashion · Finance · Success
+                  </span>
+                </div>
+              </button>
+
+              <div className="sm:col-span-6 space-y-3">
+                <p className="text-xs sm:text-[13px] text-slate-800 leading-relaxed font-medium">
+                  <strong className="text-slate-950 font-extrabold">Fashion Finances</strong> es la plataforma exclusiva que une la elegancia de la Alta Costura con estrategias avanzadas de patrocinio, permitiendo monetizar portafolios y expandir redes de contacto.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowPlatformInfo((prev) => !prev)}
+                  className="text-xs sm:text-[13px] font-bold text-[#d91463] hover:text-[#9b0844] inline-flex items-center gap-1.5 cursor-pointer bg-transparent border-0 p-0 transition-colors"
+                >
+                  <span>{showPlatformInfo ? 'Ocultar resumen' : 'Leer más sobre la plataforma'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                {showPlatformInfo && (
+                  <p className="text-[11.5px] text-slate-700 bg-[#fff5f9] border border-pink-200/80 rounded-xl p-2.5 leading-relaxed">
+                    Cada referido registrado con tu enlace queda vinculado a tu red oficial: recibes automáticamente el <strong className="text-[#b80c57]">10% de comisión</strong> sobre sus premios en rondas y pasarelas.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Lower Blush Invitation Message Box */}
+            <div className="bg-[#fff4f9] border border-pink-200/90 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#9b0844] uppercase tracking-wider">
+                  <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span>MENSAJE DE INVITACIÓN Y ENLACE</span>
+                </div>
+                <p className="text-xs text-slate-800 font-medium leading-relaxed select-all">
+                  ✨ ¡Te invito a unirte a Fashion Finances! La primera plataforma que une la elegancia de la Alta Costura con inversiones inteligentes de patrocinio.{' '}
+                  <span className="font-mono text-[#9b0844] font-semibold break-all">{referralLink}</span>
+                </p>
+                <p className="text-[11px] font-bold text-[#d91463]">
+                  #FashionFinances #ModayFinanzas #HauteCouture
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyInstagramInvitation}
+                className="px-4 py-2.5 bg-white hover:bg-pink-50 border border-pink-300/90 text-[#b80c57] font-extrabold text-[10.5px] uppercase tracking-wider rounded-xl transition flex items-center justify-center gap-2 cursor-pointer shadow-xs shrink-0 whitespace-nowrap active:scale-[0.98]"
+              >
+                {copiedInstagramMsg ? <Check className="w-4 h-4 text-emerald-600 shrink-0" /> : <Copy className="w-4 h-4 shrink-0" />}
+                <span className="leading-tight text-left">
+                  {copiedInstagramMsg ? '¡COPIADO!' : 'COPIAR INVITACIÓN'}
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Editorial Preview Modal for Instagram Diffusion Card */}
+      {showVideoPreviewModal && (
+        <div
+          className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in"
+          onClick={() => setShowVideoPreviewModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl overflow-hidden max-w-lg w-full border border-pink-200 shadow-2xl relative text-left"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative aspect-video bg-slate-950">
+              <img
+                src={instagramPreviewImg}
+                alt="Fashion Finances Editorial"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+              <button
+                type="button"
+                onClick={() => setShowVideoPreviewModal(false)}
+                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center border border-white/20 cursor-pointer"
+                aria-label="Cerrar vista previa"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <div className="absolute bottom-4 left-5 right-5 text-white">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-pink-300">Kit Oficial de Difusión</p>
+                <h4 className="font-serif font-extrabold text-2xl leading-tight mt-0.5">Fashion Finances</h4>
+                <p className="text-xs text-pink-100/90 mt-1">Alta Costura, Patrocinio Estratégico y Recompensas del 10% en Tiempo Real.</p>
+              </div>
+            </div>
+            <div className="p-5 flex flex-wrap items-center justify-between gap-3 bg-[#fff6fa]">
+              <span className="text-xs font-mono font-bold text-[#9b0844] truncate">Ref: #{userReferenceNumber}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleCopyInstagramInvitation();
+                  setShowVideoPreviewModal(false);
+                }}
+                className="px-4 py-2 rounded-full bg-gradient-to-r from-[#ff2d85] to-[#b80c57] text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer border-0 shadow-xs inline-flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar kit e invitación</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Form: Add New Patrocinado (Simulates manually registering referrals) */}
       {showAddForm && (
@@ -892,7 +1120,7 @@ export default function PatrocinadosView({
       )}
 
       {/* FILTER TABS & SEARCH INPUT (Todos, Inversores, Modelos, Pendientes) */}
-      <div className="space-y-4 pt-4 border-t border-pink-50">
+      <div id="patrocinados-filter-bar" className="space-y-4 pt-2">
         
         {/* Tab Pills Selection Header */}
         <div className="flex flex-wrap gap-2 justify-center sm:justify-start items-center">

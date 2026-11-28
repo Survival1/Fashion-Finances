@@ -181,6 +181,8 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
         el.requestFullscreen().catch((err: any) => console.warn(err));
       } else if (el.webkitRequestFullscreen) {
         el.webkitRequestFullscreen();
+      } else if ((videoRef.current as any)?.webkitEnterFullscreen) {
+        (videoRef.current as any).webkitEnterFullscreen();
       } else if (el.mozRequestFullScreen) {
         el.mozRequestFullScreen();
       }
@@ -304,7 +306,7 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
           src={videoSrc}
           poster={heroPoster}
           playsInline
-          preload="auto"
+          preload="metadata"
           muted={isMuted}
           onTimeUpdate={handleTimeUpdate}
           onLoadedMetadata={handleLoadedMetadata}

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { ModelProfile, FinancialMovement } from '../types';
-import { computeTotalRankingAndVideoLikes } from '../utils/likesCounter';
+import { useSyncedAccumulatedLikes } from '../utils/likesCounter';
 import {
   notifyUserGiftsVaultUpdated,
   useSyncedUserGiftsValue,
@@ -1589,6 +1589,7 @@ interface VictoriaSecretRankingProps {
   backofficeBalance?: number;
   currentUserAvatar?: string;
   currentUserName?: string;
+  currentUserUsername?: string;
   onSyncBackofficeBalance?: (nextBalance: number, movementDescription?: string, deltaAmount?: number) => void;
   onSelectModel?: (model: ModelProfile) => void;
   onNavigateToStore?: (storeId: string) => void;
@@ -1607,6 +1608,7 @@ export default function VictoriaSecretRanking({
   backofficeBalance,
   currentUserAvatar,
   currentUserName,
+  currentUserUsername,
   onSyncBackofficeBalance,
   onSelectModel,
   onNavigateToStore,
@@ -2680,24 +2682,11 @@ export default function VictoriaSecretRanking({
     return list.sort((a, b) => (b.totalLikes || 0) - (a.totalLikes || 0));
   }, [models]);
 
-  const [likesSyncTick, setLikesSyncTick] = useState(0);
-  useEffect(() => {
-    const refreshLikes = () => setLikesSyncTick((t) => t + 1);
-    window.addEventListener('ranking_likes_updated', refreshLikes);
-    window.addEventListener('saved_videos_updated', refreshLikes);
-    window.addEventListener('coll_casting_live_videos_updated', refreshLikes);
-    window.addEventListener('storage', refreshLikes);
-    return () => {
-      window.removeEventListener('ranking_likes_updated', refreshLikes);
-      window.removeEventListener('saved_videos_updated', refreshLikes);
-      window.removeEventListener('coll_casting_live_videos_updated', refreshLikes);
-      window.removeEventListener('storage', refreshLikes);
-    };
-  }, []);
-
-  const totalRankingAndVideoLikes = React.useMemo(() => {
-    return computeTotalRankingAndVideoLikes(masterSortedRanking);
-  }, [masterSortedRanking, likesSyncTick, activeTab, isOpen]);
+  const syncedUserLikes = useSyncedAccumulatedLikes(
+    { username: currentUserUsername, name: currentUserName },
+    Boolean(isVisitor)
+  );
+  const totalRankingAndVideoLikes = syncedUserLikes.totalLikes;
 
   // Set of female names for precise gender filtering
   const FEMALE_NAMES = React.useMemo(() => new Set([
@@ -3645,7 +3634,7 @@ export default function VictoriaSecretRanking({
                         CONTADOR DE LIKES
                       </span>
                       <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums leading-none block">
-                        {totalRankingAndVideoLikes.toLocaleString()}
+                        {totalRankingAndVideoLikes.toLocaleString('es-ES')}
                       </span>
                     </div>
                   </div>
@@ -4153,7 +4142,7 @@ export default function VictoriaSecretRanking({
               {/* Centro de Regalos y Finanzas Banner (Luxury Gold Silk & Diamonds Theme - Marco difuminado) */}
               <div className="relative overflow-hidden rounded-3xl bg-transparent group">
                 <img 
-                  src="/assets/aistudio/centro_regalos_banner_diffused.webp" 
+                  src="/assets/aistudio/centro_regalos_banner_diffused_v2.webp" 
                   alt="Centro de Regalos" 
                   className="w-full h-auto object-contain rounded-3xl block select-none pointer-events-none" 
                 />

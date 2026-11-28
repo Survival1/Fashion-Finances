@@ -13,6 +13,7 @@ import {
   recordAuditLog,
   AdminUserRecord,
   AdminManualBalanceAdjustment,
+  AdminBalanceTransferRecord,
   AdminProjectRecord,
   AdminSessionRecord,
   AdminRoundHistoryRecord,
@@ -539,6 +540,117 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       username: target.username,
       balance: safeBalance
     });
+    return true;
+  }
+
+  // 1c-bis. Public Balance Transfers Sync (User Backoffice Transfers -> Admin Portal)
+  if (pathname === '/api/admin/transfers/sync' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const rawList: any[] = Array.isArray(body?.transfers)
+      ? body.transfers.slice(0, 300)
+      : body?.transfer && typeof body.transfer === 'object'
+        ? [body.transfer]
+        : [];
+
+    const syncDb = loadAdminDatabase();
+    const existing: AdminBalanceTransferRecord[] = Array.isArray(syncDb.balanceTransfers)
+      ? syncDb.balanceTransfers
+      : [];
+
+    const byKey = new Map<string, AdminBalanceTransferRecord>();
+    for (const item of existing) {
+      const key = String(item.id || item.referenceCode || '').trim();
+      if (key) byKey.set(key, item);
+    }
+
+    let addedCount = 0;
+    for (const raw of rawList) {
+      if (!raw || typeof raw !== 'object') continue;
+      const amount = Math.round(Number(raw.amount) * 100) / 100;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000_000) continue;
+
+      const id = sanitizePlainText(String(raw.id || ''), 90) || `trf-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const referenceCode = sanitizePlainText(String(raw.referenceCode || ''), 40) || `TRF-${Date.now().toString().slice(-6)}`;
+      const senderId = sanitizePlainText(String(raw.senderId || ''), 90);
+      const senderName = sanitizePlainText(String(raw.senderName || ''), 120);
+      const senderUsername = sanitizePlainText(String(raw.senderUsername || ''), 64).replace(/^@/, '');
+      const recipientId = sanitizePlainText(String(raw.recipientId || ''), 90);
+      const recipientName = sanitizePlainText(String(raw.recipientName || ''), 120);
+      const recipientUsername = sanitizePlainText(String(raw.recipientUsername || ''), 64).replace(/^@/, '');
+
+      if ((!senderId && !senderUsername) || (!recipientId && !recipientUsername)) continue;
+
+      const key = id || referenceCode;
+      if (byKey.has(key)) continue;
+
+      const createdAtRaw = typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
+        ? raw.createdAt
+        : new Date().toISOString();
+
+      const record: AdminBalanceTransferRecord = {
+        id,
+        referenceCode,
+        senderId: senderId || `usr-${senderUsername}`,
+        senderName: senderName || senderUsername || 'Usuario',
+        senderUsername: senderUsername || senderId,
+        senderAvatar: sanitizeAdminMediaUrl(raw.senderAvatar),
+        recipientId: recipientId || `usr-${recipientUsername}`,
+        recipientName: recipientName || recipientUsername || 'Usuario',
+        recipientUsername: recipientUsername || recipientId,
+        recipientAvatar: sanitizeAdminMediaUrl(raw.recipientAvatar),
+        amount,
+        concept: sanitizePlainText(String(raw.concept || 'Transferencia entre amigos'), 160),
+        createdAt: createdAtRaw,
+        status: 'completed'
+      };
+
+      byKey.set(key, record);
+      addedCount += 1;
+    }
+
+    if (addedCount > 0) {
+      syncDb.balanceTransfers = Array.from(byKey.values())
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 1000);
+      saveAdminDatabase(syncDb);
+    }
+
+    sendJson(res, 200, {
+      success: true,
+      added: addedCount,
+      totalTransfers: Array.isArray(syncDb.balanceTransfers) ? syncDb.balanceTransfers.length : existing.length
+    });
+    return true;
+  }
+
+  // 1c-ter. User-scoped Balance Transfers History (returns only transfers involving the requested user)
+  if (pathname === '/api/admin/transfers/user' && req.method === 'GET') {
+    const qId = sanitizePlainText(String(params.get('id') || ''), 90).toLowerCase();
+    const qUsername = sanitizePlainText(String(params.get('username') || ''), 64).toLowerCase().replace(/^@/, '');
+
+    if (!qId && !qUsername) {
+      sendJson(res, 200, { transfers: [] });
+      return true;
+    }
+
+    const syncDb = loadAdminDatabase();
+    const allTransfers: AdminBalanceTransferRecord[] = Array.isArray(syncDb.balanceTransfers)
+      ? syncDb.balanceTransfers
+      : [];
+
+    const matchesParty = (partyId?: string, partyUsername?: string): boolean => {
+      const pId = String(partyId || '').trim().toLowerCase();
+      const pUser = String(partyUsername || '').trim().toLowerCase().replace(/^@/, '');
+      if (qId && pId && qId === pId) return true;
+      if (qUsername && pUser && qUsername === pUser) return true;
+      return false;
+    };
+
+    const userTransfers = allTransfers
+      .filter((t) => matchesParty(t.senderId, t.senderUsername) || matchesParty(t.recipientId, t.recipientUsername))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    sendJson(res, 200, { transfers: userTransfers });
     return true;
   }
 
@@ -1092,6 +1204,23 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         totalAdjustments: adjustments.length,
         totalCredited: Math.round(totalCredited * 100) / 100,
         totalDebited: Math.round(totalDebited * 100) / 100
+      }
+    });
+    return true;
+  }
+
+  // User-to-User Balance Transfers History (Admin financial audit)
+  if (pathname === '/api/admin/transfers' && req.method === 'GET') {
+    if (!requirePermission('payments', 'read', 'consultar historial de transferencias de saldo entre usuarios')) return true;
+    const transfers: AdminBalanceTransferRecord[] = Array.isArray(db.balanceTransfers)
+      ? db.balanceTransfers
+      : [];
+    const totalVolume = transfers.reduce((acc, t) => acc + Number(t.amount || 0), 0);
+    sendJson(res, 200, {
+      transfers,
+      stats: {
+        totalTransfers: transfers.length,
+        totalVolume: Math.round(totalVolume * 100) / 100
       }
     });
     return true;

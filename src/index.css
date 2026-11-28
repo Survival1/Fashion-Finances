@@ -455,29 +455,40 @@ html,
 
 html {
   scroll-behavior: smooth;
-  height: 100%;
   min-height: 100%;
-  width: 100% !important;
-  max-width: 100% !important;
-  overflow-x: hidden !important;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   box-sizing: border-box;
+  background-color: #ffffff;
 }
 
 body {
-  width: 100% !important;
-  max-width: 100% !important;
-  overflow-x: hidden !important;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
   min-height: 100%;
+  min-height: 100dvh;
   box-sizing: border-box;
   margin: 0 !important;
   padding: 0 !important;
+  padding-bottom: env(safe-area-inset-bottom);
+  -webkit-overflow-scrolling: touch;
+  -webkit-tap-highlight-color: transparent;
+  background-color: #ffffff;
 }
 
 #root {
-  width: 100% !important;
-  max-width: 100% !important;
-  overflow-x: hidden !important;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
   min-height: 100%;
+  min-height: 100dvh;
   box-sizing: border-box;
   position: relative;
 }
@@ -489,16 +500,15 @@ body {
   width: 0px !important;
 }
 
-/* Mobile viewport configuration (responsive layout with full scrollability) */
+/* Mobile & iPhone viewport configuration (native iOS Safari momentum scrolling without nested scroll traps) */
 @media (max-width: 768px) {
   html, body {
     width: 100%;
     min-height: 100%;
-    min-height: 100vh;
     min-height: 100dvh;
     overflow-x: hidden;
-    overflow-y: auto;
-    touch-action: auto;
+    overflow-x: clip;
+    touch-action: manipulation;
     -webkit-overflow-scrolling: touch;
   }
 
@@ -506,13 +516,18 @@ body {
     position: relative;
     width: 100%;
     min-height: 100%;
-    min-height: 100vh;
     min-height: 100dvh;
     overflow-x: hidden;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow-x: clip;
     display: flex;
     flex-direction: column;
+  }
+
+  /* Prevent iOS Safari automatic viewport zoom when focusing inputs/selects/textareas */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: max(16px, 1em);
   }
 
   /* 📱 MOBILE IPHONE FULL VIEWPORT & SCROLL-SNAP RULES */

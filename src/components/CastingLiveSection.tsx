@@ -44,6 +44,7 @@ import {
   CASTING_VOTES_SYNC_EVENT,
   SyncedCastingVoteEntry
 } from '../utils/castingVotesSync';
+import votingProjectGlamourBg from '../assets/images/voting_project_glamour_bg_1795864473684.jpg';
 import { 
   Sparkles, 
   Database,
@@ -16126,7 +16127,7 @@ export default function CastingLiveSection({
                 setShowCreationTypeModal(false);
                 setShowCreateStoryModal(true);
               }}
-              className="w-full p-4 rounded-2xl border-2 border-pink-300/80 hover:border-[#fe2c55] bg-gradient-to-r from-[#FADADD] via-[#F8C6D8] to-[#FF85A1]/40 hover:from-[#F8C6D8] hover:to-[#FF85A1]/60 transition-all cursor-pointer text-left group flex items-start gap-3.5 shadow-2xs hover:shadow-md active:scale-[0.99]"
+              className="pearl-pink-btn custom-bg w-full p-4 rounded-2xl transition-all cursor-pointer text-left group flex items-start gap-3.5 active:scale-[0.99]"
             >
               <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 via-rose-500 to-purple-600 text-white flex items-center justify-center text-2xl shrink-0 shadow-md group-hover:scale-105 transition duration-200">
                 📸
@@ -16189,7 +16190,7 @@ export default function CastingLiveSection({
                 setLiveChannelsCategoryFilter('todos');
                 setShowStreamOptionsModal(true);
               }}
-              className="w-full p-4 rounded-2xl border-2 border-pink-300/80 hover:border-[#fe2c55] bg-gradient-to-r from-[#FADADD] via-[#F8C6D8] to-[#FF85A1]/40 hover:from-[#F8C6D8] hover:to-[#FF85A1]/60 transition-all cursor-pointer text-left group flex items-start gap-3.5 shadow-2xs hover:shadow-md active:scale-[0.99]"
+              className="pearl-pink-btn custom-bg w-full p-4 rounded-2xl transition-all cursor-pointer text-left group flex items-start gap-3.5 active:scale-[0.99]"
             >
               <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#fe2c55] to-rose-600 text-white flex items-center justify-center text-2xl shrink-0 shadow-md group-hover:scale-105 transition duration-200">
                 🔴
@@ -17030,84 +17031,191 @@ export default function CastingLiveSection({
             </div>
           )}
 
-          {/* Project Core Details */}
-          <div className="bg-white rounded-2xl border-2 border-slate-200/90 hover:border-[#fe2c55]/60 p-3.5 sm:p-4 shadow-xs space-y-3">
-            <div className="space-y-1">
-              <span className="text-[9px] font-black uppercase tracking-wider text-[#fe2c55] bg-rose-50 px-2.5 py-0.5 rounded-md border border-rose-100 inline-block">
-                {proj.category}
-              </span>
-              <h4 className="text-sm sm:text-base font-black text-slate-900 leading-tight m-0">
-                {proj.title}
-              </h4>
-              <p className="text-xs text-slate-600 leading-relaxed font-medium m-0 pt-1">
-                {proj.description}
-              </p>
-            </div>
+          {/* Project Core Details - Diseño Glamour Alta Costura (Micro-patrocinio de Moda Sostenible) */}
+          <div className="relative rounded-[26px] overflow-hidden p-3 sm:p-4 shadow-[0_14px_36px_rgba(166,40,94,0.22)] bg-[#fdf1f6]">
+            {/* Fondo satinado rosa + bokeh dorado de pasarela */}
+            <img
+              src={votingProjectGlamourBg}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-pink-200/15 via-white/10 to-rose-300/20 pointer-events-none" />
 
-            {/* Financial Metrics */}
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-              <div className="bg-slate-50 p-2 rounded-xl border border-slate-200">
-                <span className="text-[8.5px] font-extrabold text-slate-400 block uppercase">Meta</span>
-                <span className="text-[11px] sm:text-xs font-black text-slate-900 truncate block">
-                  {proj.fundingGoal || '50.000 €'}
-                </span>
+            {/* Diamantes flotantes facetados en las esquinas */}
+            <img
+              src="/assets/aistudio/voting_pink_diamond_alpha.webp"
+              alt=""
+              aria-hidden="true"
+              className="absolute -top-2 -right-2 w-[72px] sm:w-[88px] h-auto object-contain rotate-[10deg] drop-shadow-[0_6px_14px_rgba(185,20,90,0.35)] pointer-events-none select-none z-20"
+            />
+            <img
+              src="/assets/aistudio/voting_clear_diamond_alpha.webp"
+              alt=""
+              aria-hidden="true"
+              className="absolute top-[74px] sm:top-[84px] right-0.5 w-5 sm:w-6 h-auto object-contain -rotate-[12deg] drop-shadow-[0_2px_8px_rgba(255,255,255,0.9)] pointer-events-none select-none z-20"
+            />
+            <img
+              src="/assets/aistudio/voting_pink_diamond_alpha.webp"
+              alt=""
+              aria-hidden="true"
+              className="absolute -bottom-2 -left-2.5 w-[48px] sm:w-[58px] h-auto object-contain -rotate-[16deg] drop-shadow-[0_4px_10px_rgba(185,20,90,0.32)] pointer-events-none select-none z-20"
+            />
+            <img
+              src="/assets/aistudio/voting_clear_diamond_alpha.webp"
+              alt=""
+              aria-hidden="true"
+              className="absolute -bottom-1.5 -right-1.5 w-[38px] sm:w-[46px] h-auto object-contain rotate-[14deg] drop-shadow-[0_4px_10px_rgba(140,120,130,0.28)] pointer-events-none select-none z-20"
+            />
+
+            {/* Marco dorado metálico interior */}
+            <div className="relative z-10 rounded-[20px] p-[1.5px] bg-gradient-to-br from-[#e9cb90] via-[#c79447] to-[#efd7a6] shadow-[0_8px_28px_rgba(130,30,75,0.16)]">
+              <div className="relative rounded-[18.5px] bg-gradient-to-b from-[#fffdfd]/95 via-[#fff4f8]/93 to-[#fffaf5]/95 backdrop-blur-md px-3.5 sm:px-4 pt-3.5 pb-4 space-y-3 border border-white/85">
+                {/* Cabecera: Etiqueta joya + Título Serif + Descripción */}
+                <div className="space-y-1.5">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-b from-[#ff3a8d] via-[#cf005b] to-[#980042] text-white text-[9.5px] sm:text-[10.5px] font-extrabold uppercase tracking-[0.06em] border border-[#ff92c3]/75 shadow-[0_4px_12px_rgba(185,0,82,0.35),inset_0_1px_1.5px_rgba(255,255,255,0.68)]">
+                    <img
+                      src="/assets/aistudio/voting_pink_diamond_alpha.webp"
+                      alt=""
+                      aria-hidden="true"
+                      className="w-3.5 h-3.5 object-contain shrink-0 brightness-110"
+                    />
+                    <span>{proj.category}</span>
+                  </span>
+
+                  <h4 className="font-['Playfair_Display',Georgia,serif] text-[18px] sm:text-[21px] font-extrabold text-[#110c0f] leading-[1.16] tracking-[-0.01em] pr-11 m-0 pt-0.5">
+                    {proj.title}
+                  </h4>
+
+                  <p className="text-[12px] sm:text-[13px] text-[#1e181c] leading-[1.46] font-medium m-0 pt-0.5">
+                    {proj.description}
+                  </p>
+                </div>
+
+                {/* Métricas Financieras en 3 tarjetas brillo cristal */}
+                <div className="grid grid-cols-3 gap-2 pt-0.5">
+                  {/* META */}
+                  <div className="rounded-2xl bg-gradient-to-b from-[#fffefb] via-[#fdf9f2] to-[#f6ead8] border border-[#d6b26f] px-2 py-2 flex items-center justify-center gap-1.5 shadow-[0_4px_12px_rgba(180,138,68,0.16),inset_0_1.5px_1px_rgba(255,255,255,0.95)] min-w-0">
+                    <svg className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <ellipse cx="11" cy="21" rx="7" ry="2.6" fill="#C98A2B" />
+                      <ellipse cx="11" cy="19.5" rx="7" ry="2.6" fill="#F2C864" stroke="#B6781E" strokeWidth="0.9" />
+                      <ellipse cx="11" cy="16.5" rx="7" ry="2.6" fill="#D99B34" />
+                      <ellipse cx="11" cy="15" rx="7" ry="2.6" fill="#F7D57E" stroke="#B6781E" strokeWidth="0.9" />
+                      <ellipse cx="11" cy="12" rx="7" ry="2.6" fill="#D99B34" />
+                      <ellipse cx="11" cy="10.5" rx="7" ry="2.6" fill="#FBE29D" stroke="#B6781E" strokeWidth="0.9" />
+                      <ellipse cx="18" cy="22.5" rx="6" ry="2.2" fill="#B97B22" />
+                      <ellipse cx="18" cy="21.2" rx="6" ry="2.2" fill="#F4CC6C" stroke="#AE711B" strokeWidth="0.85" />
+                      <ellipse cx="18" cy="18.6" rx="6" ry="2.2" fill="#D99B34" />
+                      <ellipse cx="18" cy="17.3" rx="6" ry="2.2" fill="#FCE5A6" stroke="#AE711B" strokeWidth="0.85" />
+                    </svg>
+                    <div className="min-w-0 text-center">
+                      <span className="text-[7.5px] sm:text-[8.5px] font-extrabold text-[#5a6170] block uppercase tracking-wider leading-none">
+                        Meta
+                      </span>
+                      <span className="text-[11px] sm:text-[12.5px] font-black text-[#120d10] tabular-nums truncate block mt-0.5 leading-tight">
+                        {proj.fundingGoal || '50.000 €'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* ROI EST. */}
+                  <div className="rounded-2xl bg-gradient-to-b from-[#f0fff7] via-[#dafbe9] to-[#bcf4d6] border border-[#34c985] px-2 py-2 flex items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(16,185,129,0.2),inset_0_1.5px_1px_rgba(255,255,255,0.92)] min-w-0">
+                    <svg className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                      <rect x="4" y="17" width="3.5" height="6.5" rx="0.8" fill="#0B8B50" />
+                      <rect x="9.5" y="14" width="3.5" height="9.5" rx="0.8" fill="#0B8B50" />
+                      <rect x="15" y="11" width="3.5" height="12.5" rx="0.8" fill="#0A7F48" />
+                      <rect x="20.5" y="7.5" width="3.5" height="16" rx="0.8" fill="#076E3E" />
+                      <path d="M4.5 14L11 9.5L15 11.5L22.5 5" stroke="#087C46" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                      <path d="M18.5 4.8H22.8V9.1" stroke="#087C46" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    <div className="min-w-0 text-center">
+                      <span className="text-[7.5px] sm:text-[8.5px] font-extrabold text-[#087443] block uppercase tracking-wider leading-none">
+                        ROI Est.
+                      </span>
+                      <span className="text-[11px] sm:text-[12.5px] font-black text-[#066038] truncate block mt-0.5 leading-tight">
+                        {proj.roi?.split('+')[0] || '12%'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* VOTOS */}
+                  <div className="rounded-2xl bg-gradient-to-b from-[#fff5f8] via-[#ffe2ec] to-[#ffc8dc] border border-[#df6893] px-2 py-2 flex items-center justify-center gap-1.5 shadow-[0_4px_12px_rgba(219,39,119,0.16),inset_0_1.5px_1px_rgba(255,255,255,0.92)] min-w-0">
+                    <div className="min-w-0 text-center">
+                      <span className="text-[7.5px] sm:text-[8.5px] font-extrabold text-[#9d1243] block uppercase tracking-wider leading-none">
+                        Votos
+                      </span>
+                      <span className="text-[12px] sm:text-[13.5px] font-black text-[#8f0c3b] tabular-nums flex items-center justify-center gap-1 mt-0.5 leading-tight">
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <rect x="3" y="6" width="18" height="15" rx="2.5" fill="#9D0E43" />
+                          <path d="M7.5 11.5L10.7 14.7L17.2 7.8" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                        <span>{votesCount}</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Desglose de Fondos y Uso */}
+                <div className="rounded-2xl bg-gradient-to-b from-white/95 to-[#f6eff2]/92 border border-[#e3d4da] px-3 py-2.5 shadow-[0_5px_14px_rgba(120,60,88,0.08),inset_0_1.5px_1px_rgba(255,255,255,0.95)] space-y-0.5">
+                  <span className="text-[8.5px] sm:text-[9px] font-extrabold text-[#5e6575] uppercase tracking-[0.04em] block">
+                    Desglose de Fondos y Uso
+                  </span>
+                  <p className="font-semibold text-[#181316] leading-snug m-0 text-[11px] sm:text-[12px]">
+                    {proj.fundUsage || '60% Producción Textil Sostenible · 25% Marketing & Runway · 15% Certificaciones'}
+                  </p>
+                </div>
+
+                {/* Botones de Acción estilo Joya Doble Marco */}
+                <div className="pt-0.5 flex flex-col gap-2.5">
+                  {canVoteInCurrentRound && (
+                    <div className="p-[2px] rounded-2xl bg-gradient-to-b from-[#f7c8db] via-[#d97ba3] to-[#f7cbde] shadow-[0_8px_20px_rgba(182,0,82,0.3)]">
+                      <button
+                        type="button"
+                        id="btn-votar-por-proyecto-elegido"
+                        onClick={() => {
+                          handleVoteForProject(currentUser);
+                        }}
+                        className="w-full min-h-[44px] rounded-[14px] bg-gradient-to-b from-[#fb3b8c] via-[#c70058] to-[#91003e] hover:brightness-105 active:scale-[0.99] text-white font-extrabold py-2.5 px-4 transition duration-150 flex items-center justify-center gap-2 cursor-pointer border border-white/35 shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.68)] text-[11.5px] sm:text-[13px] uppercase tracking-[0.04em] font-sans"
+                      >
+                        <svg className="w-4.5 h-4.5 shrink-0 drop-shadow-xs" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <rect x="4" y="4" width="16" height="18" rx="2.5" fill="#F8E9D2" stroke="#C5A375" strokeWidth="1.2" />
+                          <rect x="8.5" y="2.2" width="7" height="3.2" rx="1.2" fill="#D8B37C" />
+                          <path d="M8.5 13L11 15.5L15.8 10.5" stroke="#5A2338" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                        <span className="truncate">VOTAR POR ESTE PROYECTO ({currentUser.name.split(' ')[0]})</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="p-[2px] rounded-2xl bg-gradient-to-b from-[#e6c584] via-[#b88940] to-[#edd3a0] shadow-[0_6px_16px_rgba(168,125,58,0.18)]">
+                    <button
+                      type="button"
+                      id="btn-ver-proyecto-completo"
+                      onClick={() => {
+                        setActiveFinanzasPopupUser(currentUser);
+                        setDetailProjectUser(currentUser);
+                        setShowProjectDetailsInPopup(true);
+                        setShowQueueInPopup(false);
+                      }}
+                      className="w-full min-h-[44px] rounded-[14px] bg-gradient-to-b from-[#ffffff] via-[#fdf9f2] to-[#f4eadb] hover:brightness-[0.99] active:scale-[0.99] text-[#141012] font-extrabold py-2.5 px-4 transition duration-150 flex items-center justify-center gap-2 cursor-pointer border border-white/85 shadow-[inset_0_1.5px_1.5px_rgba(255,255,255,0.95)] text-[11.5px] sm:text-[13px] uppercase tracking-[0.04em] font-sans"
+                    >
+                      <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <circle cx="10.5" cy="10.5" r="6" fill="url(#lensPinkGrad)" stroke="#3D1225" strokeWidth="1.8" />
+                        <path d="M15.2 15.2L20 20" stroke="#4D162E" strokeWidth="2.6" strokeLinecap="round" />
+                        <path d="M7.8 8.4C8.6 7.4 9.9 7 11.2 7.2" stroke="#FFFFFF" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+                        <defs>
+                          <radialGradient id="lensPinkGrad" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(8.5 8.5) rotate(45) scale(8.5)">
+                            <stop stopColor="#FFD6E8" />
+                            <stop offset="1" stopColor="#F0629D" />
+                          </radialGradient>
+                        </defs>
+                      </svg>
+                      <span className="truncate">VER PROYECTO COMPLETO</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-
-              <div className="bg-emerald-50 p-2 rounded-xl border border-emerald-200">
-                <span className="text-[8.5px] font-extrabold text-emerald-600 block uppercase">ROI Est.</span>
-                <span className="text-[11px] sm:text-xs font-black text-emerald-700 truncate block">
-                  {proj.roi?.split('+')[0] || '12%'}
-                </span>
-              </div>
-
-              <div className="bg-rose-50 p-2 rounded-xl border border-rose-200">
-                <span className="text-[8.5px] font-extrabold text-rose-500 block uppercase">Votos</span>
-                <span className="text-[11px] sm:text-xs font-black text-rose-600 truncate block">
-                  💼 {votesCount}
-                </span>
-              </div>
-            </div>
-
-            {/* Fund Usage & Objectives */}
-            <div className="space-y-2 pt-1 border-t border-slate-100 text-xs">
-              <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-0.5">
-                <span className="text-[8.5px] font-black text-slate-400 uppercase block">Desglose de Fondos y Uso</span>
-                <p className="font-semibold text-slate-700 leading-snug m-0 text-[11px]">
-                  {proj.fundUsage || '60% Producción Textil • 25% Marketing & Runway • 15% Certificaciones'}
-                </p>
-              </div>
-            </div>
-
-            {/* Action Buttons: Vote for Selected Project (only if user paid & enrolled in this round) & View Full Project */}
-            <div className="pt-1 flex flex-col gap-2">
-              {canVoteInCurrentRound && (
-                <button
-                  type="button"
-                  id="btn-votar-por-proyecto-elegido"
-                  onClick={() => {
-                    handleVoteForProject(currentUser);
-                  }}
-                  className="w-full bg-white hover:bg-pink-50/60 active:scale-[0.99] text-slate-900 font-black py-3.5 px-4 rounded-xl shadow-xs transition duration-150 flex items-center justify-center gap-2 cursor-pointer border-2 border-pink-500 hover:border-pink-600 text-xs sm:text-sm uppercase tracking-wider font-sans"
-                >
-                  <span className="text-base">🗳️</span>
-                  <span>VOTAR POR ESTE PROYECTO ({currentUser.name.split(' ')[0]})</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                id="btn-ver-proyecto-completo"
-                onClick={() => {
-                  setActiveFinanzasPopupUser(currentUser);
-                  setDetailProjectUser(currentUser);
-                  setShowProjectDetailsInPopup(true);
-                  setShowQueueInPopup(false);
-                }}
-                className="w-full bg-white hover:bg-pink-50/60 active:scale-[0.99] text-slate-900 font-black py-3 px-4 rounded-xl shadow-xs transition duration-150 flex items-center justify-center gap-2 cursor-pointer border-2 border-pink-500 hover:border-pink-600 text-xs sm:text-sm uppercase tracking-wider font-sans"
-              >
-                <span className="text-sm">🔍</span>
-                <span>VER PROYECTO COMPLETO</span>
-              </button>
             </div>
           </div>
         </div>
@@ -17561,6 +17669,28 @@ export default function CastingLiveSection({
                 liveCameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
               }`}
             />
+          ) : enlargedWindowUser?.remoteLiveStream ? (
+            <video
+              ref={(el) => {
+                if (el && enlargedWindowUser.remoteLiveStream && el.srcObject !== enlargedWindowUser.remoteLiveStream) {
+                  el.srcObject = enlargedWindowUser.remoteLiveStream;
+                  el.play().catch(() => {});
+                }
+              }}
+              autoPlay
+              playsInline
+              className={`w-full h-full object-cover transition-transform duration-300 ${
+                enlargedWindowUser.remoteFacingMode === 'user' ? 'scale-x-[-1]' : ''
+              }`}
+            />
+          ) : enlargedWindowUser?.remoteFallbackFrame ? (
+            <img
+              src={enlargedWindowUser.remoteFallbackFrame}
+              alt={enlargedWindowUser.name}
+              className={`w-full h-full object-cover ${
+                enlargedWindowUser.remoteFacingMode === 'user' ? 'scale-x-[-1]' : ''
+              }`}
+            />
           ) : (
             <img
               src={enlargedWindowUser.avatar}
@@ -17947,11 +18077,18 @@ export default function CastingLiveSection({
         (userProfile && vid.username && userProfile.username && vid.username.toLowerCase().trim() === userProfile.username.toLowerCase().trim()) ||
         (userProfile && vid.name && userProfile.name && vid.name.toLowerCase().trim() === userProfile.name.toLowerCase().trim())
       );
-      const vidCat = (vid.videoCategory || vid.category || '').toLowerCase();
-      const filterCat = modalVideoCategoryFilter.toLowerCase();
-      const isCatMatch = (filterCat === 'catwalk' || filterCat === 'casting')
-        ? (vidCat === 'catwalk' || vidCat === 'casting')
-        : (vidCat === filterCat || vid.videoCategory === modalVideoCategoryFilter);
+      const vidCat = (vid.videoCategory || vid.category || '').toLowerCase().trim();
+      const filterCat = modalVideoCategoryFilter.toLowerCase().trim();
+      const isCatMatch =
+        (filterCat === 'catwalk' || filterCat === 'casting')
+          ? (vidCat === 'catwalk' || vidCat === 'casting')
+          : (filterCat === 'investors' || filterCat === 'jewellery')
+            ? (vidCat === 'investors' || vidCat === 'jewellery' || vidCat.includes('joyer'))
+            : (filterCat === 'modelos' || filterCat === 'runway')
+              ? (vidCat === 'modelos' || vidCat === 'runway')
+              : (filterCat === 'backstage')
+                ? (vidCat === 'backstage' || vidCat === 'back stage')
+                : (vidCat === filterCat || vid.videoCategory === modalVideoCategoryFilter);
 
       return isCatMatch || 
              (modalVideoCategoryFilter === 'Modelos' && (!vid.videoCategory || vid.videoCategory === 'Todos') && isUploaded);
@@ -29713,7 +29850,8 @@ try {
             </div>
           </div>
         </div>
-        {/* HERO LIVE STREAM: Mismas medidas exactas que la pantalla móvil de z.png (max-w-[460px] x h-[calc(680px+4cm)]) */}
+        {/* HERO LIVE STREAM: Mismas medidas exactas que la pantalla móvil de z.png (max-w-[460px] x h-[calc(680px+4cm)]) — centrado respecto a la página completa */}
+        <div className="w-full flex justify-center xl:pr-[200px] min-[1440px]:pr-[340px] 2xl:pr-[400px] min-[1720px]:pr-[460px] min-[1840px]:pr-[520px]">
         <div
           id="live-hero-stage-card"
           className={`relative w-full max-w-[440px] sm:max-w-[450px] md:max-w-[460px] h-[calc(660px+4cm)] sm:h-[calc(680px+4cm)] max-h-[calc(680px+4cm)] mx-auto rounded-none overflow-hidden bg-[#070b14] text-white border-0 shadow-xl group transition-all duration-300 flex flex-col justify-between box-border select-none ${
@@ -31378,6 +31516,7 @@ try {
               </button>
             </div>
           )}
+        </div>
         </div>
 
         {/* SECTION: Grid or Multi-screen of Live Video Broadcasts */}
@@ -33449,6 +33588,10 @@ try {
                   }}
                   isUserLiveStreamingWithCamera={isUserLiveStreamingWithCamera}
                   userLiveMediaStream={userLiveMediaStream}
+                  onSyncUserLiveMediaStream={(stream, active) => {
+                    setUserLiveMediaStream(stream);
+                    setIsUserLiveStreamingWithCamera(active);
+                  }}
                   liveStreamTimerSeconds={liveStreamTimerSeconds}
                   formatLiveStreamDuration={formatLiveStreamDuration}
                   liveCameraFacingMode={liveCameraFacingMode}

@@ -49,6 +49,23 @@ export interface AdminManualBalanceAdjustment {
   timestamp: string;
 }
 
+export interface AdminBalanceTransferRecord {
+  id: string;
+  referenceCode: string;
+  senderId: string;
+  senderName: string;
+  senderUsername: string;
+  senderAvatar?: string;
+  recipientId: string;
+  recipientName: string;
+  recipientUsername: string;
+  recipientAvatar?: string;
+  amount: number;
+  concept: string;
+  createdAt: string;
+  status: 'completed';
+}
+
 export interface AdminProjectRecord {
   id: string;
   title: string;
@@ -1075,6 +1092,7 @@ function getInitialDatabase() {
     config,
     castingVotes: [],
     deletedUsernames: [],
+    balanceTransfers: [] as AdminBalanceTransferRecord[],
     videos: [] as AdminVideoRecord[],
     videoModerationHistory: [] as AdminVideoModerationEntry[],
     chatMessages: [] as AdminChatMessageRecord[],
@@ -2005,6 +2023,10 @@ export function loadAdminDatabase() {
       }
       if (!Array.isArray(parsed.manualBalanceAdjustments)) {
         parsed.manualBalanceAdjustments = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.balanceTransfers)) {
+        parsed.balanceTransfers = [];
         modified = true;
       }
       if (modified) {

@@ -2000,5 +2000,6 @@
       "changeType": "create_role",
       "summary": "Estructura inicial de 3 roles base configurada con control granular por módulo y acción."
     }
-  ]
+  ],
+  "manualBalanceAdjustments": []
 }

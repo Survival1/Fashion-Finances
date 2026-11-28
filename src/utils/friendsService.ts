@@ -206,6 +206,95 @@ export const saveFriendsToStorage = (friends: FriendUser[]) => {
   }
 };
 
+export const ERNESTO_SIMULATED_FRIENDS_SEED_KEY = 'ff_ernesto_5_friends_seeded_v1';
+
+export const ERNESTO_SIMULATED_FRIENDS: FriendUser[] = [
+  {
+    id: 'topf-1',
+    name: 'Adriana Lima',
+    username: 'adrianalima_w1',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+    role: 'model',
+    bio: 'Modelo internacional y embajadora oficial de pasarela.',
+    online: true,
+    addedMe: true
+  },
+  {
+    id: 'topf-2',
+    name: 'Alessandra Ambrosio',
+    username: 'alessandraambrosio_w2',
+    avatar: 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&q=80&w=200',
+    role: 'model',
+    bio: 'Top Model de pasarela y embajadora de la moda sostenible.',
+    online: true,
+    addedMe: true
+  },
+  {
+    id: 'topf-3',
+    name: 'Candice Swanepoel',
+    username: 'candiceswanepoel_w3',
+    avatar: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200',
+    role: 'model',
+    bio: 'Ángel icónico y diseñadora de moda ecológica.',
+    online: true,
+    addedMe: true
+  },
+  {
+    id: 'friend-2',
+    name: 'Alexander Vance',
+    username: 'alexandervance1',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=200',
+    role: 'model',
+    bio: 'Creador de tendencias y embajador de marcas de alta costura.',
+    online: true,
+    addedMe: true
+  },
+  {
+    id: 'friend-8',
+    name: 'Sophia Loren',
+    username: 'sophialoren_w3',
+    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=200',
+    role: 'model',
+    bio: 'Promotora oficial de marcas sustentables y nuevos talentos colectivos.',
+    online: true,
+    addedMe: true
+  }
+];
+
+export const isErnestoUser = (
+  user?: { id?: string; username?: string; name?: string } | null
+): boolean => {
+  if (!user) return false;
+  const id = (user.id || '').toLowerCase().trim();
+  const username = (user.username || '').toLowerCase().replace(/^@/, '').trim();
+  const name = (user.name || '').toLowerCase().trim();
+  return (
+    id === 'user-ernesto' ||
+    username === 'ernestovs' ||
+    username === 'ernesto' ||
+    name === 'ernesto vs'
+  );
+};
+
+export const ensureErnestoSimulatedFriends = (
+  user?: { id?: string; username?: string; name?: string } | null
+): FriendUser[] | null => {
+  if (!isErnestoUser(user)) return null;
+  try {
+    const alreadySeeded = localStorage.getItem(ERNESTO_SIMULATED_FRIENDS_SEED_KEY) === 'true';
+    const current = getFriendsFromStorage(user || undefined);
+    if (!alreadySeeded || current.length === 0) {
+      const seeded = ERNESTO_SIMULATED_FRIENDS.map((f) => ({ ...f }));
+      localStorage.setItem(ERNESTO_SIMULATED_FRIENDS_SEED_KEY, 'true');
+      saveFriendsToStorage(seeded);
+      return seeded;
+    }
+    return current;
+  } catch {
+    return ERNESTO_SIMULATED_FRIENDS.map((f) => ({ ...f }));
+  }
+};
+
 const normalizeFriendText = (value?: string): string =>
   (value || '')
     .toLowerCase()
@@ -247,6 +336,15 @@ export const isUserInFriendsList = (
     if (candName && fName && candName === fName) return true;
     return false;
   });
+};
+
+/**
+ * Verifies that a friend relationship is strictly mutual (both users have added/accepted each other).
+ * Friends explicitly flagged with addedMe === false have not reciprocated friendship yet.
+ */
+export const isMutualFriend = (friend?: FriendUser | null): boolean => {
+  if (!friend) return false;
+  return friend.addedMe !== false;
 };
 
 export interface SocialIdentity {

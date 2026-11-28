@@ -140,104 +140,203 @@ export function safeRemoveItem(key: string): void {
  */
 let polyfillInitialized = false;
 
+const sessionMemoryStore: Record<string, string> = {};
+
+function patchStorageMethod(target: any, proto: any, name: string, fn: (...args: any[]) => any): void {
+  try {
+    Object.defineProperty(target, name, {
+      value: fn,
+      writable: true,
+      configurable: true,
+    });
+    return;
+  } catch {}
+  try {
+    target[name] = fn;
+    return;
+  } catch {}
+  if (proto) {
+    try {
+      Object.defineProperty(proto, name, {
+        value: fn,
+        writable: true,
+        configurable: true,
+      });
+    } catch {}
+  }
+}
+
 export function initSafeStoragePolyfill(): void {
   if (polyfillInitialized) return;
   if (typeof window === 'undefined') return;
+  polyfillInitialized = true;
 
+  // 1. Protect window.localStorage (including iOS Safari Private Browsing / ITP / 5MB quota)
   try {
     const ls = window.localStorage;
-    if (!ls) return;
+    if (ls) {
+      const storageProto = Object.getPrototypeOf(ls) || window.Storage?.prototype;
+      const originalSetItem = storageProto?.setItem ? storageProto.setItem.bind(ls) : ls.setItem.bind(ls);
+      const originalGetItem = storageProto?.getItem ? storageProto.getItem.bind(ls) : ls.getItem.bind(ls);
+      const originalRemoveItem = storageProto?.removeItem ? storageProto.removeItem.bind(ls) : ls.removeItem.bind(ls);
+      const originalClear = storageProto?.clear ? storageProto.clear.bind(ls) : ls.clear.bind(ls);
 
-    const storageProto = Object.getPrototypeOf(ls) || window.Storage?.prototype;
-    if (!storageProto) return;
+      patchStorageMethod(ls, null, 'setItem', function (key: string, value: string): void {
+        const strVal = String(value);
 
-    const originalSetItem = storageProto.setItem.bind(ls);
-    const originalGetItem = storageProto.getItem.bind(ls);
-    const originalRemoveItem = storageProto.removeItem.bind(ls);
-    const originalClear = storageProto.clear.bind(ls);
-
-    // Monkey-patch setItem
-    ls.setItem = function (key: string, value: string): void {
-      const strVal = String(value);
-      
-      // Skip redundant write if value is identical to last written
-      if (lastWrittenValues.get(key) === strVal) {
-        return;
-      }
-
-      // If key is in memory-only mode, bypass localStorage directly
-      if (memoryOnlyKeys.has(key)) {
-        memoryStore[key] = strVal;
-        lastWrittenValues.set(key, strVal);
-        return;
-      }
-
-      try {
-        let finalVal = strVal;
-        if (key === 'coll_casting_live_videos') {
-          try {
-            const parsed = JSON.parse(strVal);
-            if (Array.isArray(parsed)) {
-              finalVal = JSON.stringify(sanitizeVideosForStorage(parsed));
-            }
-          } catch (e) {}
+        if (lastWrittenValues.get(key) === strVal) {
+          return;
         }
-        originalSetItem(key, finalVal);
-        memoryStore[key] = finalVal;
-        lastWrittenValues.set(key, finalVal);
-      } catch (e: any) {
-        // QuotaExceededError or security block: switch key to memoryStore fallback seamlessly
-        memoryOnlyKeys.add(key);
-        memoryStore[key] = strVal;
-        lastWrittenValues.set(key, strVal);
-        if (!warnedKeys.has(key)) {
-          warnedKeys.add(key);
-          console.info(`[SafeStorage Polyfill] Memory fallback activated for key "${key}".`);
+
+        if (memoryOnlyKeys.has(key)) {
+          memoryStore[key] = strVal;
+          lastWrittenValues.set(key, strVal);
+          return;
         }
-      }
-    };
 
-    // Monkey-patch getItem
-    window.localStorage.getItem = function (key: string): string | null {
-      // If we have an active in-memory value, prefer it
-      if (memoryStore[key] !== undefined) {
-        return memoryStore[key];
-      }
-      try {
-        const val = originalGetItem(key);
-        if (val !== null) {
-          memoryStore[key] = val;
-          return val;
+        try {
+          let finalVal = strVal;
+          if (key === 'coll_casting_live_videos') {
+            try {
+              const parsed = JSON.parse(strVal);
+              if (Array.isArray(parsed)) {
+                finalVal = JSON.stringify(sanitizeVideosForStorage(parsed));
+              }
+            } catch {}
+          }
+          originalSetItem(key, finalVal);
+          memoryStore[key] = finalVal;
+          lastWrittenValues.set(key, finalVal);
+        } catch {
+          memoryOnlyKeys.add(key);
+          memoryStore[key] = strVal;
+          lastWrittenValues.set(key, strVal);
+          if (!warnedKeys.has(key)) {
+            warnedKeys.add(key);
+            console.info(`[SafeStorage Polyfill] Memory fallback activated for key "${key}".`);
+          }
         }
-      } catch (e) {}
-      return null;
-    };
+      });
 
-    // Monkey-patch removeItem
-    window.localStorage.removeItem = function (key: string): void {
-      try {
-        originalRemoveItem(key);
-      } catch (e) {}
-      delete memoryStore[key];
-      lastWrittenValues.delete(key);
-      memoryOnlyKeys.delete(key);
-    };
+      patchStorageMethod(ls, null, 'getItem', function (key: string): string | null {
+        if (memoryStore[key] !== undefined) {
+          return memoryStore[key];
+        }
+        try {
+          const val = originalGetItem(key);
+          if (val !== null) {
+            memoryStore[key] = val;
+            return val;
+          }
+        } catch {}
+        return null;
+      });
 
-    // Monkey-patch clear
-    window.localStorage.clear = function (): void {
-      try {
-        originalClear();
-      } catch (e) {}
-      for (const k of Object.keys(memoryStore)) {
-        delete memoryStore[k];
-      }
-      lastWrittenValues.clear();
-      memoryOnlyKeys.clear();
-    };
+      patchStorageMethod(ls, null, 'removeItem', function (key: string): void {
+        try {
+          originalRemoveItem(key);
+        } catch {}
+        delete memoryStore[key];
+        lastWrittenValues.delete(key);
+        memoryOnlyKeys.delete(key);
+      });
 
-    polyfillInitialized = true;
-  } catch (e) {
-    console.error('[SafeStorage] Could not attach localStorage polyfill:', e);
+      patchStorageMethod(ls, null, 'clear', function (): void {
+        try {
+          originalClear();
+        } catch {}
+        for (const k of Object.keys(memoryStore)) {
+          delete memoryStore[k];
+        }
+        lastWrittenValues.clear();
+        memoryOnlyKeys.clear();
+      });
+    }
+  } catch {
+    // If accessing window.localStorage itself throws SecurityError (strict iOS WebView/ITP), provide an in-memory shim
+    try {
+      const fallbackLs = {
+        getItem: (key: string) => (key in memoryStore ? memoryStore[key] : null),
+        setItem: (key: string, value: string) => {
+          memoryStore[key] = String(value);
+        },
+        removeItem: (key: string) => {
+          delete memoryStore[key];
+        },
+        clear: () => {
+          for (const k of Object.keys(memoryStore)) delete memoryStore[k];
+        },
+        key: (index: number) => Object.keys(memoryStore)[index] ?? null,
+        get length() {
+          return Object.keys(memoryStore).length;
+        },
+      };
+      Object.defineProperty(window, 'localStorage', {
+        value: fallbackLs,
+        configurable: true,
+      });
+    } catch {}
+  }
+
+  // 2. Protect window.sessionStorage on iOS Safari Private Mode / ITP
+  try {
+    const ss = window.sessionStorage;
+    if (ss) {
+      const ssProto = Object.getPrototypeOf(ss) || window.Storage?.prototype;
+      const origSsSet = ssProto?.setItem ? ssProto.setItem.bind(ss) : ss.setItem.bind(ss);
+      const origSsGet = ssProto?.getItem ? ssProto.getItem.bind(ss) : ss.getItem.bind(ss);
+      const origSsRemove = ssProto?.removeItem ? ssProto.removeItem.bind(ss) : ss.removeItem.bind(ss);
+
+      patchStorageMethod(ss, null, 'setItem', function (key: string, value: string): void {
+        const strVal = String(value);
+        sessionMemoryStore[key] = strVal;
+        try {
+          origSsSet(key, strVal);
+        } catch {}
+      });
+
+      patchStorageMethod(ss, null, 'getItem', function (key: string): string | null {
+        if (sessionMemoryStore[key] !== undefined) return sessionMemoryStore[key];
+        try {
+          const val = origSsGet(key);
+          if (val !== null) {
+            sessionMemoryStore[key] = val;
+            return val;
+          }
+        } catch {}
+        return null;
+      });
+
+      patchStorageMethod(ss, null, 'removeItem', function (key: string): void {
+        delete sessionMemoryStore[key];
+        try {
+          origSsRemove(key);
+        } catch {}
+      });
+    }
+  } catch {
+    try {
+      const fallbackSs = {
+        getItem: (key: string) => (key in sessionMemoryStore ? sessionMemoryStore[key] : null),
+        setItem: (key: string, value: string) => {
+          sessionMemoryStore[key] = String(value);
+        },
+        removeItem: (key: string) => {
+          delete sessionMemoryStore[key];
+        },
+        clear: () => {
+          for (const k of Object.keys(sessionMemoryStore)) delete sessionMemoryStore[k];
+        },
+        key: (index: number) => Object.keys(sessionMemoryStore)[index] ?? null,
+        get length() {
+          return Object.keys(sessionMemoryStore).length;
+        },
+      };
+      Object.defineProperty(window, 'sessionStorage', {
+        value: fallbackSs,
+        configurable: true,
+      });
+    } catch {}
   }
 }
 

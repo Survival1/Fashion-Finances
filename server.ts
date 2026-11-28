@@ -2,6 +2,7 @@ import express from "express";
 import http from "http";
 import path from "path";
 import fs from "fs";
+import zlib from "zlib";
 import { createServer as createViteServer } from "vite";
 import {
   applySecurityHeaders,
@@ -16,6 +17,7 @@ import {
   uploadEndpointRateLimiter,
   validateAntiSpamSubmission,
 } from "./src/server/securityMiddleware.ts";
+import { attachLiveRoomRelay } from "./src/server/liveRoomRelay.ts";
 
 interface ScheduledOrder {
   id: string;
@@ -87,6 +89,84 @@ async function startServer() {
   // 1. Security Headers (XSS/CSP/MIME-sniffing/Referrer/Permissions) — iFrame-compatible
   app.use(applySecurityHeaders);
 
+  // 1b. Lightweight built-in Gzip compression for HTML/JS/CSS/JSON/SVG (critical for fast iPhone/mobile loading)
+  app.use((req, res, next) => {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (
+      !acceptEncoding.includes('gzip') ||
+      req.method === 'HEAD' ||
+      (req.url && req.url.includes('/events')) ||
+      req.headers.upgrade
+    ) {
+      next();
+      return;
+    }
+
+    const origWrite = res.write.bind(res) as any;
+    const origEnd = res.end.bind(res) as any;
+    let gzipStream: zlib.Gzip | null = null;
+    let decided = false;
+    let shouldCompress = false;
+
+    const decide = () => {
+      if (decided) return;
+      decided = true;
+      const status = res.statusCode;
+      const existingEncoding = res.getHeader('Content-Encoding');
+      const contentType = String(res.getHeader('Content-Type') || '').toLowerCase();
+      const isCompressible =
+        status >= 200 &&
+        status !== 204 &&
+        status !== 304 &&
+        !existingEncoding &&
+        (contentType.includes('text/') ||
+          contentType.includes('javascript') ||
+          contentType.includes('json') ||
+          contentType.includes('svg') ||
+          contentType.includes('manifest') ||
+          contentType.includes('xml'));
+
+      if (isCompressible) {
+        shouldCompress = true;
+        res.removeHeader('Content-Length');
+        res.setHeader('Content-Encoding', 'gzip');
+        const prevVary = String(res.getHeader('Vary') || '');
+        if (!prevVary.toLowerCase().includes('accept-encoding')) {
+          res.setHeader('Vary', prevVary ? `${prevVary}, Accept-Encoding` : 'Accept-Encoding');
+        }
+        gzipStream = zlib.createGzip({ level: 6 });
+        gzipStream.on('data', (chunk) => origWrite(chunk));
+        gzipStream.on('end', () => origEnd());
+        gzipStream.on('error', () => {
+          if (!res.writableEnded) origEnd();
+        });
+      }
+    };
+
+    (res as any).write = (chunk: any, encoding?: any, cb?: any) => {
+      decide();
+      if (shouldCompress && gzipStream) {
+        return gzipStream.write(chunk, encoding, cb);
+      }
+      return origWrite(chunk, encoding, cb);
+    };
+
+    (res as any).end = (chunk?: any, encoding?: any, cb?: any) => {
+      decide();
+      if (shouldCompress && gzipStream) {
+        if (chunk !== undefined && chunk !== null) {
+          gzipStream.end(chunk, encoding, cb);
+        } else {
+          gzipStream.end();
+        }
+        return res;
+      }
+      return origEnd(chunk, encoding, cb);
+    };
+
+    next();
+  });
+
   // 2. Malicious Bot & Automated Scanner Protection on /api/*
   app.use(botProtectionMiddleware);
 
@@ -126,6 +206,9 @@ async function startServer() {
 
   // 7. SQL / NoSQL Injection, Prototype Pollution & XSS Payload Sanitization Middleware
   app.use(injectionProtectionMiddleware);
+
+  // 8. Real-time Multi-User Live Camera Room Relay (WebSocket + WebRTC signaling + SSE fallback)
+  attachLiveRoomRelay(app, server);
 
   // Static serving for public directory
   const publicDir = path.join(process.cwd(), "public");
@@ -541,6 +624,8 @@ async function startServer() {
         setHeaders: (res, filePath) => {
           if (filePath.endsWith(".html")) {
             res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           }
         },
       })
@@ -595,8 +680,8 @@ async function startServer() {
     });
   }
 
-  // Slowloris & header-flood DoS mitigations
-  server.requestTimeout = 30000;
+  // Slowloris & header-flood DoS mitigations (tolerant of slower mobile cellular streams on iPhone)
+  server.requestTimeout = 120000;
   server.maxHeadersCount = 64;
   server.keepAliveTimeout = 65000;
   server.headersTimeout = 66000;

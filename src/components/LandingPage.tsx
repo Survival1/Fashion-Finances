@@ -131,19 +131,19 @@ export default function LandingPage({
   return (
     <div ref={topRef} id="landing-page-root" className="min-h-screen bg-white font-sans text-slate-900 flex flex-col antialiased selection:bg-indigo-500 selection:text-white w-full relative">
       {/* Editorial Header matching Moda, Finanzas y Glamour Rosa.png */}
-      <header className="bg-white/95 backdrop-blur-md border-b border-slate-100 py-3 px-3 sm:px-6 sticky top-0 z-50 transition-all duration-300 shadow-xs">
-        <div className="max-w-7xl mx-auto flex justify-between items-center gap-2">
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-100 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 px-3 sm:px-6 sticky top-0 z-50 transition-all duration-300 shadow-xs">
+        <div className="max-w-7xl mx-auto flex justify-between items-center gap-1.5 sm:gap-2 min-w-0">
           <div 
             onClick={scrollToTop}
             title="Ir arriba / Inicio"
-            className="flex items-center gap-2.5 sm:gap-3.5 cursor-pointer group select-none hover:opacity-90 transition shrink-0"
+            className="flex items-center gap-2 sm:gap-3.5 cursor-pointer group select-none hover:opacity-90 transition min-w-0 shrink"
           >
             <FashionsFinanceLogo
               mode="light"
-              className="w-10 h-10 sm:w-11 sm:h-11 bg-white !border-slate-800/80 shadow-xs group-hover:scale-105 transition-transform"
+              className="w-9 h-9 sm:w-11 sm:h-11 bg-white !border-slate-800/80 shadow-xs group-hover:scale-105 transition-transform shrink-0"
             />
-            <div className="leading-none">
-              <h1 className="font-display font-semibold text-base sm:text-lg text-slate-950 leading-tight">
+            <div className="leading-none min-w-0">
+              <h1 className="font-display font-semibold text-sm sm:text-lg text-slate-950 leading-tight truncate">
                 Fashion Finances
               </h1>
               <p className="text-[8.5px] sm:text-[10px] text-slate-400 tracking-widest uppercase mt-0.5 hidden sm:block">
@@ -152,11 +152,12 @@ export default function LandingPage({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <LanguageTranslatorDropdown compact />
             <button
               type="button"
               onClick={onLoginClick}
+              aria-label="Iniciar Sesión"
               className="custom-bg rounded-full bg-white hover:bg-pink-50/70 border border-pink-400/90 hover:border-pink-600 text-slate-900 font-semibold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
             >
               <User className="w-3.5 h-3.5 text-[#E6007A]" />
@@ -165,7 +166,7 @@ export default function LandingPage({
             <button
               type="button"
               onClick={onRegisterClick}
-              className="custom-bg rounded-full bg-gradient-to-r from-[#d9006c] via-[#e6007a] to-[#ff2d85] hover:brightness-105 text-white font-bold text-[11px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border border-pink-500 shadow-md shadow-pink-500/25 transition-all flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+              className="custom-bg rounded-full bg-gradient-to-r from-[#d9006c] via-[#e6007a] to-[#ff2d85] hover:brightness-105 text-white font-bold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 border border-pink-500 shadow-md shadow-pink-500/25 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 active:scale-95"
             >
               <UserPlus2 className="w-3.5 h-3.5 text-white" />
               <span>Registrarse</span>
@@ -335,7 +336,7 @@ export default function LandingPage({
             <h3 className="text-2xl sm:text-3xl font-display font-semibold text-slate-950">
               ¿Por qué Fashion Finances es diferente?
             </h3>
-            <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed">
+            <p className="text-sm text-slate-500 max-w-xl mx-auto leading-relaxed">
               Unimos inversores creativos con personas influyentes del modelaje mediante contratos digitales de apadrinamiento mutuo.
             </p>
           </div>
@@ -345,8 +346,8 @@ export default function LandingPage({
               <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
                 <Users className="w-5 h-5" />
               </div>
-              <h4 className="font-display font-semibold text-sm text-slate-900">1. Patrocinio Oficial</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <h4 className="font-display font-semibold text-base text-slate-900">1. Patrocinio Oficial</h4>
+              <p className="text-sm text-slate-600 leading-relaxed">
                 Cada inversor elige una modelo activa como su mentora/patrocinadora. El 10% de todos los premios ganados en las mesas financia estratégicamente el crecimiento de su sponsor.
               </p>
             </div>
@@ -355,8 +356,8 @@ export default function LandingPage({
               <div className="w-10 h-10 rounded-xl bg-pink-50 border border-pink-100 flex items-center justify-center text-pink-600">
                 <Coins className="w-5 h-5" />
               </div>
-              <h4 className="font-display font-semibold text-sm text-slate-900">2. Crowdfunding de Propuestas</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <h4 className="font-display font-semibold text-base text-slate-900">2. Crowdfunding de Propuestas</h4>
+              <p className="text-sm text-slate-600 leading-relaxed">
                 Los inversores crean proyectos innovadores sobre moda y lifestyle. Pagan un entry fee para ingresar a las mesas y, al completarse el quórum, se eligen las mejores propuestas por votación.
               </p>
             </div>
@@ -365,8 +366,8 @@ export default function LandingPage({
               <div className="w-10 h-10 rounded-xl bg-slate-950 flex items-center justify-center text-white">
                 <ShieldCheck className="w-5 h-5" />
               </div>
-              <h4 className="font-display font-semibold text-sm text-slate-900">3. Transparencia Absoluta</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <h4 className="font-display font-semibold text-base text-slate-900">3. Transparencia Absoluta</h4>
+              <p className="text-sm text-slate-600 leading-relaxed">
                 Sin intermediarios. Los beneficios se distribuyen automáticamente siguiendo reglas matemáticas claras: 80% al creador ganador, 10% a su sponsor de afiliación, y 10% retenido bajo el fondo del sistema.
               </p>
             </div>
@@ -390,7 +391,7 @@ export default function LandingPage({
             <h3 className="text-3xl sm:text-4xl font-serif text-slate-900 font-light tracking-tight max-w-xl mx-auto">
               Nuestras Estrellas del <span className="font-extrabold italic text-indigo-700">Ranking Oficial</span>
             </h3>
-            <p className="text-xs text-slate-500 max-w-lg mx-auto leading-relaxed font-sans">
+            <p className="text-sm text-slate-500 max-w-xl mx-auto leading-relaxed font-sans">
               Apadrina y patrocina estratégicamente a los talentos de vanguardia con mayor proyección de crecimiento en el mercado global.
             </p>
           </div>
@@ -404,7 +405,7 @@ export default function LandingPage({
                     <span className="text-rose-500 font-sans text-xl">💃</span>
                     <span>Top Modelos Femeninas</span>
                   </h4>
-                  <p className="text-xs text-slate-400 font-sans">Las creadoras e influencers líderes en el Top 100 con más votos</p>
+                  <p className="text-sm text-slate-400 font-sans">Las creadoras e influencers líderes en el Top 100 con más votos</p>
                 </div>
                 <span className="text-xs font-mono font-bold text-indigo-650 bg-indigo-50/80 px-3 py-1.5 rounded-xl border border-indigo-100 mt-2 sm:mt-0 max-w-fit">
                   {topFemales.length} Modelos Activas
@@ -425,7 +426,7 @@ export default function LandingPage({
                     <span className="text-indigo-500 font-sans text-xl">⚡</span>
                     <span>Top Modelos Masculinos</span>
                   </h4>
-                  <p className="text-xs text-slate-400 font-sans">Los creadores y representantes de marca en el Top 100 con más votos</p>
+                  <p className="text-sm text-slate-400 font-sans">Los creadores y representantes de marca en el Top 100 con más votos</p>
                 </div>
                 <span className="text-xs font-mono font-bold text-pink-650 bg-pink-50/80 px-3 py-1.5 rounded-xl border border-pink-100 mt-2 sm:mt-0 max-w-fit">
                   {topMales.length} Modelos Activos
@@ -443,7 +444,7 @@ export default function LandingPage({
             <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-slate-950 text-white text-[8px] tracking-[0.2em] font-black uppercase rounded-lg px-3 py-1">
               Dinámica de Votación Global
             </span>
-            <p className="text-xs text-slate-600 italic font-serif leading-relaxed pt-2">
+            <p className="text-sm text-slate-600 italic font-serif leading-relaxed pt-2">
               "El Quórum se recalcula constantemente. Los inversores apuestan por los proyectos innovadores. Un 10% de los beneficios ganados en cada sesión se consolida automáticamente para el modelo patrocinador. Este se repartirá a partes iguales si son varios los patrocinadores ganadores."
             </p>
           </div>
@@ -602,10 +603,18 @@ export default function LandingPage({
       </section>
 
       {/* Footer */}
-      <footer className="bg-white border-t border-slate-100 py-10 px-6 text-center text-[11px] text-slate-500 relative z-10">
-        <p className="max-w-md mx-auto leading-relaxed">
-          © 2026 Fashion Finances Platform. Licencia Pública de Distribución Tecnológica. Una incubadora creativa internacional.
-        </p>
+      <footer className="w-full bg-white border-t border-slate-100 py-8 px-6 text-slate-500 relative z-10">
+        <div className="w-full flex flex-col sm:flex-row justify-between items-center gap-4 text-[11px]">
+          <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
+            <div className="bg-white border border-slate-150 p-1 rounded-2xl shadow-3xs flex items-center justify-center transition-transform hover:scale-105">
+              <FashionsFinanceLogo mode="light" className="w-12 h-12 bg-white" />
+            </div>
+            <span className="font-extrabold text-xs tracking-wider uppercase text-black font-display">Fashion Finances Inc.</span>
+          </div>
+          <p className="leading-relaxed sm:ml-auto sm:text-right text-slate-500">
+            © 2026 Fashion Finances Platform. Licencia Pública de Distribución Tecnológica. Una incubadora creativa internacional.
+          </p>
+        </div>
       </footer>
 
       {/* Floating Scroll to Top Button */}

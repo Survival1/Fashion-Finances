@@ -38,8 +38,10 @@ import {
   Reply,
   Gift,
   Plus,
-  Trophy
+  Trophy,
+  RefreshCw
 } from 'lucide-react';
+import { useLiveRoomBroadcast, RemoteLivePeer } from '../utils/liveRoomClient';
 import {
   buildParaTiVoteEntry,
   upsertSyncedCastingVotes,
@@ -221,12 +223,67 @@ const LiveUserStreamVideo = React.memo(({
   return (
     <video
       ref={videoRef}
+      data-is-self-camera="true"
       autoPlay
       playsInline
       muted
       className={`w-full h-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''} ${className}`}
     />
   );
+});
+
+const RemoteLiveStreamVideo = React.memo(({
+  stream,
+  fallbackFrame,
+  facingMode = 'user',
+  muted = true,
+  alt = 'Participante en vivo',
+  className = '',
+}: {
+  stream: MediaStream | null;
+  fallbackFrame?: string | null;
+  facingMode?: 'user' | 'environment';
+  muted?: boolean;
+  alt?: string;
+  className?: string;
+}) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (el && stream) {
+      if (el.srcObject !== stream) {
+        el.srcObject = stream;
+      }
+      el.muted = muted;
+      el.play().catch(() => {});
+    }
+  }, [stream, muted]);
+
+  if (stream) {
+    return (
+      <video
+        ref={videoRef}
+        data-is-self-camera="true"
+        autoPlay
+        playsInline
+        muted={muted}
+        className={`w-full h-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''} ${className}`}
+      />
+    );
+  }
+
+  if (fallbackFrame) {
+    return (
+      <img
+        src={fallbackFrame}
+        alt={alt}
+        className={`w-full h-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''} ${className}`}
+      />
+    );
+  }
+
+  return null;
 });
 
 interface TikTokFinanzasFeedProps {
@@ -253,6 +310,7 @@ interface TikTokFinanzasFeedProps {
   isUserRetransmitting?: boolean;
   onStopLiveRetransmission?: () => void;
   userLiveMediaStream?: MediaStream | null;
+  onSyncUserLiveMediaStream?: (stream: MediaStream | null, active: boolean) => void;
   liveStreamTimerSeconds?: number;
   formatLiveStreamDuration?: (secs: number) => string;
   liveCameraFacingMode?: 'user' | 'environment';
@@ -403,6 +461,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   isUserRetransmitting = false,
   onStopLiveRetransmission,
   userLiveMediaStream = null,
+  onSyncUserLiveMediaStream,
   liveStreamTimerSeconds = 14,
   formatLiveStreamDuration = (sec: number) => `${Math.floor(sec / 60).toString().padStart(2, '0')}:${(sec % 60).toString().padStart(2, '0')}`,
   liveCameraFacingMode = 'user',
@@ -3419,6 +3478,229 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
   // 👥 Vista de 10 ventanas de participantes en vivo durante la fase de votación (captura z.png)
   const [showTenWindowsVotingLive, setShowTenWindowsVotingLive] = useState<boolean>(false);
 
+  // 📹 Cámara activa real y retransmisión online multi-usuario para las 10 ventanas en vivo
+  const [tenWinLocalStream, setTenWinLocalStream] = useState<MediaStream | null>(null);
+  const [tenWinCameraLoading, setTenWinCameraLoading] = useState<boolean>(false);
+  const [tenWinCameraError, setTenWinCameraError] = useState<string | null>(null);
+  const [tenWinCameraManualOff, setTenWinCameraManualOff] = useState<boolean>(false);
+  const [tenWinMicEnabled, setTenWinMicEnabled] = useState<boolean>(true);
+  const [tenWinFacingMode, setTenWinFacingMode] = useState<'user' | 'environment'>(liveCameraFacingMode || 'user');
+  const [unmutedRemotePeerIds, setUnmutedRemotePeerIds] = useState<Record<string, boolean>>({});
+  const tenWinStreamRef = useRef<MediaStream | null>(null);
+  const tenWinCameraStartingRef = useRef<boolean>(false);
+
+  tenWinStreamRef.current = tenWinLocalStream;
+  const activeSelfLiveStream = tenWinLocalStream || userLiveMediaStream || null;
+
+  const activeTenWindowsSession = activeSessionsOnly[activeFinanzasSessionIndex] || activeSessionsOnly[0];
+  const isEnrolledInActiveTenWinRound = (() => {
+    const sessId = activeTenWindowsSession?.id;
+    if (!sessId || sessId === 'sess-streetwear-ref-2') return false;
+    if (typeof window !== 'undefined') {
+      const rawTarget = localStorage.getItem('finanzas_target_session_id');
+      const normalizedTarget = rawTarget === 'sess-streetwear-ref-2' ? 'sess-trabajadores-1' : rawTarget;
+      const isParticipatingFlag =
+        localStorage.getItem('finanzas_user_participating') === 'true' ||
+        localStorage.getItem('user_paid_finanzas_session') === 'true';
+      if (normalizedTarget) {
+        return (
+          sessId === normalizedTarget &&
+          Boolean(
+            userPaidSessions[sessId] ||
+            localStorage.getItem(`user_paid_session_${sessId}`) === 'true' ||
+            isParticipatingFlag
+          )
+        );
+      }
+      if (userPaidSessions[sessId] || localStorage.getItem(`user_paid_session_${sessId}`) === 'true') {
+        return true;
+      }
+      return Boolean(
+        sessId === 'sess-trabajadores-1' &&
+        (localStorage.getItem('user_paid_session_sess-trabajadores-1') === 'true' ||
+          localStorage.getItem('user_paid_session_sess-workers') === 'true' ||
+          isParticipatingFlag)
+      );
+    }
+    return Boolean(userPaidSessions[sessId]);
+  })();
+
+  const stopTenWindowsSelfCamera = (isManual = false) => {
+    if (isManual) setTenWinCameraManualOff(true);
+    if (tenWinStreamRef.current) {
+      tenWinStreamRef.current.getTracks().forEach((track) => {
+        try { track.stop(); } catch {}
+      });
+      tenWinStreamRef.current = null;
+    }
+    if (isManual && userLiveMediaStream && userLiveMediaStream !== tenWinStreamRef.current) {
+      userLiveMediaStream.getTracks().forEach((track) => {
+        try { track.stop(); } catch {}
+      });
+    }
+    setTenWinLocalStream(null);
+    setTenWinCameraError(null);
+    if (onSyncUserLiveMediaStream) {
+      onSyncUserLiveMediaStream(null, false);
+    }
+  };
+
+  const startTenWindowsSelfCamera = async (facingOverride?: 'user' | 'environment') => {
+    if (tenWinCameraStartingRef.current) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setTenWinCameraError('Tu navegador no permite acceso directo a la cámara.');
+      return;
+    }
+
+    const targetFacing = facingOverride || tenWinFacingMode || 'user';
+    tenWinCameraStartingRef.current = true;
+    setTenWinCameraManualOff(false);
+    setTenWinCameraLoading(true);
+    setTenWinCameraError(null);
+
+    // Stop previous local stream if switching cameras
+    if (tenWinStreamRef.current) {
+      tenWinStreamRef.current.getTracks().forEach((t) => {
+        try { t.stop(); } catch {}
+      });
+      tenWinStreamRef.current = null;
+    }
+
+    let acquired: MediaStream | null = null;
+    try {
+      acquired = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: targetFacing,
+          width: { ideal: 720 },
+          height: { ideal: 1280 },
+        },
+        audio: true,
+      });
+    } catch {
+      try {
+        acquired = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: targetFacing },
+          audio: false,
+        });
+      } catch {
+        try {
+          acquired = await navigator.mediaDevices.getUserMedia({ video: true });
+        } catch (err: any) {
+          const isDenied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+          setTenWinCameraError(
+            isDenied
+              ? 'Permiso de cámara bloqueado. Pulsa para activar.'
+              : 'No se detectó cámara disponible.'
+          );
+        }
+      }
+    } finally {
+      tenWinCameraStartingRef.current = false;
+      setTenWinCameraLoading(false);
+    }
+
+    if (acquired) {
+      acquired.getAudioTracks().forEach((track) => {
+        track.enabled = tenWinMicEnabled;
+      });
+      tenWinStreamRef.current = acquired;
+      setTenWinLocalStream(acquired);
+      setTenWinFacingMode(targetFacing);
+      if (onSyncUserLiveMediaStream) {
+        onSyncUserLiveMediaStream(acquired, true);
+      }
+    }
+  };
+
+  const toggleTenWindowsSelfMic = () => {
+    const nextMic = !tenWinMicEnabled;
+    setTenWinMicEnabled(nextMic);
+    const stream = tenWinStreamRef.current || userLiveMediaStream;
+    if (stream) {
+      stream.getAudioTracks().forEach((track) => {
+        track.enabled = nextMic;
+      });
+    }
+  };
+
+  const switchTenWindowsSelfCamera = () => {
+    const nextFacing = tenWinFacingMode === 'user' ? 'environment' : 'user';
+    setTenWinFacingMode(nextFacing);
+    void startTenWindowsSelfCamera(nextFacing);
+  };
+
+  // Auto-activar la cámara del usuario al abrir las 10 ventanas en vivo
+  useEffect(() => {
+    if (showTenWindowsVotingLive && isEnrolledInActiveTenWinRound) {
+      if (!tenWinCameraManualOff && !activeSelfLiveStream && !tenWinCameraStartingRef.current) {
+        void startTenWindowsSelfCamera(tenWinFacingMode);
+      }
+    } else if (!showTenWindowsVotingLive && !enlargedWindowUser) {
+      // Liberar cámara propia creada para la vista de 10 ventanas al salir
+      if (tenWinStreamRef.current) {
+        stopTenWindowsSelfCamera(false);
+      }
+      setTenWinCameraManualOff(false);
+    }
+  }, [showTenWindowsVotingLive, isEnrolledInActiveTenWinRound, enlargedWindowUser]);
+
+  // Limpiar tracks de cámara al desmontar el componente
+  useEffect(() => {
+    return () => {
+      if (tenWinStreamRef.current) {
+        tenWinStreamRef.current.getTracks().forEach((t) => {
+          try { t.stop(); } catch {}
+        });
+        tenWinStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  // Conexión en tiempo real a la sala online (WebSocket + WebRTC + fallback) para que otros usuarios vean tu cámara en directo
+  const isSelfCameraLive = Boolean(
+    activeSelfLiveStream &&
+    activeSelfLiveStream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
+  );
+  const isSelfMicLive = Boolean(
+    tenWinMicEnabled &&
+    activeSelfLiveStream &&
+    activeSelfLiveStream.getAudioTracks().some((t) => t.readyState === 'live' && t.enabled)
+  );
+
+  const {
+    remotePeers: liveRoomRemotePeers,
+    onlineCount: liveRoomOnlineCount,
+  } = useLiveRoomBroadcast({
+    enabled: Boolean((showTenWindowsVotingLive || enlargedWindowUser) && activeTenWindowsSession?.id),
+    roomId: activeTenWindowsSession?.id ? `round_${activeTenWindowsSession.id}` : 'round_default',
+    userId: String(userProfile?.id || 'f-adriana-lima'),
+    name: String(userProfile?.name || 'Adriana Lima'),
+    username: String(userProfile?.username || 'adrianalima'),
+    avatar: String(userProfile?.avatar || ''),
+    localStream: activeSelfLiveStream,
+    cameraActive: isSelfCameraLive,
+    micActive: isSelfMicLive,
+    facingMode: tenWinFacingMode,
+  });
+
+  // Sincronizar stream remoto si el usuario tiene abierta la ventana ampliada de un participante online
+  useEffect(() => {
+    if (!enlargedWindowUser?.remoteClientId || !setEnlargedWindowUser) return;
+    const matched = liveRoomRemotePeers.find((p) => p.clientId === enlargedWindowUser.remoteClientId);
+    if (!matched) return;
+    if (
+      matched.stream !== enlargedWindowUser.remoteLiveStream ||
+      matched.fallbackFrame !== enlargedWindowUser.remoteFallbackFrame
+    ) {
+      setEnlargedWindowUser({
+        ...enlargedWindowUser,
+        remoteLiveStream: matched.stream,
+        remoteFallbackFrame: matched.fallbackFrame,
+        remoteFacingMode: matched.facingMode,
+      });
+    }
+  }, [liveRoomRemotePeers, enlargedWindowUser?.remoteClientId]);
+
   // Silenciar completamente cualquier sonido y cancelar síntesis de voz al estar en las 10 ventanas
   useEffect(() => {
     if (showTenWindowsVotingLive) {
@@ -6065,6 +6347,13 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                         <span className="bg-slate-900 border border-slate-700/80 text-emerald-400 font-mono text-[9.5px] sm:text-[10px] font-black px-2 py-0.5 rounded-lg shadow-inner">
                           ⏱️ {displayVotingTimer}
                         </span>
+                        <span
+                          className="bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg flex items-center gap-1 shadow-inner"
+                          title="Usuarios conectados viendo la sala en directo"
+                        >
+                          <Users className="w-3 h-3 text-emerald-400 shrink-0" />
+                          <span>{liveRoomOnlineCount} online</span>
+                        </span>
                       </div>
 
                       <button
@@ -6080,79 +6369,270 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
 
                     {/* 👥 GRID DE 10 VENTANAS EN 2 COLUMNAS (Aspecto y tamaño mejorados idéntico a z.png) */}
                     <div className="flex-1 overflow-y-auto custom-scrollbar p-2 sm:p-2.5 grid grid-cols-2 gap-2 sm:gap-2.5 w-full pb-6">
-                      {getTenVotingLiveParticipants(session).map((u, i) => {
-                        const isSelfUser = Boolean(isUserEnrolledInThisRound && (u.isSelf || u.id === userProfile?.id || u.name?.includes('(Tú)')));
-                        return (
-                          <div
-                            key={u.id || i}
-                            onClick={() => {
-                              setActiveFinanzasSessionIndex(index);
-                              const clickedUser = {
-                                id: u.id,
-                                name: u.name,
-                                username: (u as any).username || u.name?.toLowerCase().replace(/\s+/g, '_'),
-                                avatar: u.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
-                                role: u.role || 'Participante',
-                                isSelf: isSelfUser,
-                                isHost: i === 0 && isUserEnrolledInThisRound
-                              };
-                              if (setEnlargedWindowUser) {
-                                setEnlargedWindowUser(clickedUser);
-                              }
-                              if (setSelectedFinanzasUser) setSelectedFinanzasUser(clickedUser);
-                              if (setActiveFinanzasPopupUser) setActiveFinanzasPopupUser(clickedUser);
-                              if (setDetailProjectUser) setDetailProjectUser(clickedUser);
+                      {(() => {
+                        const baseParticipants = getTenVotingLiveParticipants(session);
+                        const activeRemoteBroadcasters: RemoteLivePeer[] = liveRoomRemotePeers.filter(
+                          (peer) => peer.cameraActive || Boolean(peer.stream) || Boolean(peer.fallbackFrame)
+                        );
+                        const assignedRemoteIds = new Set<string>();
 
-                              // Silenciar completamente la ventana al hacer clic (sin sonido)
-                              if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                                try { window.speechSynthesis.cancel(); } catch {}
-                              }
-                              stopLucasTorresSpeech();
-                            }}
-                            className="relative rounded-2xl sm:rounded-3xl overflow-hidden border border-white/10 hover:border-purple-400/80 bg-slate-900 shadow-2xl group transition cursor-pointer aspect-[9/13.5] min-h-[250px] sm:min-h-[285px] flex flex-col justify-between"
-                            id={`voting-user-window-${i + 1}`}
-                          >
-                            {/* Live Media Content - Todas las ventanas iguales mostrando al participante en directo */}
-                            <div className="relative w-full h-full bg-slate-950 overflow-hidden">
-                              {isSelfUser && userLiveMediaStream ? (
-                                <LiveUserStreamVideo 
-                                  stream={userLiveMediaStream} 
-                                  facingMode={liveCameraFacingMode} 
-                                />
-                              ) : (
-                                <img
-                                  src={u.avatar || (isSelfUser ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650' : 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=650')}
-                                  alt={u.name}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                  referrerPolicy="no-referrer"
-                                  onError={(e) => {
-                                    e.currentTarget.src = isSelfUser
-                                      ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650'
-                                      : 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=650';
-                                  }}
-                                />
-                              )}
-                            </div>
+                        const mergedTiles = baseParticipants.map((u, idx) => {
+                          const isSelfTile = Boolean(
+                            isUserEnrolledInThisRound &&
+                            (u.isSelf || u.id === userProfile?.id || u.name?.includes('(Tú)'))
+                          );
+
+                          if (isSelfTile) {
+                            return { ...u, isSelfTile: true, remotePeer: null as RemoteLivePeer | null };
+                          }
+
+                          // Buscar primero coincidencia directa por userId o nombre con un usuario online real
+                          let matchedPeer = activeRemoteBroadcasters.find(
+                            (p) =>
+                              !assignedRemoteIds.has(p.clientId) &&
+                              (p.userId === u.id ||
+                                p.name.toLowerCase().trim() === String(u.name || '').replace(/\s*\(Tú\)\s*/i, '').toLowerCase().trim())
+                          );
+
+                          // Si hay un usuario real transmitiendo en vivo en la sala (p. ej. Adriana Lima vista por otro usuario online), mostrarlo en la primera ventana disponible
+                          if (!matchedPeer) {
+                            matchedPeer = activeRemoteBroadcasters.find((p) => !assignedRemoteIds.has(p.clientId));
+                          }
+
+                          if (matchedPeer) {
+                            assignedRemoteIds.add(matchedPeer.clientId);
+                            return {
+                              ...u,
+                              id: matchedPeer.userId || u.id,
+                              name: matchedPeer.name || u.name,
+                              username: matchedPeer.username || (u as any).username,
+                              avatar: matchedPeer.avatar || u.avatar,
+                              role: 'En Vivo Online',
+                              isSelfTile: false,
+                              remotePeer: matchedPeer,
+                            };
+                          }
+
+                          return { ...u, isSelfTile: false, remotePeer: null as RemoteLivePeer | null };
+                        });
+
+                        return mergedTiles.map((u, i) => {
+                          const isSelfUser = u.isSelfTile;
+                          const remotePeer = u.remotePeer;
+                          const isRemoteLive = Boolean(remotePeer && (remotePeer.stream || remotePeer.fallbackFrame));
+                          const isRemoteUnmuted = Boolean(remotePeer && unmutedRemotePeerIds[remotePeer.clientId]);
+
+                          return (
+                            <div
+                              key={remotePeer ? `remote-${remotePeer.clientId}` : (u.id || i)}
+                              onClick={() => {
+                                setActiveFinanzasSessionIndex(index);
+                                const clickedUser = {
+                                  id: u.id,
+                                  name: u.name,
+                                  username: (u as any).username || u.name?.toLowerCase().replace(/\s+/g, '_'),
+                                  avatar: u.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
+                                  role: u.role || 'Participante',
+                                  isSelf: isSelfUser,
+                                  isHost: i === 0 && isUserEnrolledInThisRound,
+                                  remoteClientId: remotePeer?.clientId || undefined,
+                                  remoteLiveStream: remotePeer?.stream || null,
+                                  remoteFallbackFrame: remotePeer?.fallbackFrame || null,
+                                  remoteFacingMode: remotePeer?.facingMode || 'user',
+                                };
+                                if (setEnlargedWindowUser) {
+                                  setEnlargedWindowUser(clickedUser);
+                                }
+                                if (setSelectedFinanzasUser) setSelectedFinanzasUser(clickedUser);
+                                if (setActiveFinanzasPopupUser) setActiveFinanzasPopupUser(clickedUser);
+                                if (setDetailProjectUser) setDetailProjectUser(clickedUser);
+
+                                // Silenciar completamente la ventana al hacer clic (sin sonido)
+                                if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                                  try { window.speechSynthesis.cancel(); } catch {}
+                                }
+                                stopLucasTorresSpeech();
+                              }}
+                              className={`relative rounded-2xl sm:rounded-3xl overflow-hidden border ${
+                                (isSelfUser && isSelfCameraLive) || isRemoteLive
+                                  ? 'border-emerald-400/60 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+                                  : 'border-white/10'
+                              } hover:border-purple-400/80 bg-slate-900 shadow-2xl group transition cursor-pointer aspect-[9/13.5] min-h-[250px] sm:min-h-[285px] flex flex-col justify-between`}
+                              id={`voting-user-window-${i + 1}`}
+                            >
+                              {/* Live Media Content - Cámara real propia, cámara real de usuario online o retrato */}
+                              <div className="relative w-full h-full bg-slate-950 overflow-hidden">
+                                {isSelfUser && activeSelfLiveStream ? (
+                                  <LiveUserStreamVideo
+                                    stream={activeSelfLiveStream}
+                                    facingMode={tenWinFacingMode}
+                                  />
+                                ) : isRemoteLive && remotePeer ? (
+                                  <RemoteLiveStreamVideo
+                                    stream={remotePeer.stream}
+                                    fallbackFrame={remotePeer.fallbackFrame}
+                                    facingMode={remotePeer.facingMode}
+                                    muted={!isRemoteUnmuted}
+                                    alt={u.name}
+                                  />
+                                ) : (
+                                  <img
+                                    src={u.avatar || (isSelfUser ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650' : 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=650')}
+                                    alt={u.name}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      e.currentTarget.src = isSelfUser
+                                        ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650'
+                                        : 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=650';
+                                    }}
+                                  />
+                                )}
+                              </div>
 
                               {/* Badge EN VIVO (Strictly matching z.png) */}
-                              <div className="absolute top-2.5 left-2.5 z-20">
+                              <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5">
                                 <span className="bg-[#0b101c]/85 backdrop-blur-md text-[7.5px] sm:text-[8px] font-black text-emerald-400 px-2 py-0.5 rounded-md flex items-center gap-1.5 border border-emerald-500/40 leading-none shadow-md">
                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping inline-block" />
                                   EN VIVO
                                 </span>
+                                {isSelfUser && isSelfCameraLive && liveRoomOnlineCount > 1 && (
+                                  <span className="bg-black/75 backdrop-blur-md text-[7.5px] font-bold text-white px-1.5 py-0.5 rounded-md border border-white/15 leading-none shadow-md">
+                                    👁 {liveRoomOnlineCount - 1}
+                                  </span>
+                                )}
                               </div>
+
+                              {/* Controles de cámara y micrófono en vivo para el usuario (Tú) */}
+                              {isSelfUser && (
+                                <div
+                                  className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (activeSelfLiveStream) {
+                                        stopTenWindowsSelfCamera(true);
+                                      } else {
+                                        void startTenWindowsSelfCamera(tenWinFacingMode);
+                                      }
+                                    }}
+                                    className={`w-7 h-7 rounded-full backdrop-blur-md flex items-center justify-center border transition active:scale-90 cursor-pointer shadow-md ${
+                                      isSelfCameraLive
+                                        ? 'bg-emerald-500/85 text-white border-emerald-300/60 hover:bg-emerald-500'
+                                        : 'bg-rose-600/90 text-white border-rose-300/60 hover:bg-rose-500'
+                                    }`}
+                                    title={isSelfCameraLive ? 'Apagar tu cámara' : 'Activar tu cámara en directo'}
+                                    id="btn-self-tile-toggle-camera"
+                                  >
+                                    {isSelfCameraLive ? <Camera className="w-3.5 h-3.5" /> : <CameraOff className="w-3.5 h-3.5" />}
+                                  </button>
+
+                                  {isSelfCameraLive && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={toggleTenWindowsSelfMic}
+                                        className={`w-7 h-7 rounded-full backdrop-blur-md flex items-center justify-center border transition active:scale-90 cursor-pointer shadow-md ${
+                                          tenWinMicEnabled
+                                            ? 'bg-black/65 text-white border-white/20 hover:bg-black/80'
+                                            : 'bg-rose-600/90 text-white border-rose-300/60 hover:bg-rose-500'
+                                        }`}
+                                        title={tenWinMicEnabled ? 'Silenciar micrófono' : 'Activar micrófono'}
+                                        id="btn-self-tile-toggle-mic"
+                                      >
+                                        {tenWinMicEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={switchTenWindowsSelfCamera}
+                                        className="w-7 h-7 rounded-full bg-black/65 hover:bg-black/80 text-white backdrop-blur-md flex items-center justify-center border border-white/20 transition active:scale-90 cursor-pointer shadow-md"
+                                        title="Cambiar cámara frontal / trasera"
+                                        id="btn-self-tile-switch-camera"
+                                      >
+                                        <RefreshCw className="w-3 h-3" />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Control de audio para ver/escuchar a otro usuario transmitiendo online */}
+                              {isRemoteLive && remotePeer?.stream && (
+                                <div
+                                  className="absolute top-2.5 right-2.5 z-30"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setUnmutedRemotePeerIds((prev) => ({
+                                        ...prev,
+                                        [remotePeer.clientId]: !prev[remotePeer.clientId],
+                                      }));
+                                    }}
+                                    className="w-7 h-7 rounded-full bg-black/65 hover:bg-black/85 text-white backdrop-blur-md flex items-center justify-center border border-white/20 transition active:scale-90 cursor-pointer shadow-md"
+                                    title={isRemoteUnmuted ? 'Silenciar audio en directo' : 'Activar audio en directo'}
+                                  >
+                                    {isRemoteUnmuted ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <VolumeX className="w-3.5 h-3.5" />}
+                                  </button>
+                                </div>
+                              )}
+
+                              {/* Estado de carga o botón de activación manual si el navegador bloqueó el permiso */}
+                              {isSelfUser && !isSelfCameraLive && (
+                                <div
+                                  className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/45 backdrop-blur-[2px] px-3 text-center"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {tenWinCameraLoading ? (
+                                    <span className="bg-black/75 text-emerald-300 text-[10px] font-bold px-3 py-1.5 rounded-full border border-emerald-500/40 shadow-lg">
+                                      Activando cámara...
+                                    </span>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void startTenWindowsSelfCamera(tenWinFacingMode)}
+                                        className="bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-[10px] sm:text-[11px] px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow-lg transition cursor-pointer"
+                                        id="btn-self-tile-enable-camera"
+                                      >
+                                        <Camera className="w-3.5 h-3.5" />
+                                        <span>Activar Cámara</span>
+                                      </button>
+                                      {tenWinCameraError && (
+                                        <p className="mt-1.5 text-[9px] text-white/90 bg-black/65 px-2 py-0.5 rounded-md max-w-[90%] leading-tight">
+                                          {tenWinCameraError}
+                                        </p>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              )}
 
                               {/* Bottom Info Bar (Strictly matching z.png) */}
                               <div className="absolute bottom-0 inset-x-0 z-20 bg-gradient-to-t from-black/95 via-black/60 to-transparent pt-10 pb-2.5 px-2.5 sm:px-3 flex flex-col justify-end">
                                 <p className="text-xs sm:text-[13px] font-black text-white truncate leading-tight drop-shadow-sm">{u.name}</p>
                                 <p className="text-[8.5px] sm:text-[9.5px] text-purple-300 font-semibold truncate leading-none mt-1 flex items-center gap-1.5 drop-shadow-xs">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-purple-400 inline-block shrink-0" />
-                                  <span>{u.role}</span>
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full inline-block shrink-0 ${
+                                      (isSelfUser && isSelfCameraLive) || isRemoteLive
+                                        ? 'bg-emerald-400'
+                                        : 'bg-purple-400'
+                                    }`}
+                                  />
+                                  <span>
+                                    {isSelfUser && isSelfCameraLive
+                                      ? `${u.role} • Cámara online`
+                                      : u.role}
+                                  </span>
                                 </p>
                               </div>
                             </div>
-                        );
-                      })}
+                          );
+                        });
+                      })()}
                     </div>
                   </div>
                 )}

@@ -111,7 +111,7 @@ export default function ContactForm({ models, currentSponsorId, onSponsorChanged
       )}
 
       {/* Legal Footer */}
-      <div className="text-[10px] text-slate-500 text-center leading-relaxed font-sans max-w-lg mx-auto pt-2 select-none">
+      <div className="w-full text-[10px] text-slate-500 text-right leading-relaxed font-sans pt-2 select-none">
         © 2026 Fashion Finances Platform. Licencia Pública de Distribución Tecnológica. Una incubadora creativa internacional de alta costura y mecenazgo.
       </div>
     </div>
