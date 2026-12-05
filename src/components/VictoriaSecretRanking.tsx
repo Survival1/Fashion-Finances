@@ -1595,6 +1595,7 @@ interface VictoriaSecretRankingProps {
   onNavigateToStore?: (storeId: string) => void;
   onNavigateToTab?: (tab: string) => void;
   onOpenFirst100?: () => void;
+  onOpenAmbassador?: () => void;
   foundersPositions?: FounderPosition[];
   initialTab?: 'ranking' | 'premios' | 'hall_of_fame' | 'regalos' | 'oferta_internacional';
   isVisitor?: boolean;
@@ -1614,6 +1615,7 @@ export default function VictoriaSecretRanking({
   onNavigateToStore,
   onNavigateToTab,
   onOpenFirst100,
+  onOpenAmbassador,
   foundersPositions = [],
   initialTab = 'ranking',
   isVisitor
@@ -2860,6 +2862,17 @@ export default function VictoriaSecretRanking({
                   className="pearl-pink-btn px-5 py-2 font-sans font-bold text-xs tracking-wide transition-all duration-150 cursor-pointer text-center shadow-xs select-none"
                 >
                   Oferta de lanzamiento internacional
+                </button>
+
+                {/* Botón Conviértete en embajadora debajo de Oferta de lanzamiento internacional */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAmbassador?.();
+                  }}
+                  className="pearl-pink-btn px-5 py-2 font-sans font-bold text-xs tracking-wide transition-all duration-150 cursor-pointer text-center shadow-xs select-none whitespace-nowrap"
+                >
+                  Conviértete en embajadora
                 </button>
               </div>
 

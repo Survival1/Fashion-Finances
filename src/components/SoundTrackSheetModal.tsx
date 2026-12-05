@@ -324,7 +324,7 @@ export const SoundTrackSheetModal: React.FC<SoundTrackSheetModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[99999] flex items-start sm:items-center justify-center p-2 sm:p-4 pt-2 sm:pt-4 overflow-y-auto overflow-x-hidden backdrop-blur-md bg-slate-950/80 animate-fade-in"
+      className="fixed inset-0 z-[100005] flex items-start sm:items-center justify-center p-2 sm:p-4 pt-2 sm:pt-4 overflow-y-auto overflow-x-hidden backdrop-blur-md bg-slate-950/80 animate-fade-in"
       id="sound-track-sheet-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget) {

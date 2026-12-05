@@ -8427,7 +8427,11 @@ export default function CastingLiveSection({
   const [expandedLivePaused, setExpandedLivePaused] = useState<boolean>(false);
   const [expandedLiveMuted, setExpandedLiveMuted] = useState<boolean>(false);
   const [expandedLiveVolume, setExpandedLiveVolume] = useState<number>(80);
-  const [expandedLiveFitMode, setExpandedLiveFitMode] = useState<'cover' | 'contain'>('cover');
+  const [expandedLiveFitMode] = useState<'cover' | 'contain'>('contain');
+  const [isExpandedCommentsOpen, setIsExpandedCommentsOpen] = useState<boolean>(false);
+  const [isExpandedHeartGlossaryOpen, setIsExpandedHeartGlossaryOpen] = useState<boolean>(false);
+  const expandedHeartHoverTimeoutRef = useRef<any>(null);
+  const [expandedFollowedChannelsMap, setExpandedFollowedChannelsMap] = useState<Record<string, boolean>>({});
   const expandedVideoRef = useRef<HTMLVideoElement | null>(null);
   const [liveHeroVolume, setLiveHeroVolume] = useState<number>(80);
   const [isHeroLeftVolumeVisible, setIsHeroLeftVolumeVisible] = useState<boolean>(false);
@@ -8458,6 +8462,11 @@ export default function CastingLiveSection({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expandedLiveChannelId]);
+
+  useEffect(() => {
+    setIsExpandedCommentsOpen(false);
+    setIsExpandedHeartGlossaryOpen(false);
   }, [expandedLiveChannelId]);
   const [heroSoundSheetVideo, setHeroSoundSheetVideo] = useState<SoundVideoReference | null>(null);
   const [isHeroRightActionsVisible, setIsHeroRightActionsVisible] = useState<boolean>(true);
@@ -18189,8 +18198,8 @@ export default function CastingLiveSection({
 
           {/* 💎 2. SEPARATE GENERAL CASTING LIVE SECTION CARD */}
           <div className="border border-slate-200 rounded-3xl bg-white shadow-sm my-4 overflow-hidden">
-            {/* Ambient top neon line matching TikTok/CastingLive branding */}
-            <div className="h-1.5 bg-gradient-to-r from-[#fe2c55] via-[#ff5b7f] to-[#ff8500]" />
+            {/* Pearl Pink (Rosa Perla) top accent bar */}
+            <div className="h-1.5 bg-gradient-to-r from-[#f9a8d4] via-[#fbcfe8] to-[#f9a8d4]" />
             <div className="p-6 sm:p-8 text-left space-y-6">
               
               {/* Beautiful Card Header */}
@@ -29789,15 +29798,15 @@ try {
       <div className="w-full space-y-6 animate-fade-in font-sans" id="live-videos-screen-root">
         {/* Top Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 bg-gradient-to-r from-pink-600 to-rose-600 text-white text-[9.5px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full shadow-xs">
+          <div className="flex flex-col items-start">
+            <div className="mb-5 inline-flex items-center gap-2 bg-gradient-to-r from-pink-600 to-rose-600 text-white text-[9.5px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full shadow-xs">
               <span className="w-2 h-2 rounded-full bg-white animate-ping" />
               <span>PANTALLA DE VIDEOS EN DIRECTO</span>
             </div>
             <h2 className="text-base sm:text-lg md:text-xl font-bold text-slate-750 tracking-tight flex items-center gap-2">
               <span>Canales en vivo</span>
             </h2>
-            <p className="text-xs text-slate-500 font-medium">
+            <p className="mt-1 text-xs text-slate-500 font-medium">
               Sigue a las top models en tiempo real con desfiles de moda, ensayos y backstage interactivo.
             </p>
           </div>
@@ -30061,15 +30070,20 @@ try {
 
                         {/* Información detallada y en tamaño bastante mayor */}
                         <div className="flex-1 text-center sm:text-left min-w-0 space-y-2.5">
-                          <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap">
-                            <span className="bg-gradient-to-r from-red-600 to-rose-600 text-white text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-md animate-pulse">
-                              LIVE
-                            </span>
-                            {isSelected && (
-                              <span className="text-[10px] sm:text-[10.5px] font-bold text-emerald-800 bg-emerald-100/90 border border-emerald-300/80 px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
-                                ✓ Canal Seleccionado
+                          <div className="flex flex-col items-center sm:items-start gap-1">
+                            <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap">
+                              <span className="bg-gradient-to-r from-red-600 to-rose-600 text-white text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-md animate-pulse">
+                                LIVE
                               </span>
-                            )}
+                              {isSelected && (
+                                <span className="text-[10px] sm:text-[10.5px] font-bold text-emerald-800 bg-emerald-100/90 border border-emerald-300/80 px-2.5 py-0.5 rounded-full flex items-center gap-1 shadow-xs">
+                                  ✓ Canal Seleccionado
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] sm:text-xs font-bold text-rose-600 tracking-tight">
+                              Crea un directo
+                            </span>
                           </div>
 
                           <h4 className={`font-bold text-slate-750 tracking-tight drop-shadow-xs ${
@@ -31546,22 +31560,6 @@ try {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              {/* Botón para ver categoría Fashion en pantallas separadas de 3cm si estamos en todos */}
-              {liveChannelsCategoryFilter !== 'fashion_model' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLiveChannelsCategoryFilter('fashion_model');
-                    setFashionViewMode('screens');
-                  }}
-                  className="px-3 py-1.5 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
-                  title="Ver cada video de Fashion en diferentes pantallas con separación de 3cm como en image.png"
-                >
-                  <span>📱</span>
-                  <span>Ver Fashion en Pantallas Separadas (3cm)</span>
-                </button>
-              )}
-
               {/* Selector de modo para Fashion: Pantallas 3cm vs Cuadrícula */}
               {liveChannelsCategoryFilter === 'fashion_model' && (
                 <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 gap-1">
@@ -32276,80 +32274,6 @@ try {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {/* Play / Pause */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleExpandedPlay();
-                        }}
-                        className="w-9 h-9 rounded-full bg-black/65 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md flex items-center justify-center transition active:scale-95 cursor-pointer"
-                        title={expandedLivePaused ? 'Reproducir' : 'Pausar'}
-                      >
-                        {expandedLivePaused ? <Play className="w-4 h-4 fill-white translate-x-0.5" /> : <Pause className="w-4 h-4" />}
-                      </button>
-
-                      {/* Control de sonido + volumen */}
-                      <div
-                        className="flex items-center gap-2 bg-black/65 backdrop-blur-md border border-white/20 rounded-full px-2.5 py-1.5"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextMuted = !expandedLiveMuted;
-                            setExpandedLiveMuted(nextMuted);
-                            if (expandedVideoRef.current) {
-                              expandedVideoRef.current.muted = nextMuted;
-                              if (!nextMuted && expandedLiveVolume === 0) {
-                                setExpandedLiveVolume(80);
-                                expandedVideoRef.current.volume = 0.8;
-                              }
-                            }
-                          }}
-                          className="text-white hover:text-rose-400 transition cursor-pointer flex items-center justify-center"
-                          title={expandedLiveMuted ? 'Activar sonido' : 'Silenciar'}
-                        >
-                          {expandedLiveMuted || expandedLiveVolume === 0 ? (
-                            <VolumeX className="w-4 h-4 text-rose-400" />
-                          ) : (
-                            <Volume2 className="w-4 h-4 text-cyan-400" />
-                          )}
-                        </button>
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          value={expandedLiveMuted ? 0 : expandedLiveVolume}
-                          onChange={(e) => {
-                            const val = Number(e.target.value);
-                            setExpandedLiveVolume(val);
-                            const nextMuted = val === 0;
-                            setExpandedLiveMuted(nextMuted);
-                            if (expandedVideoRef.current) {
-                              expandedVideoRef.current.volume = val / 100;
-                              expandedVideoRef.current.muted = nextMuted;
-                            }
-                          }}
-                          className="hidden sm:block w-20 accent-[#fe2c55] cursor-pointer h-1.5 bg-white/25 rounded-lg"
-                          title={`Volumen: ${expandedLiveMuted ? 0 : expandedLiveVolume}%`}
-                        />
-                      </div>
-
-                      {/* Ajustar / Llenar pantalla */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExpandedLiveFitMode(prev => (prev === 'cover' ? 'contain' : 'cover'));
-                        }}
-                        className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/65 hover:bg-white/20 text-white text-[11px] font-bold border border-white/20 backdrop-blur-md transition active:scale-95 cursor-pointer"
-                        title={expandedLiveFitMode === 'cover' ? 'Ajustar vídeo completo' : 'Llenar pantalla'}
-                      >
-                        {expandedLiveFitMode === 'cover' ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                        <span>{expandedLiveFitMode === 'cover' ? 'Ajustar' : 'Llenar'}</span>
-                      </button>
-
                       {/* Cerrar */}
                       <button
                         type="button"
@@ -32366,6 +32290,544 @@ try {
                     </div>
                   </div>
 
+                  {/* Barra de volumen vertical en el margen izquierdo */}
+                  {(() => {
+                    const currentVolVal = expandedLiveMuted ? 0 : expandedLiveVolume;
+                    const updateExpandedVolume = (newPct: number) => {
+                      const clamped = Math.max(0, Math.min(100, Math.round(newPct)));
+                      setExpandedLiveVolume(clamped);
+                      if (clamped === 0) {
+                        setExpandedLiveMuted(true);
+                        if (expandedVideoRef.current) {
+                          expandedVideoRef.current.muted = true;
+                          expandedVideoRef.current.volume = 0;
+                        }
+                      } else {
+                        if (expandedLiveMuted) setExpandedLiveMuted(false);
+                        if (expandedVideoRef.current) {
+                          expandedVideoRef.current.muted = false;
+                          expandedVideoRef.current.volume = clamped / 100;
+                        }
+                      }
+                    };
+
+                    return (
+                      <div
+                        className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center bg-[#070b14]/95 backdrop-blur-2xl border-[1.5px] border-[#00f2fe]/80 rounded-full py-2.5 px-1.5 sm:px-2 shadow-[0_0_20px_rgba(0,242,254,0.4),0_15px_40px_rgba(0,0,0,0.92)] hover:border-[#00f2fe] hover:shadow-[0_0_25px_rgba(0,242,254,0.65)] transition-all duration-200 select-none cursor-pointer"
+                        onClick={(e) => e.stopPropagation()}
+                        onWheel={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const delta = e.deltaY < 0 ? 5 : -5;
+                          updateExpandedVolume(currentVolVal + delta);
+                        }}
+                        title={`Volumen: ${currentVolVal}% (Arrastra o usa la rueda del ratón)`}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const nextMuted = !expandedLiveMuted;
+                            setExpandedLiveMuted(nextMuted);
+                            if (expandedVideoRef.current) {
+                              expandedVideoRef.current.muted = nextMuted;
+                              if (!nextMuted && expandedLiveVolume === 0) {
+                                setExpandedLiveVolume(80);
+                                expandedVideoRef.current.volume = 0.8;
+                              }
+                            }
+                          }}
+                          className="custom-bg bg-transparent border-0 p-0.5 text-[#00f2fe] hover:scale-110 active:scale-90 transition cursor-pointer"
+                          title={expandedLiveMuted || expandedLiveVolume === 0 ? 'Activar audio' : 'Silenciar audio'}
+                        >
+                          {expandedLiveMuted || expandedLiveVolume === 0 ? (
+                            <VolumeX className="w-4 h-4 text-rose-500 drop-shadow-[0_0_6px_rgba(244,63,94,0.7)]" />
+                          ) : (
+                            <Volume2 className="w-4 h-4 text-[#00f2fe] drop-shadow-[0_0_6px_rgba(0,242,254,0.8)]" />
+                          )}
+                        </button>
+
+                        <div
+                          className="relative w-2 h-36 sm:h-48 bg-[#0a1526]/95 border border-slate-700/80 rounded-full cursor-pointer overflow-hidden my-2 flex flex-col justify-end shadow-inner touch-none select-none"
+                          title={`Volumen: ${currentVolVal}%`}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const updateFromPointer = (clientY: number) => {
+                              const offsetY = clientY - rect.top;
+                              const pct = 100 - (offsetY / rect.height) * 100;
+                              updateExpandedVolume(pct);
+                            };
+                            updateFromPointer(e.clientY);
+                            const onMove = (moveEvent: PointerEvent) => {
+                              updateFromPointer(moveEvent.clientY);
+                            };
+                            const onUp = () => {
+                              window.removeEventListener('pointermove', onMove);
+                              window.removeEventListener('pointerup', onUp);
+                            };
+                            window.addEventListener('pointermove', onMove);
+                            window.addEventListener('pointerup', onUp);
+                          }}
+                        >
+                          <div
+                            className={`w-full rounded-full transition-all duration-75 ${
+                              expandedLiveMuted || expandedLiveVolume === 0
+                                ? 'bg-rose-500/40'
+                                : 'bg-gradient-to-t from-emerald-400 via-teal-300 to-[#00f2fe] shadow-[0_0_12px_rgba(0,242,254,0.9)]'
+                            }`}
+                            style={{ height: `${currentVolVal}%` }}
+                          />
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            value={currentVolVal}
+                            onChange={(e) => updateExpandedVolume(Number(e.target.value))}
+                            className="sr-only"
+                            title={`Volumen del vídeo: ${currentVolVal}%`}
+                          />
+                        </div>
+
+                        <span className="text-[8.5px] sm:text-[9px] font-mono font-black text-white tracking-tighter drop-shadow-md select-none mt-0.5 tabular-nums">
+                          {currentVolVal}%
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Barra vertical de iconos en el margen derecho (Avatar+Seguir, Corazón, Comentarios, Compartir, Sonido) */}
+                  {(() => {
+                    const isExpandedFollowed = Boolean(
+                      expandedFollowedChannelsMap[expandedChannel.id] ?? (expandedChannel.id === heroChannel.id ? isHeroFollowed : false)
+                    );
+                    const formattedExpandedLikes =
+                      expandedLikesCount >= 1000
+                        ? `${(expandedLikesCount / 1000).toFixed(1)}K`
+                        : String(expandedLikesCount);
+
+                    return (
+                      <div
+                        className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-3 sm:gap-3.5 select-none"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {/* 1. Avatar de la creadora con botón '+' */}
+                        <div className="relative flex flex-col items-center group/exp-avatar mb-1">
+                          <div className="relative w-11 h-11 sm:w-12 sm:h-12">
+                            <img
+                              src={expandedChannel.avatar}
+                              alt={expandedChannel.name}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedLiveChannelId(null);
+                                setExpandedLivePaused(false);
+                                if (onGoToModelProfile) {
+                                  onGoToModelProfile(expandedChannel.username || expandedChannel.name || expandedChannel.id);
+                                }
+                              }}
+                              className="w-full h-full rounded-full object-cover ring-2 ring-white shadow-2xl transition-transform group-hover/exp-avatar:scale-105 cursor-pointer"
+                              title={`Ver perfil de ${expandedChannel.name}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const nextFollowed = !isExpandedFollowed;
+                                setExpandedFollowedChannelsMap(prev => ({
+                                  ...prev,
+                                  [expandedChannel.id]: nextFollowed,
+                                }));
+                                if (expandedChannel.id === heroChannel.id) {
+                                  setIsHeroFollowed(nextFollowed);
+                                }
+                                if (nextFollowed) {
+                                  setToastNotification({
+                                    message: `¡Ahora sigues a @${expandedChannel.username}!`,
+                                    title: 'Siguiendo',
+                                  });
+                                }
+                              }}
+                              className={`custom-bg absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full flex items-center justify-center text-white shadow-lg border border-[#0e1320] transition-all cursor-pointer ${
+                                isExpandedFollowed
+                                  ? 'bg-emerald-500 scale-95 hover:bg-emerald-600'
+                                  : 'bg-[#ff2454] hover:bg-[#e01a45] hover:scale-110 active:scale-90'
+                              }`}
+                              title={isExpandedFollowed ? 'Siguiendo' : 'Seguir'}
+                            >
+                              {isExpandedFollowed ? (
+                                <Check className="w-3 h-3 stroke-[3]" />
+                              ) : (
+                                <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 2. Botón Me Gusta (Corazón) con Glosario de 30 Emojis al pasar el puntero */}
+                        <div
+                          className="relative flex flex-col items-center group/exp-heart"
+                          onMouseEnter={() => {
+                            clearTimeout(expandedHeartHoverTimeoutRef.current);
+                            setIsExpandedHeartGlossaryOpen(true);
+                          }}
+                          onMouseLeave={() => {
+                            expandedHeartHoverTimeoutRef.current = setTimeout(() => {
+                              setIsExpandedHeartGlossaryOpen(false);
+                            }, 400);
+                          }}
+                        >
+                          {isExpandedHeartGlossaryOpen && (
+                            <div
+                              className="absolute right-full mr-3 top-1/2 -translate-y-1/2 z-50 bg-[#0e1320]/95 backdrop-blur-2xl border border-rose-500/60 rounded-3xl p-3 sm:p-4 shadow-[0_20px_60px_rgba(0,0,0,0.95)] flex flex-col gap-2 w-[285px] sm:w-[315px] max-w-[80vw] animate-fade-in select-none pointer-events-auto ring-1 ring-white/10 after:content-[''] after:absolute after:-right-4 after:inset-y-0 after:w-5"
+                              onMouseEnter={() => clearTimeout(expandedHeartHoverTimeoutRef.current)}
+                              onMouseLeave={() => setIsExpandedHeartGlossaryOpen(false)}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <div className="flex items-center justify-between pb-2 border-b border-white/15 px-1">
+                                <span className="text-[11px] sm:text-xs font-black uppercase text-rose-300 tracking-wider flex items-center gap-1.5">
+                                  <span>✨</span>
+                                  <span>Reaccionar con emoji</span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setIsHeroEmojiEnglish(prev => !prev)}
+                                  className="custom-bg text-[9.5px] font-mono font-bold text-slate-200 hover:text-white px-2.5 py-1 rounded-md bg-slate-800/90 border border-white/20 hover:bg-slate-700 cursor-pointer transition active:scale-95 shadow-xs"
+                                  title="Traducir nombres a inglés"
+                                >
+                                  {isHeroEmojiEnglish ? 'ES' : 'EN'}
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-6 gap-1.5 sm:gap-2 w-full justify-items-center">
+                                {[
+                                  '❤️', '💖', '🔥', '👏', '🚀', '💯',
+                                  '💎', '✨', '😍', '😂', '🙌', '💡',
+                                  '💰', '👍', '🎉', '🥂', '👑', '🌟',
+                                  '🍾', '💃', '🎯', '👗', '👠', '🌹',
+                                  '🏆', '⚡', '🤩', '🌸', '🥳', '💸'
+                                ].map((em) => (
+                                  <button
+                                    key={em}
+                                    type="button"
+                                    onClick={(e) => handleHeroEmojiReaction(em, e)}
+                                    className="custom-bg w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-xl sm:text-2xl rounded-xl bg-white hover:bg-rose-50 hover:scale-120 active:scale-90 shadow-sm transition-all transform cursor-pointer border border-slate-100 select-none shrink-0"
+                                    title={em}
+                                  >
+                                    {em}
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className="mt-1 pt-1.5 border-t border-white/10 px-1 flex items-center justify-between text-[10px] text-slate-300 font-mono">
+                                <span className="truncate text-rose-300 font-bold">
+                                  {isHeroEmojiEnglish ? 'Nombres en inglés activos' : 'Toca un emoji para reaccionar'}
+                                </span>
+                                <span className="text-[9px] text-slate-400 uppercase font-black">30 Emojis</span>
+                              </div>
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const nextLiked = !isExpandedLiked;
+                              const nextLikesCount = Math.max(0, (fashionLikesMap[expandedChannel.id] ?? expandedChannel.likes) + (nextLiked ? 1 : -1));
+                              setFashionLikedChannelsMap(prev => {
+                                const updated = { ...prev, [expandedChannel.id]: nextLiked };
+                                try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
+                                return updated;
+                              });
+                              setFashionLikesMap(prev => {
+                                const updated = { ...prev, [expandedChannel.id]: nextLikesCount };
+                                try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
+                                return updated;
+                              });
+                              syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
+                              upsertSyncedCastingVotes([buildLiveChannelVoteEntry(expandedChannel, nextLikesCount)]);
+                              if (nextLiked) {
+                                window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
+                                  detail: { emoji: '❤️', icon: '❤️', pureEmoji: true, x: e.clientX, y: e.clientY }
+                                }));
+                              }
+                            }}
+                            className={`custom-bg w-11 h-11 sm:w-12 sm:h-12 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xl transition-all duration-200 cursor-pointer active:scale-90 ${
+                              isExpandedLiked
+                                ? 'bg-rose-600/90 hover:bg-rose-600 text-white border-rose-400'
+                                : 'bg-black/50 hover:bg-black/70 hover:scale-105 text-white border-white/20'
+                            }`}
+                            title="Me gusta (pasa el ratón para abrir el glosario de emojis)"
+                          >
+                            <Heart
+                              className={`w-6 h-6 stroke-[2.2] transition-colors ${
+                                isExpandedLiked ? 'fill-white text-white' : 'text-white'
+                              }`}
+                            />
+                          </button>
+                          <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans">
+                            {formattedExpandedLikes}
+                          </span>
+                        </div>
+
+                        {/* 3. Botón Comentarios */}
+                        <div className="flex flex-col items-center">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsExpandedCommentsOpen(prev => !prev);
+                            }}
+                            className={`custom-bg w-11 h-11 sm:w-12 sm:h-12 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xl transition-all duration-200 cursor-pointer active:scale-90 ${
+                              isExpandedCommentsOpen
+                                ? 'bg-rose-600 text-white border-rose-400'
+                                : 'bg-black/50 hover:bg-black/70 hover:scale-105 text-white border-white/20'
+                            }`}
+                            title="Abrir comentarios en directo"
+                          >
+                            <MessageCircle className="w-6 h-6 text-white stroke-[2.2]" />
+                          </button>
+                          <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans">
+                            {heroCommentsList.length}
+                          </span>
+                        </div>
+
+                        {/* 4. Botón Compartir */}
+                        <div className="flex flex-col items-center">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const targetVideo: ShareableVideoInfo = {
+                                id: expandedChannel.id,
+                                title: expandedChannel.title,
+                                username: expandedChannel.username,
+                                name: expandedChannel.name,
+                                videoUrl: expandedChannel.videoUrl,
+                                thumbnail: expandedChannel.avatar,
+                              };
+                              setVideoShareModalData({
+                                target: 'expanded',
+                                video: targetVideo,
+                                onConfirmShare: (platform) => {
+                                  setHeroSharesCount(prev => prev + 1);
+                                  const platformNames: Record<string, string> = {
+                                    instagram: 'Instagram',
+                                    facebook: 'Facebook',
+                                    tiktok: 'TikTok',
+                                    whatsapp: 'WhatsApp',
+                                    copy: 'el portapapeles',
+                                  };
+                                  setToastNotification({
+                                    message: `Vídeo compartido en ${platformNames[platform] || platform}`,
+                                    title: 'Compartir',
+                                  });
+                                },
+                              });
+                            }}
+                            className="custom-bg w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-black/50 hover:bg-black/70 hover:scale-105 active:scale-90 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-xl transition-all duration-200 cursor-pointer"
+                            title="Compartir directo"
+                          >
+                            <Share2 className="w-6 h-6 text-white stroke-[2.2]" />
+                          </button>
+                          <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans">
+                            {heroSharesCount}
+                          </span>
+                        </div>
+
+                        {/* 5. Disco de Sonido */}
+                        <div className="flex flex-col items-center mt-0.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const trackLabel =
+                                expandedChannel.category === 'atelier'
+                                  ? 'Acoustic Lo-Fi Atelier Beats - LoFi Collective'
+                                  : 'Aesthetic Synthwave - LoFi Collective';
+                              setHeroSoundSheetVideo({
+                                id: expandedChannel.id,
+                                username: expandedChannel.username,
+                                name: expandedChannel.name,
+                                avatar: expandedChannel.avatar,
+                                videoUrl: expandedChannel.videoUrl,
+                                likes: expandedLikesCount,
+                                description: expandedChannel.title,
+                                music: trackLabel,
+                                videoCategory: expandedChannel.categoryLabel || expandedChannel.category,
+                              });
+                            }}
+                            className="custom-bg w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#0a0f1d]/90 hover:bg-black backdrop-blur-md border-2 border-slate-700/80 hover:border-[#ff2454] flex items-center justify-center shadow-xl transition-all duration-200 hover:scale-110 active:scale-90 cursor-pointer relative group/exp-disc"
+                            title="Ver ficha del sonido y vídeos con esta música"
+                            aria-label="Ver ficha del sonido"
+                          >
+                            <div className="relative flex items-center justify-center">
+                              <svg
+                                className={`w-5 h-5 text-[#ff2454] transition-transform ${!expandedLiveMuted ? 'animate-spin' : ''}`}
+                                style={{ animationDuration: '4s' }}
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <circle cx="8" cy="17" r="3" fill="#ff2454" />
+                                <circle cx="16" cy="9" r="3" fill="#ff2454" />
+                                <path d="M11 17V7c0-1.1.9-2 2-2h3v4h-3v8" />
+                              </svg>
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Ventana Compartir dentro de la pantalla ampliada */}
+                  <VideoShareModal
+                    embedded={true}
+                    isOpen={videoShareModalData?.target === 'expanded'}
+                    video={videoShareModalData?.video || null}
+                    onClose={() => setVideoShareModalData(null)}
+                    onShared={(platform) => {
+                      videoShareModalData?.onConfirmShare?.(platform);
+                    }}
+                  />
+
+                  {/* Panel de comentarios interactivos dentro de la pantalla ampliada */}
+                  {isExpandedCommentsOpen && (
+                    <div
+                      className="absolute inset-x-0 bottom-0 z-40 w-full max-w-xl mx-auto bg-[#0a0e1a]/95 backdrop-blur-2xl border-t-2 sm:border-x-2 border-rose-500/70 rounded-t-3xl p-3.5 sm:p-4 flex flex-col gap-2 shadow-[0_-20px_60px_rgba(0,0,0,0.95)] animate-slide-up text-left pointer-events-auto"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-between pb-1.5 border-b border-white/10 shrink-0">
+                        <div className="flex items-center gap-1.5">
+                          <MessageCircle className="w-3.5 h-3.5 text-rose-400" />
+                          <span className="text-[11px] font-black uppercase text-white tracking-wider">
+                            Comentarios en directo
+                          </span>
+                          <span className="bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[9px] font-mono font-bold px-1.5 py-0.2 rounded-full">
+                            {heroCommentsList.length}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsExpandedCommentsOpen(false)}
+                          className="custom-bg bg-transparent border-0 text-slate-400 hover:text-white p-1 rounded-full text-[10px] font-bold flex items-center gap-1 cursor-pointer transition hover:bg-slate-800"
+                          title="Cerrar comentarios"
+                        >
+                          <span className="text-[9px] font-mono text-slate-400">Cerrar</span>
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="w-full max-h-[180px] overflow-y-auto space-y-1.5 pr-1 select-text custom-scrollbar">
+                        {heroCommentsList.map((comm) => (
+                          <div key={comm.id} className="flex items-start gap-2 bg-slate-900/80 p-2 rounded-xl border border-slate-800/80 transition hover:bg-slate-900">
+                            <img
+                              src={comm.avatar}
+                              alt={comm.user}
+                              className="w-6 h-6 rounded-full object-cover shrink-0 border border-slate-700 mt-0.5"
+                              onError={(e) => { e.currentTarget.src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80'; }}
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10.5px] font-black text-rose-300 truncate">@{comm.user}</span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="text-[8.5px] text-slate-400 font-mono">{comm.date}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteHeroComment(comm.id)}
+                                    className="custom-bg bg-transparent border-0 text-slate-500 hover:text-rose-400 p-0.5 transition cursor-pointer"
+                                    title="Eliminar comentario"
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              {comm.replyTo && (
+                                <div className="text-[8.5px] text-slate-400 font-semibold mb-0.5 flex items-center gap-1">
+                                  <span>↩️ En respuesta a</span>
+                                  <span className="text-rose-400 font-bold">@{comm.replyTo}</span>
+                                </div>
+                              )}
+                              <p className="text-[11px] text-slate-200 mt-0.5 leading-snug break-words">
+                                {comm.text}
+                              </p>
+                              <div className="mt-1 flex items-center justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setHeroReplyingTo({ id: comm.id, user: comm.user })}
+                                  className="custom-bg bg-transparent border-0 text-[9px] font-bold text-slate-400 hover:text-rose-400 flex items-center gap-0.5 transition cursor-pointer px-1 py-0.5 rounded hover:bg-rose-500/10"
+                                >
+                                  <Reply className="w-2.5 h-2.5" />
+                                  <span>Responder</span>
+                                </button>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLikeHeroComment(comm.id)}
+                              className={`custom-bg bg-transparent border-0 flex flex-col items-center gap-0.5 p-1 transition cursor-pointer shrink-0 ${
+                                comm.isLiked ? 'text-rose-500 scale-110' : 'text-slate-400 hover:text-rose-400'
+                              }`}
+                              title="Me gusta"
+                            >
+                              <Heart className={`w-3 h-3 ${comm.isLiked ? 'fill-rose-500 text-rose-500' : ''}`} />
+                              <span className="text-[7.5px] font-mono">{comm.likesCount || 0}</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {heroReplyingTo && (
+                        <div className="flex items-center justify-between bg-rose-950/60 border border-rose-500/40 px-2 py-0.5 rounded-lg text-[9.5px] text-rose-200 shrink-0 animate-fade-in">
+                          <div className="flex items-center gap-1 font-bold truncate">
+                            <Reply className="w-3 h-3 text-rose-400 shrink-0" />
+                            <span className="truncate">Respondiendo a @{heroReplyingTo.user}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setHeroReplyingTo(null)}
+                            className="custom-bg bg-transparent border-0 text-rose-400 hover:text-white p-0.5 cursor-pointer ml-1 shrink-0"
+                            title="Cancelar respuesta"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleAddHeroComment();
+                        }}
+                        className="relative flex items-center gap-1.5 pt-1 border-t border-white/10 shrink-0 w-full"
+                      >
+                        <div className="flex-1 flex items-center bg-slate-900/90 border border-slate-700/80 rounded-full pl-3 pr-2.5 py-1.5 focus-within:border-rose-500 transition shadow-inner min-w-0">
+                          <input
+                            type="text"
+                            value={heroCommentInputText}
+                            onChange={(e) => setHeroCommentInputText(e.target.value)}
+                            placeholder="Escribe un comentario..."
+                            className="flex-1 bg-transparent text-[11px] text-white placeholder-slate-400 focus:outline-none min-w-0 px-1 py-0.5"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={!heroCommentInputText.trim()}
+                          className={`custom-bg border-0 p-2 rounded-full transition cursor-pointer shrink-0 flex items-center justify-center ${
+                            heroCommentInputText.trim()
+                              ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-md active:scale-95'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                          }`}
+                          title="Publicar comentario"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
                   {/* Navegación móvil superpuesta */}
                   {navigableList.length > 1 && (
                     <div className="sm:hidden absolute inset-x-2 top-1/2 -translate-y-1/2 z-20 flex items-center justify-between pointer-events-none">
@@ -32375,7 +32837,7 @@ try {
                           e.stopPropagation();
                           handleStepChannel(-1);
                         }}
-                        className="pointer-events-auto w-9 h-9 rounded-full bg-black/60 text-white border border-white/20 flex items-center justify-center active:scale-90"
+                        className="pointer-events-auto ml-12 w-9 h-9 rounded-full bg-black/60 text-white border border-white/20 flex items-center justify-center active:scale-90"
                         title="Canal anterior"
                       >
                         <ChevronLeft className="w-5 h-5" />
@@ -32386,7 +32848,7 @@ try {
                           e.stopPropagation();
                           handleStepChannel(1);
                         }}
-                        className="pointer-events-auto w-9 h-9 rounded-full bg-black/60 text-white border border-white/20 flex items-center justify-center active:scale-90"
+                        className="pointer-events-auto mr-14 w-9 h-9 rounded-full bg-black/60 text-white border border-white/20 flex items-center justify-center active:scale-90"
                         title="Siguiente canal"
                       >
                         <ChevronRight className="w-5 h-5" />
@@ -32470,18 +32932,6 @@ try {
                       >
                         <Heart className={`w-4 h-4 ${isExpandedLiked ? 'fill-white text-white' : ''}`} />
                         <span>{(expandedLikesCount / 1000).toFixed(1)}k</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExpandedLiveChannelId(null);
-                          setExpandedLivePaused(false);
-                        }}
-                        className="px-4 py-2 rounded-full bg-white text-slate-950 hover:bg-slate-100 font-black text-xs uppercase tracking-wider transition active:scale-95 cursor-pointer shadow-lg"
-                      >
-                        Cerrar
                       </button>
                     </div>
                   </div>
@@ -33047,7 +33497,7 @@ try {
 
   if (activeSubTab === 'live') {
     return (
-      <div className="bg-white rounded-2xl max-md:rounded-none border border-slate-200 max-md:border-none shadow-sm min-h-[750px] flex flex-col md:flex-row text-slate-800 relative w-full overflow-hidden animate-fade-in" id="casting_live-live-videos-fullscreen">
+      <div className="bg-white rounded-2xl max-md:rounded-none border border-slate-200 max-md:border-none shadow-sm flex-1 min-h-[750px] lg:min-h-0 flex flex-col md:flex-row text-slate-800 relative w-full overflow-hidden animate-fade-in" id="casting_live-live-videos-fullscreen">
         {/* LEFT COLUMN: Sidebar matching exact layout of image.png */}
         <aside className="hidden md:flex md:w-[270px] border-r border-slate-100 p-4 shrink-0 flex-col justify-between bg-slate-50/50">
           <div className="space-y-6">
@@ -33071,15 +33521,35 @@ try {
         </aside>
 
         {/* MAIN: Pantalla de Videos en Directo */}
-        <main className="flex-1 min-w-0 bg-slate-50/40 overflow-y-auto max-h-[calc(100vh-140px)] p-3 sm:p-6 space-y-6 scrollbar-thin">
-          {renderLiveVideosScreen()}
-        </main>
+        <div className="relative flex-1 min-w-0 min-h-0 bg-slate-50/40 flex flex-col">
+          <main className="flex-1 min-w-0 overflow-y-auto max-lg:max-h-[calc(100vh-140px)] lg:absolute lg:inset-0 p-3 sm:p-6 space-y-6 scrollbar-thin">
+            {renderLiveVideosScreen()}
+          </main>
+        </div>
+
+        {/* 🎵 FICHA DEL SONIDO MODAL (Para canal en directo y pantalla ampliada) */}
+        <SoundTrackSheetModal
+          isOpen={Boolean(heroSoundSheetVideo)}
+          sourceVideo={heroSoundSheetVideo}
+          allVideos={videosList}
+          onClose={() => setHeroSoundSheetVideo(null)}
+          onUseAudioForNewVideo={(trackFullTitle) => {
+            setHeroSoundSheetVideo(null);
+            setExpandedLiveChannelId(null);
+            setActiveSubTab('para-ti');
+            setShowUploadModal(true);
+            setShowCreatorStudio(true);
+            setUploadMusic(trackFullTitle);
+            setUploadModalStage('details');
+            setShowAdvancedSettings(true);
+          }}
+        />
       </div>
     );
   }
 
   return (
-    <div className="bg-white rounded-2xl max-md:rounded-none border border-slate-200 max-md:border-none shadow-sm min-h-[750px] max-md:min-h-0 max-md:h-full max-md:overflow-hidden flex flex-col md:flex-row text-slate-800 relative w-full" id="casting_live-root-section">
+    <div className="bg-white rounded-2xl max-md:rounded-none border border-slate-200 max-md:border-none shadow-sm flex-1 min-h-[750px] lg:min-h-0 max-md:min-h-0 max-md:h-full max-md:overflow-hidden flex flex-col md:flex-row text-slate-800 relative w-full" id="casting_live-root-section">
       
       {/* 🌧️ FULL-CHANNEL GIFT RAIN OVERLAY */}
       {fullChannelGiftRain.length > 0 && (

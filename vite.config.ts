@@ -24,6 +24,16 @@ export default defineConfig(() => {
     },
     optimizeDeps: {
       entries: ['index.html'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'motion/react',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+      ],
     },
     build: {
       outDir: 'dist',

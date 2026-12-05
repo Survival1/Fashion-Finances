@@ -66,6 +66,26 @@ export interface AdminBalanceTransferRecord {
   status: 'completed';
 }
 
+export interface AdminAmbassadorApplication {
+  id: string;
+  userId: string;
+  name: string;
+  username: string;
+  email: string;
+  avatar?: string;
+  role: 'model' | 'investor' | 'admin' | 'visitor';
+  titlePreference: 'Embajadora' | 'Embajador';
+  instagram: string;
+  tiktok?: string;
+  city: string;
+  motivation: string;
+  status: 'pending' | 'approved' | 'rejected';
+  slotNumber?: 1 | 2 | 3;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
 export interface AdminProjectRecord {
   id: string;
   title: string;
@@ -1029,16 +1049,6 @@ function getInitialDatabase() {
       createdAt: '2026-05-19T18:00:00Z',
       resolvedAt: '2026-05-19T18:15:00Z',
       responseNote: 'Cuenta de origen bloqueada y comentarios purgados.'
-    },
-    {
-      id: 'tkt-103',
-      type: 'reclamacion',
-      title: 'Reclamación de fecha de exclusividad de patrocinio',
-      description: 'Marca solicitó confirmación de si el cupo exclusivo de 10 marcas para la gala final está completado.',
-      reportedBy: 'clara_d',
-      priority: 'baja',
-      status: 'en_progreso',
-      createdAt: '2026-05-20T07:45:00Z'
     }
   ];
 
@@ -1093,6 +1103,7 @@ function getInitialDatabase() {
     castingVotes: [],
     deletedUsernames: [],
     balanceTransfers: [] as AdminBalanceTransferRecord[],
+    ambassadorApplications: [] as AdminAmbassadorApplication[],
     videos: [] as AdminVideoRecord[],
     videoModerationHistory: [] as AdminVideoModerationEntry[],
     chatMessages: [] as AdminChatMessageRecord[],
@@ -1936,6 +1947,27 @@ export function loadAdminDatabase() {
           modified = true;
         }
       }
+      if (Array.isArray(parsed.tickets)) {
+        const beforeCount = parsed.tickets.length;
+        parsed.tickets = parsed.tickets.filter((t: any) => {
+          if (!t) return false;
+          const id = String(t.id || '').toLowerCase();
+          const title = String(t.title || '').toLowerCase();
+          const desc = String(t.description || '').toLowerCase();
+          if (
+            id === 'tkt-103' ||
+            desc.includes('10 marcas') ||
+            desc.includes('marca solicitó') ||
+            title.includes('exclusividad de patrocinio')
+          ) {
+            return false;
+          }
+          return true;
+        });
+        if (parsed.tickets.length !== beforeCount) {
+          modified = true;
+        }
+      }
       if (!Array.isArray(parsed.castingVotes)) {
         parsed.castingVotes = [];
         modified = true;
@@ -2027,6 +2059,10 @@ export function loadAdminDatabase() {
       }
       if (!Array.isArray(parsed.balanceTransfers)) {
         parsed.balanceTransfers = [];
+        modified = true;
+      }
+      if (!Array.isArray(parsed.ambassadorApplications)) {
+        parsed.ambassadorApplications = [];
         modified = true;
       }
       if (modified) {

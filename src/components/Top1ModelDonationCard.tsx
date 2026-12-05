@@ -388,9 +388,41 @@ export default function Top1ModelDonationCard({
         (!!user?.id && !!top1Model?.id && user.id === top1Model.id);
 
       const trimmedDedication = donationMessage.trim();
+      const creditId = `don-${Date.now()}`;
+      const modelAvatar =
+        top1Model.avatar ||
+        (top1Model as any).photo ||
+        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+
+      // Always register a donation notification for the user making the donation so it appears immediately in the bell
+      pushAppNotification({
+        id: `notif-sent-${creditId}`,
+        category: 'regalos',
+        recipientId: user?.id,
+        recipientName: senderName,
+        recipientUsername: senderUsername,
+        title: `💶 Donación realizada: ${amount.toFixed(2)}€ a ${modelFullName}`,
+        message: trimmedDedication
+          ? `Has donado ${amount.toFixed(2)}€ a ${modelFullName} con la dedicatoria: "${trimmedDedication}".`
+          : `Has donado ${amount.toFixed(2)}€ a ${modelFullName} para impulsar su posición en el ranking.`,
+        avatar: modelAvatar,
+        timestamp: Date.now(),
+        read: false,
+        icon: '💶',
+        amount,
+        actionLabel: 'Ver Ranking',
+        actionRanking: true,
+        data: {
+          type: 'donation_sent',
+          amount,
+          dedication: trimmedDedication,
+          targetModelId: top1Model.id,
+          targetModelName: modelFullName,
+          targetModelUsername: top1Model.username
+        }
+      });
 
       if (!isSelfRecipient) {
-        const creditId = `don-${Date.now()}`;
         pushAppNotification({
           id: `notif-${creditId}`,
           category: 'regalos',
@@ -616,9 +648,42 @@ export default function Top1ModelDonationCard({
         (!!user?.id && !!top1Model?.id && user.id === top1Model.id);
 
       const trimmedGiftMsg = giftMessage.trim();
+      const creditId = `gift-${Date.now()}`;
+      const modelAvatar =
+        top1Model.avatar ||
+        (top1Model as any).photo ||
+        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+
+      // Always register a gift donation notification for the user sending the gift so it appears immediately in the bell
+      pushAppNotification({
+        id: `notif-sent-${creditId}`,
+        category: 'regalos',
+        recipientId: user?.id,
+        recipientName: senderName,
+        recipientUsername: senderUsername,
+        title: `${selectedGift.icon || '🎁'} Regalo enviado: ${selectedGift.name} (${cost}€)`,
+        message: trimmedGiftMsg
+          ? `Has enviado "${selectedGift.name}" (${cost}€) a ${modelFullName} con la dedicatoria: "${trimmedGiftMsg}".`
+          : `Has enviado "${selectedGift.name}" (${cost}€) a ${modelFullName} en el ranking de alta costura.`,
+        avatar: modelAvatar,
+        timestamp: Date.now(),
+        read: false,
+        icon: selectedGift.icon || '🎁',
+        amount: cost,
+        actionLabel: 'Ver Ranking',
+        actionRanking: true,
+        data: {
+          type: 'gift_sent',
+          gift: selectedGift,
+          amount: cost,
+          dedication: trimmedGiftMsg,
+          targetModelId: top1Model.id,
+          targetModelName: modelFullName,
+          targetModelUsername: top1Model.username
+        }
+      });
 
       if (!isSelfRecipient) {
-        const creditId = `gift-${Date.now()}`;
         pushAppNotification({
           id: `notif-${creditId}`,
           category: 'regalos',

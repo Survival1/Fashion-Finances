@@ -432,16 +432,6 @@
       "createdAt": "2026-05-19T18:00:00Z",
       "resolvedAt": "2026-05-19T18:15:00Z",
       "responseNote": "Cuenta de origen bloqueada y comentarios purgados."
-    },
-    {
-      "id": "tkt-103",
-      "type": "reclamacion",
-      "title": "Reclamación de fecha de exclusividad de patrocinio",
-      "description": "Marca solicitó confirmación de si el cupo exclusivo de 10 marcas para la gala final está completado.",
-      "reportedBy": "clara_d",
-      "priority": "baja",
-      "status": "en_progreso",
-      "createdAt": "2026-05-20T07:45:00Z"
     }
   ],
   "notifications": [

@@ -212,16 +212,18 @@ function doUserIdentitiesMatch(
   const isAdriana = (u: NotificationUserIdentity) => {
     const n = normalizeIdentityText(u.name);
     const un = normalizeIdentityText(u.username);
-    return (
-      u.id === 'topf-1' ||
-      u.id === 'user-investor' ||
-      u.id === 'model-1' ||
-      u.id === 'friend-1' ||
+    const matchesAdrianaIdentity =
       un === 'adrianalima' ||
       un === 'adrianalima_w1' ||
       n === 'adriana lima' ||
       n === 'adriana lim' ||
-      n.includes('adriana lim')
+      n.includes('adriana lim');
+    return (
+      u.id === 'topf-1' ||
+      u.id === 'model-1' ||
+      u.id === 'friend-1' ||
+      (u.id === 'user-investor' && matchesAdrianaIdentity) ||
+      matchesAdrianaIdentity
     );
   };
   if (isAdriana(a) && isAdriana(b)) return true;
@@ -742,6 +744,12 @@ export default function NotificationCenterModal({
       setNotifications(prev => prev.filter(n => !(typeof n.id === 'string' && n.id.startsWith(prefix))));
     };
 
+    const handleResetNotifications = (event: Event) => {
+      const customEvent = event as CustomEvent<{ notifications?: AppNotification[] }>;
+      const nextList = Array.isArray(customEvent.detail?.notifications) ? customEvent.detail.notifications : [];
+      setNotifications(nextList);
+    };
+
     const handleUserProfileUpdated = (event: Event) => {
       const customEvent = event as CustomEvent<NotificationUserIdentity>;
       if (customEvent.detail) {
@@ -799,12 +807,14 @@ export default function NotificationCenterModal({
 
     window.addEventListener('add-app-notification', handleAddNotification);
     window.addEventListener('remove-app-notifications-prefix', handleRemoveByPrefix);
+    window.addEventListener('reset-app-notifications', handleResetNotifications);
     window.addEventListener('user-profile-updated', handleUserProfileUpdated);
     window.addEventListener('sync-friend-requests', handleSyncFriends);
     window.addEventListener('storage', handleStorageChange);
     return () => {
       window.removeEventListener('add-app-notification', handleAddNotification);
       window.removeEventListener('remove-app-notifications-prefix', handleRemoveByPrefix);
+      window.removeEventListener('reset-app-notifications', handleResetNotifications);
       window.removeEventListener('user-profile-updated', handleUserProfileUpdated);
       window.removeEventListener('sync-friend-requests', handleSyncFriends);
       window.removeEventListener('storage', handleStorageChange);

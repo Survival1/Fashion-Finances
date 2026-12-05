@@ -49,12 +49,14 @@ import MobileNavigationMenu from './components/MobileNavigationMenu';
 import { ModelFullscreenExpandedView } from './components/ModelFullscreenExpandedView';
 const AdminPortal = lazy(() => import('./components/AdminPortal'));
 import NotificationCenterModal, {
+  pushAppNotification,
   isSelfSenderNotification,
   isNotificationForDifferentRecipient,
   isDisallowedBrandCommissionNotification
 } from './components/NotificationCenterModal';
 import RegisterModal from './components/RegisterModal';
 const TheFirst100Page = lazy(() => import('./components/TheFirst100Page'));
+const AmbassadorProgramPage = lazy(() => import('./components/AmbassadorProgramPage'));
 import { FounderPosition } from './types/founders';
 import LanguageTranslatorDropdown from './components/LanguageTranslatorDropdown';
 import {
@@ -589,7 +591,7 @@ export default function App() {
   const appRootScrollRef = useRef<HTMLDivElement>(null);
 
   // --- UI/Navigation State Hooks ---
-  const [activeTab, setActiveTabTab] = useState<'home' | 'finance' | 'sessions' | 'create_project' | 'chat' | 'profile' | 'patrocinados' | 'transfer_balance' | 'saved_projects' | 'casting_live' | 'menu' | 'admin' | 'hashtag' | 'first_100' | 'contact'>('profile');
+  const [activeTab, setActiveTabTab] = useState<'home' | 'finance' | 'sessions' | 'create_project' | 'chat' | 'profile' | 'patrocinados' | 'transfer_balance' | 'saved_projects' | 'casting_live' | 'menu' | 'admin' | 'hashtag' | 'first_100' | 'ambassador' | 'contact'>('profile');
   const [hasMountedCastingLive, setHasMountedCastingLive] = useState(false);
   const [foundersPositions, setFoundersPositions] = useState<FounderPosition[]>([]);
 
@@ -1953,22 +1955,24 @@ export default function App() {
     );
   }, [activeTab, selectedModelForView, userProfile]);
 
-  // Determinar si la cuenta conectada pertenece a Adriana Lima
+  // Determinar si la cuenta conectada pertenece exclusivamente a Adriana Lima (administradora)
   const isAdrianaLimaAccount = useMemo(() => {
-    if (!userProfile) return false;
+    if (!userProfile || userProfile.role === 'visitor' || userProfile.isNewlyRegistered) {
+      return false;
+    }
     const name = (userProfile.name || '').toLowerCase().trim();
-    const username = (userProfile.username || '').toLowerCase().trim().replace(/^@/, '');
+    const username = (userProfile.username || '').toLowerCase().trim().replace(/^@+/, '');
     const id = (userProfile.id || '').toLowerCase().trim();
-    return (
-      name === 'adriana lima' ||
-      name === 'adriana lim' ||
-      name.includes('adriana') ||
-      username === 'adrianalima_w1' ||
-      username === 'adrianalima' ||
-      id === 'topf-1' ||
-      id === 'friend-1' ||
-      id === 'model-1'
-    );
+    const email = (userProfile.email || '').toLowerCase().trim();
+    const isOfficialAdrianaHandle =
+      username === 'adrianalima' || username === 'adrianalima_w1';
+    const isOfficialAdrianaSeedId =
+      (id === 'topf-1' || id === 'friend-1' || id === 'model-1' || id === 'user-investor') &&
+      (name === 'adriana lima' || name === 'adriana lim' || isOfficialAdrianaHandle);
+    const isOfficialAdrianaEmail =
+      email === 'adriana.lima@investcollect.com' &&
+      (name === 'adriana lima' || name === 'adriana lim' || isOfficialAdrianaHandle);
+    return isOfficialAdrianaHandle || isOfficialAdrianaSeedId || isOfficialAdrianaEmail;
   }, [userProfile]);
 
   // Save changes to localStorage helper
@@ -2049,8 +2053,51 @@ export default function App() {
       window.dispatchEvent(new CustomEvent('sync-friend-requests'));
       window.dispatchEvent(new CustomEvent('sync-followers-list', { detail: [] }));
       window.dispatchEvent(new CustomEvent('sync-following-list', { detail: [] }));
+      window.dispatchEvent(new CustomEvent('reset-app-notifications', { detail: { notifications: [] } }));
       window.dispatchEvent(new Event('movements-updated'));
     }
+  };
+
+  const sendWelcomeNotificationForNewUser = (profile: UserSessionProfile) => {
+    const fullName = [profile.name, profile.lastName].filter(Boolean).join(' ').trim() || profile.username;
+    const roleLabel = profile.role === 'model' ? 'Modelo' : 'Inversor Estratégico';
+    const refText = profile.referenceNumber ? ` (Ref. #${profile.referenceNumber})` : '';
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('user-profile-updated', {
+          detail: { id: profile.id, name: profile.name, username: profile.username },
+        })
+      );
+    }
+
+    pushAppNotification({
+      id: `notif-welcome-${profile.id || profile.username}-${Date.now()}`,
+      category: 'administradores',
+      title: `✨ ¡Bienvenido/a a Fashion Finances, ${fullName}!`,
+      message: `Tu cuenta @${profile.username}${refText} ya está activa como ${roleLabel}. Explora el Ranking, conecta con amigos y descubre todas las rondas y oportunidades de la plataforma.`,
+      timestamp: Date.now(),
+      read: false,
+      icon: '✨',
+      senderId: 'fashion-finances-system',
+      senderName: 'Fashion Finances',
+      senderUsername: 'fashionfinances',
+      recipientId: profile.id,
+      recipientName: profile.name,
+      recipientUsername: profile.username,
+      actionLabel: 'Ir a mi Perfil',
+      targetTab: profile.role === 'model' ? 'home' : 'profile',
+      data: {
+        senderId: 'fashion-finances-system',
+        senderName: 'Fashion Finances',
+        senderUsername: 'fashionfinances',
+        recipientId: profile.id,
+        recipientName: profile.name,
+        recipientUsername: profile.username,
+        type: 'welcome_registration',
+      },
+    });
+    setUnreadNotificationsCount((prev) => Math.max(1, prev + 1));
   };
 
   const handleActivateAccountFromWelcomeEmail = () => {
@@ -2104,6 +2151,8 @@ export default function App() {
       [],
       []
     );
+
+    sendWelcomeNotificationForNewUser(profile);
 
     setShowWelcomeEmailModal(false);
     setPendingWelcomeProfile(null);
@@ -3655,6 +3704,7 @@ export default function App() {
     setEditShareTelefono(fallbackProfile.shareTelefono !== false);
     setEditShareEmail(fallbackProfile.shareEmail !== false);
     saveStateToLocalStorage(models, fallbackProfile, [], sessions, messages, [], historyWonLog, [], [], [], []);
+    sendWelcomeNotificationForNewUser(fallbackProfile);
     setActiveTabTab('profile');
     setShowLoginModal(false);
     setLoginUsername('');
@@ -3774,6 +3824,7 @@ export default function App() {
     setEditShareEmail(resolvedProfile.shareEmail !== false);
     if (!matchedProfile) {
       saveStateToLocalStorage(models, resolvedProfile, [], sessions, messages, [], historyWonLog, [], [], [], []);
+      sendWelcomeNotificationForNewUser(resolvedProfile);
     } else {
       saveStateToLocalStorage(models, resolvedProfile, projects, sessions, messages, movements);
     }
@@ -4285,6 +4336,12 @@ export default function App() {
             setActiveTabTab('first_100');
             scrollAppToTop();
           }}
+          onOpenAmbassador={() => {
+            setPreviousTab(activeTab);
+            setShowVictoriaSecretRanking(false);
+            setActiveTabTab('ambassador');
+            scrollAppToTop();
+          }}
         />
       )}
 
@@ -4368,6 +4425,19 @@ export default function App() {
           onFoundersStateUpdated={(nextPositions) => {
             setFoundersPositions(nextPositions);
           }}
+        />
+      ) : activeTab === 'ambassador' ? (
+        <AmbassadorProgramPage
+          userProfile={userProfile}
+          isAdmin={isAdrianaLimaAccount}
+          onBack={() => {
+            setActiveTabTab(previousTab && previousTab !== 'ambassador' ? (previousTab as any) : 'profile');
+            setRankingInitialTab('ranking');
+            setShowVictoriaSecretRanking(true);
+            scrollAppToTop();
+          }}
+          onOpenRegister={() => setShowRegisterModal(true)}
+          onOpenLogin={() => setShowLoginModal(true)}
         />
       ) : (
       <>
@@ -4480,11 +4550,11 @@ export default function App() {
       {/* MAIN CONTAINER TABS WRAPPER */}
       <main className={`w-full mx-auto flex-1 flex flex-col lg:flex-row min-h-0 transition-all max-w-[1720px] 2xl:max-w-[1920px] ${
         activeTab === 'casting_live'
-          ? 'p-2 sm:p-4 lg:p-6 gap-6 max-md:p-0 max-md:h-full max-md:gap-0 max-md:overflow-hidden'
+          ? 'lg:flex-none lg:mb-auto p-2 sm:p-4 lg:p-6 gap-6 max-md:p-0 max-md:h-full max-md:gap-0 max-md:overflow-hidden'
           : 'p-2 sm:p-4 lg:p-6 gap-6 max-md:pb-24'
       }`}>
         {/* LEFT NAV PANEL - Styled with high contrast and desktop responsiveness */}
-        <aside className={`lg:w-64 shrink-0 flex flex-col gap-4 max-md:hidden ${activeTab === 'menu' || activeTab === 'hashtag' ? 'hidden' : ''}`}>
+        <aside className={`lg:w-64 lg:ml-4 xl:ml-8 2xl:ml-12 shrink-0 flex flex-col gap-4 max-md:hidden ${activeTab === 'menu' || activeTab === 'hashtag' ? 'hidden' : ''}`}>
           {/* User profile segment */}
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-xs space-y-3">
             <div className="flex items-center gap-3">
@@ -5958,7 +6028,7 @@ export default function App() {
           )}
 
           {(hasMountedCastingLive || activeTab === 'casting_live') && (
-          <div className={activeTab === 'casting_live' ? 'space-y-4 max-md:space-y-0 animate-fade-in pt-0 w-full max-w-full overflow-x-hidden min-w-0 max-md:h-full max-md:overflow-hidden flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] max-md:min-h-0' : 'hidden'}>
+          <div className={activeTab === 'casting_live' ? 'space-y-4 max-md:space-y-0 animate-fade-in pt-0 w-full max-w-full overflow-x-hidden min-w-0 max-md:h-full max-md:overflow-hidden flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] lg:min-h-0 max-md:min-h-0' : 'hidden'}>
             <Suspense fallback={lazyViewFallback}>
             <CastingLiveSection
               isActiveTab={activeTab === 'casting_live'}

@@ -14,6 +14,7 @@ import {
   AdminUserRecord,
   AdminManualBalanceAdjustment,
   AdminBalanceTransferRecord,
+  AdminAmbassadorApplication,
   AdminProjectRecord,
   AdminSessionRecord,
   AdminRoundHistoryRecord,
@@ -875,6 +876,310 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       totalMessages: (syncDb.chatMessages || []).length,
       hiddenMessageIds,
       activeRestrictions
+    });
+    return true;
+  }
+
+  // 1g. Official Ambassador Program (max 3 admitted embajadoras / embajadores with free Ranking spot)
+  const MAX_AMBASSADOR_SLOTS = 3;
+  const isAdrianaLimaHandle = (raw?: unknown): boolean => {
+    const normalized = sanitizePlainText(raw, 64).toLowerCase().trim().replace(/^@+/, '');
+    return normalized === 'adrianalima' || normalized === 'adrianalima_w1';
+  };
+  const toPublicAmbassadorSlot = (a: AdminAmbassadorApplication) => ({
+    id: a.id,
+    userId: a.userId,
+    name: a.name,
+    username: a.username,
+    avatar: a.avatar,
+    role: a.role,
+    titlePreference: a.titlePreference,
+    instagram: a.instagram,
+    tiktok: a.tiktok,
+    city: a.city,
+    status: a.status,
+    slotNumber: a.slotNumber,
+    createdAt: a.createdAt,
+  });
+
+  if (pathname === '/api/admin/ambassadors' && req.method === 'GET') {
+    const ambDb = loadAdminDatabase();
+    const applications: AdminAmbassadorApplication[] = Array.isArray(ambDb.ambassadorApplications)
+      ? ambDb.ambassadorApplications
+      : [];
+    const approvedAmbassadors = applications
+      .filter((a) => a.status === 'approved')
+      .sort((a, b) => (a.slotNumber || 99) - (b.slotNumber || 99));
+    const approvedCount = approvedAmbassadors.length;
+    const remainingSlots = Math.max(0, MAX_AMBASSADOR_SLOTS - approvedCount);
+
+    const actorUsernameHeader = req.headers['x-actor-username'];
+    const isAdrianaCaller = isAdrianaLimaHandle(actorUsernameHeader);
+
+    const reqUsername = sanitizePlainText(params.get('username'), 64).toLowerCase().trim().replace(/^@+/, '');
+    const reqUserId = sanitizePlainText(params.get('userId'), 100).trim();
+    const myApplication =
+      !isAdrianaCaller && (reqUsername || reqUserId)
+        ? applications.find((item) => {
+            if (item.status === 'rejected') return false;
+            const itemUname = (item.username || '').toLowerCase().trim().replace(/^@+/, '');
+            return (
+              (Boolean(reqUsername) && itemUname === reqUsername) ||
+              (Boolean(reqUserId) && item.userId === reqUserId)
+            );
+          }) || null
+        : null;
+
+    sendJson(res, 200, {
+      maxSlots: MAX_AMBASSADOR_SLOTS,
+      approvedCount,
+      remainingSlots,
+      approvedAmbassadors: approvedAmbassadors.map(toPublicAmbassadorSlot),
+      myApplication,
+      // Only Adriana Lima (platform administrator) may view the full list of received candidacies
+      applications: isAdrianaCaller
+        ? [...applications].sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          )
+        : [],
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/ambassadors/apply' && req.method === 'POST') {
+    let body: any = {};
+    try {
+      body = await readJsonBody(req, 256 * 1024);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        sendJson(res, 413, { error: 'La solicitud excede el tamaño máximo permitido.' });
+        return true;
+      }
+      body = {};
+    }
+
+    const name = sanitizePlainText(body?.name, 100).trim();
+    const username = sanitizePlainText(body?.username, 64).trim().replace(/^@+/, '');
+    const email = sanitizePlainText(body?.email, 120).trim().toLowerCase();
+    const city = sanitizePlainText(body?.city, 100).trim();
+    const instagram = sanitizePlainText(body?.instagram, 100).trim();
+    const tiktok = sanitizePlainText(body?.tiktok, 100).trim();
+    const motivation = sanitizePlainText(body?.motivation, 1200).trim();
+    const userId = sanitizePlainText(body?.userId, 100).trim() || `usr-${username || Date.now()}`;
+    const avatar = sanitizeAdminMediaUrl(body?.avatar) || '';
+    const titlePreference: 'Embajadora' | 'Embajador' =
+      body?.titlePreference === 'Embajador' ? 'Embajador' : 'Embajadora';
+    const rawRole = String(body?.role || 'model').toLowerCase();
+    const role: 'model' | 'investor' | 'admin' | 'visitor' =
+      rawRole === 'investor' || rawRole === 'admin' || rawRole === 'visitor' ? rawRole : 'model';
+
+    if (!name || name.length < 2) {
+      sendJson(res, 400, { error: 'Indica tu nombre completo para registrar tu candidatura.' });
+      return true;
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      sendJson(res, 400, { error: 'Introduce un correo electrónico válido.' });
+      return true;
+    }
+    if (!city || city.length < 2) {
+      sendJson(res, 400, { error: 'Indica tu ciudad y país de residencia.' });
+      return true;
+    }
+    if (!instagram || instagram.length < 2) {
+      sendJson(res, 400, { error: 'Incluye tu perfil de Instagram o portafolio profesional.' });
+      return true;
+    }
+    if (!motivation || motivation.length < 20) {
+      sendJson(res, 400, { error: 'Cuéntanos brevemente (mínimo 20 caracteres) por qué quieres ser embajadora o embajador.' });
+      return true;
+    }
+
+    const ambDb = loadAdminDatabase();
+    const existing: AdminAmbassadorApplication[] = Array.isArray(ambDb.ambassadorApplications)
+      ? ambDb.ambassadorApplications
+      : [];
+
+    const approvedCount = existing.filter((a) => a.status === 'approved').length;
+    if (approvedCount >= MAX_AMBASSADOR_SLOTS) {
+      sendJson(res, 409, {
+        error: 'Las 3 plazas oficiales de Embajadora / Embajador ya han sido adjudicadas.',
+      });
+      return true;
+    }
+
+    const normalizedUname = username.toLowerCase();
+    const duplicate = existing.find((item) => {
+      if (item.status === 'rejected') return false;
+      const itemUname = (item.username || '').toLowerCase().replace(/^@+/, '');
+      return (
+        (normalizedUname && itemUname === normalizedUname) ||
+        item.email.toLowerCase() === email ||
+        (userId && item.userId === userId)
+      );
+    });
+
+    if (duplicate) {
+      sendJson(res, 409, {
+        error:
+          duplicate.status === 'approved'
+            ? 'Ya formas parte de los 3 miembros admitidos como embajadora o embajador oficial.'
+            : 'Ya tenemos una candidatura activa registrada con tu cuenta. Te avisaremos tras su revisión.',
+        application: duplicate,
+      });
+      return true;
+    }
+
+    const created: AdminAmbassadorApplication = {
+      id: `amb-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      userId,
+      name,
+      username: username || email.split('@')[0],
+      email,
+      avatar,
+      role,
+      titlePreference,
+      instagram,
+      tiktok: tiktok || undefined,
+      city,
+      motivation,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+
+    ambDb.ambassadorApplications = [created, ...existing];
+    saveAdminDatabase(ambDb);
+
+    recordAuditLog({
+      adminUser: username || name,
+      action: 'Nueva Candidatura Embajador',
+      module: 'modelos',
+      targetId: created.id,
+      details: `${name} (@${created.username}) solicitó una de las 3 plazas de ${titlePreference} (exención de pago de plaza en el Ranking).`,
+      severity: 'info',
+    });
+
+    const approvedAmbassadors = ambDb.ambassadorApplications
+      .filter((a: AdminAmbassadorApplication) => a.status === 'approved')
+      .sort((a: AdminAmbassadorApplication, b: AdminAmbassadorApplication) => (a.slotNumber || 99) - (b.slotNumber || 99));
+
+    const isAdrianaCaller = isAdrianaLimaHandle(req.headers['x-actor-username']);
+
+    sendJson(res, 201, {
+      success: true,
+      application: created,
+      maxSlots: MAX_AMBASSADOR_SLOTS,
+      approvedCount: approvedAmbassadors.length,
+      remainingSlots: Math.max(0, MAX_AMBASSADOR_SLOTS - approvedAmbassadors.length),
+      approvedAmbassadors: approvedAmbassadors.map(toPublicAmbassadorSlot),
+      ...(isAdrianaCaller ? { applications: ambDb.ambassadorApplications } : {}),
+    });
+    return true;
+  }
+
+  if (pathname === '/api/admin/ambassadors/review' && req.method === 'POST') {
+    let body: any = {};
+    try {
+      body = await readJsonBody(req, 64 * 1024);
+    } catch {
+      body = {};
+    }
+
+    const reviewerUsername = sanitizePlainText(body?.reviewerUsername, 64).toLowerCase().replace(/^@+/, '');
+    const actorUsernameHeader = sanitizePlainText(req.headers['x-actor-username'], 64).toLowerCase().replace(/^@+/, '');
+    const reviewerIsAdriana =
+      isAdrianaLimaHandle(reviewerUsername) &&
+      isAdrianaLimaHandle(actorUsernameHeader);
+
+    if (!reviewerIsAdriana) {
+      sendJson(res, 403, { error: 'Solo Adriana Lima, administradora de la plataforma, puede gestionar las candidaturas.' });
+      return true;
+    }
+
+    const applicationId = sanitizePlainText(body?.applicationId, 80).trim();
+    const decision = String(body?.decision || '').toLowerCase();
+    if (!applicationId || !['approved', 'rejected', 'pending'].includes(decision)) {
+      sendJson(res, 400, { error: 'Parámetros de revisión inválidos.' });
+      return true;
+    }
+
+    const ambDb = loadAdminDatabase();
+    const existing: AdminAmbassadorApplication[] = Array.isArray(ambDb.ambassadorApplications)
+      ? ambDb.ambassadorApplications
+      : [];
+    const targetIdx = existing.findIndex((a) => a.id === applicationId);
+    if (targetIdx === -1) {
+      sendJson(res, 404, { error: 'Candidatura no encontrada.' });
+      return true;
+    }
+
+    const target = existing[targetIdx];
+    const otherApproved = existing.filter((a) => a.status === 'approved' && a.id !== applicationId);
+
+    if (decision === 'approved') {
+      if (otherApproved.length >= MAX_AMBASSADOR_SLOTS) {
+        sendJson(res, 409, {
+          error: 'Ya hay 3 miembros admitidos como embajadoras o embajadores. Libera una plaza antes de admitir otra candidatura.',
+        });
+        return true;
+      }
+      const usedSlots = new Set(otherApproved.map((a) => a.slotNumber).filter(Boolean));
+      const nextSlot: 1 | 2 | 3 = !usedSlots.has(1) ? 1 : !usedSlots.has(2) ? 2 : 3;
+      existing[targetIdx] = {
+        ...target,
+        status: 'approved',
+        slotNumber: target.slotNumber && !usedSlots.has(target.slotNumber) ? target.slotNumber : nextSlot,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: reviewerUsername || 'admin',
+      };
+    } else if (decision === 'rejected') {
+      existing[targetIdx] = {
+        ...target,
+        status: 'rejected',
+        slotNumber: undefined,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: reviewerUsername || 'admin',
+      };
+    } else {
+      existing[targetIdx] = {
+        ...target,
+        status: 'pending',
+        slotNumber: undefined,
+        reviewedAt: new Date().toISOString(),
+        reviewedBy: reviewerUsername || 'admin',
+      };
+    }
+
+    ambDb.ambassadorApplications = existing;
+    saveAdminDatabase(ambDb);
+
+    recordAuditLog({
+      adminUser: reviewerUsername || 'admin',
+      action:
+        decision === 'approved'
+          ? 'Admisión de Embajador Oficial'
+          : decision === 'rejected'
+          ? 'Candidatura Embajador Rechazada'
+          : 'Plaza Embajador Liberada',
+      module: 'modelos',
+      targetId: applicationId,
+      details: `${target.name} (@${target.username}) actualizado a estado "${decision}".`,
+      severity: 'info',
+    });
+
+    const approvedAmbassadors = existing
+      .filter((a) => a.status === 'approved')
+      .sort((a, b) => (a.slotNumber || 99) - (b.slotNumber || 99));
+
+    sendJson(res, 200, {
+      success: true,
+      application: existing[targetIdx],
+      maxSlots: MAX_AMBASSADOR_SLOTS,
+      approvedCount: approvedAmbassadors.length,
+      remainingSlots: Math.max(0, MAX_AMBASSADOR_SLOTS - approvedAmbassadors.length),
+      approvedAmbassadors,
+      applications: [...existing].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
     });
     return true;
   }

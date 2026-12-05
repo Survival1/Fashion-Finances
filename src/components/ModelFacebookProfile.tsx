@@ -158,6 +158,7 @@ interface FBComment {
   authorAvatar: string;
   text: string;
   date: string;
+  replyToAuthor?: string;
   replies?: FBComment[];
 }
 
@@ -1010,7 +1011,7 @@ export function ProfileIntroAndSponsors({
 
         {/* 📢 BLOQUE DE ANUNCIOS: SALÓN DE LA FAMA, VÍDEOS EN DIRECTO Y REGALOS EXCLUSIVOS (En vista Tablet y Móvil aparece ARRIBA del bloque de sugerencias con order-1) */}
         {(showContenedor1 || showContenedor2 || showContenedor3) && (
-          <div className="order-1 lg:order-2 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-y-9 sm:gap-x-6 sm:gap-y-6 lg:gap-y-9 max-w-[235px] sm:max-w-2xl lg:max-w-none mx-auto w-full pt-2 pb-2 items-stretch">
+          <div className="order-1 lg:order-2 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-y-9 sm:gap-x-6 sm:gap-y-6 lg:gap-y-9 max-w-[235px] sm:max-w-2xl lg:max-w-none mx-auto w-full pt-2 pb-2 lg:pb-0 items-stretch">
             {/* 🏆 CONTENEDOR 1: ANUNCIO SALÓN DE LA FAMA (Imagen limpia sin texto + capa externa traducible) */}
             {showContenedor1 && (
               <div
@@ -4277,6 +4278,7 @@ export default function ModelFacebookProfile({
   // Comments & Posts List State
   const [posts, setPosts] = useState<FBPost[]>([]);
   const [activeCommentsPostId, setActiveCommentsPostId] = useState<string | null>(null);
+  const [expandedCommentsPosts, setExpandedCommentsPosts] = useState<Record<string, boolean>>({});
   const [activePostMenuId, setActivePostMenuId] = useState<string | null>(null);
   const [newCommentInput, setNewCommentInput] = useState<{[key: string]: string}>({});
   const [activeSocialModal, setActiveSocialModal] = useState<'followers' | 'following' | 'friends' | null>(initialSocialModal || null);
@@ -4400,12 +4402,28 @@ export default function ModelFacebookProfile({
     return () => window.removeEventListener('keydown', handleEnlargedKeyDown);
   }, [enlargedPhotoModal]);
 
+  const computeLightboxBounds = () => {
+    const container = profileContainerRef.current || document.getElementById('facebook-profile-view');
+    if (!container || window.innerWidth < 768) {
+      return null;
+    }
+    const rect = container.getBoundingClientRect();
+    if (rect.width > 0) {
+      return {
+        left: Math.max(0, Math.round(rect.left)),
+        width: Math.min(window.innerWidth, Math.round(rect.width)),
+      };
+    }
+    return null;
+  };
+
   const handleOpenPhotoLightbox = (ph: string, e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
     if (isClosingLightboxRef.current) return;
+    setLightboxBounds(computeLightboxBounds());
     setSelectedPhotoForLightbox(ph);
   };
 
@@ -4431,18 +4449,12 @@ export default function ModelFacebookProfile({
       return;
     }
     const updateLightboxBounds = () => {
-      const container = profileContainerRef.current || document.getElementById('facebook-profile-view');
-      if (!container || window.innerWidth < 768) {
-        setLightboxBounds(null);
-        return;
-      }
-      const rect = container.getBoundingClientRect();
-      if (rect.width > 0) {
-        setLightboxBounds({
-          left: Math.max(0, Math.round(rect.left)),
-          width: Math.min(window.innerWidth, Math.round(rect.width)),
-        });
-      }
+      const next = computeLightboxBounds();
+      setLightboxBounds((prev) => {
+        if (!prev && !next) return prev;
+        if (prev && next && prev.left === next.left && prev.width === next.width) return prev;
+        return next;
+      });
     };
     updateLightboxBounds();
     window.addEventListener('resize', updateLightboxBounds);
@@ -4570,6 +4582,7 @@ export default function ModelFacebookProfile({
 
   // States for comment replies (responder en los comentarios)
   const [replyingToCommentId, setReplyingToCommentId] = useState<string | null>(null);
+  const [replyingToAuthorName, setReplyingToAuthorName] = useState<string | null>(null);
   const [replyInputText, setReplyInputText] = useState<string>('');
   const [activeEmojiPicker, setActiveEmojiPicker] = useState<{ type: 'post' | 'reply' | 'photo'; id: string } | null>(null);
   const POPULAR_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '😡', '🔥', '👏', '💖', '🙌', '💵', '🎉', '💯', '🥳', '😍', '💬', '💪', '✨', '👑', '💄', '👗', '👠', '🌹', '🥂'];
@@ -5086,7 +5099,8 @@ export default function ModelFacebookProfile({
       authorName: sender.name,
       authorAvatar: sender.avatar,
       text: replyInputText.trim(),
-      date: 'Hace un momento'
+      date: 'Hace un momento',
+      ...(replyingToAuthorName ? { replyToAuthor: replyingToAuthorName } : {})
     };
 
     if (isPhotoComment) {
@@ -5133,11 +5147,13 @@ export default function ModelFacebookProfile({
       });
       setPosts(updated);
       localStorage.setItem(`fb_posts_v3_${userProfile.id}`, JSON.stringify(updated));
+      setExpandedCommentsPosts(prev => ({ ...prev, [parentId]: true }));
     }
 
     // Reset state
     setReplyInputText('');
     setReplyingToCommentId(null);
+    setReplyingToAuthorName(null);
     setActiveEmojiPicker(null);
   };
 
@@ -5153,8 +5169,8 @@ export default function ModelFacebookProfile({
       ? STICKER_PACK
       : STICKER_PACK.filter(s => s.category === selectedStickerCategory);
 
-    return (
-      <div 
+    const stickersPanelContent = (
+      <div
         onMouseEnter={() => {
           if (targetId) handleStickersMouseEnter(targetId);
         }}
@@ -5163,15 +5179,15 @@ export default function ModelFacebookProfile({
         }}
         className={
           matchImageSize
-            ? `absolute inset-0 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl ${overlayRoundedClass} p-2.5 sm:p-3 z-[250] w-full h-full flex flex-col text-left animate-fade-in select-none`
+            ? "bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-4 w-full max-w-[540px] max-h-full flex flex-col text-left animate-fade-in select-none"
             : isCentered
-            ? "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-xl p-2 sm:p-2.5 z-[250] w-[244px] sm:w-[266px] max-w-[92%] max-h-[90%] flex flex-col text-left animate-fade-in select-none"
-            : "absolute bottom-full left-1 sm:left-2 mb-11 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)] rounded-xl p-2 sm:p-2.5 z-[300] w-[244px] sm:w-[266px] max-w-[calc(100vw-2rem)] flex flex-col text-left animate-fade-in select-none after:content-[''] after:absolute after:inset-x-0 after:top-full after:h-12"
+            ? "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-3.5 z-[250] w-[330px] sm:w-[400px] max-w-[94%] max-h-[92%] flex flex-col text-left animate-fade-in select-none"
+            : "absolute bottom-full left-1 sm:left-2 mb-11 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)] rounded-2xl p-3 sm:p-3.5 z-[300] w-[330px] sm:w-[400px] max-w-[calc(100vw-2rem)] flex flex-col text-left animate-fade-in select-none after:content-[''] after:absolute after:inset-x-0 after:top-full after:h-12"
         }
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between pb-1.5 border-b border-zinc-800/80 mb-1.5 shrink-0">
-          <span className="text-[9.5px] sm:text-[10px] text-pink-400 font-extrabold uppercase tracking-wide font-sans flex items-center gap-1 select-none">
+        <div className="flex items-center justify-between pb-2 border-b border-zinc-800/80 mb-2 shrink-0">
+          <span className="text-xs sm:text-[13px] text-pink-400 font-extrabold uppercase tracking-wide font-sans flex items-center gap-1.5 select-none">
             💝 STICKERS & REACCIONES
           </span>
           <button
@@ -5182,7 +5198,7 @@ export default function ModelFacebookProfile({
               pinnedStickersIdRef.current = null;
               setHoveredStickersPostId(null);
             }}
-            className="w-4.5 h-4.5 rounded-full bg-zinc-850 hover:bg-zinc-700 text-zinc-400 hover:text-white flex items-center justify-center text-[9px] font-bold border border-zinc-800 cursor-pointer transition"
+            className="custom-bg w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center text-xs font-bold border border-zinc-700 cursor-pointer transition shrink-0"
             title="Cerrar"
           >
             ✕
@@ -5190,7 +5206,7 @@ export default function ModelFacebookProfile({
         </div>
         
         {/* Categories selector pills: Todos, Amor, Glamour, Saludos */}
-        <div className={matchImageSize ? "flex items-center flex-wrap gap-1 mb-2 pb-1.5 border-b border-zinc-800/60 shrink-0" : "flex items-center gap-1 mb-1.5 pb-1 border-b border-zinc-800/60 overflow-x-auto no-scrollbar shrink-0"}>
+        <div className="flex items-center flex-wrap gap-1.5 mb-2.5 pb-2 border-b border-zinc-800/60 shrink-0">
           {[
             { id: 'todos', label: '🌟 Todos', count: STICKER_PACK.length },
             { id: 'amor', label: '💖 Amor', count: STICKER_PACK.filter(s => s.category === 'amor').length },
@@ -5204,10 +5220,10 @@ export default function ModelFacebookProfile({
                 e.stopPropagation();
                 setSelectedStickerCategory(cat.id as any);
               }}
-              className={`px-1.5 py-0.5 rounded-full text-[8px] font-extrabold uppercase tracking-tight transition whitespace-nowrap cursor-pointer ${
+              className={`custom-bg px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold uppercase tracking-tight transition whitespace-nowrap cursor-pointer border-0 ${
                 selectedStickerCategory === cat.id
                   ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white shadow-2xs'
-                  : 'bg-zinc-850 text-zinc-400 hover:text-white hover:bg-zinc-800'
+                  : 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700'
               }`}
             >
               {cat.label} ({cat.count})
@@ -5215,8 +5231,8 @@ export default function ModelFacebookProfile({
           ))}
         </div>
         
-        {/* 3-per-row Grid of larger stickers */}
-        <div className={matchImageSize ? "grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0 overflow-y-auto pr-0.5 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-1.5 max-h-[188px] sm:max-h-[208px] overflow-y-auto pr-0.5 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start"}>
+        {/* Well-proportioned responsive grid of large, readable stickers */}
+        <div className={matchImageSize ? "grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 sm:gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-2 max-h-[260px] sm:max-h-[300px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start"}>
           {filteredStickers.map((sticker, sIdx) => {
             const fullEmojiStr = sticker.emojis.join('');
             return (
@@ -5235,27 +5251,27 @@ export default function ModelFacebookProfile({
                   pinnedStickersIdRef.current = null;
                   setHoveredStickersPostId(null);
                 }}
-                className={`flex flex-col items-center justify-center px-1.5 py-2 rounded-xl bg-white hover:bg-rose-50 hover:border-pink-400 hover:-translate-y-0.5 active:scale-95 transition-all border border-zinc-200/90 cursor-pointer w-full shadow-2xs group min-w-0 ${
-                  matchImageSize ? 'h-[72px] sm:h-[82px]' : 'h-[58px] sm:h-[64px]'
+                className={`custom-bg flex flex-col items-center justify-center px-2 py-2.5 rounded-xl bg-white hover:bg-rose-50 hover:border-pink-400 hover:-translate-y-0.5 active:scale-95 transition-all border border-zinc-200/90 cursor-pointer w-full shadow-2xs group min-w-0 ${
+                  matchImageSize ? 'min-h-[94px] sm:min-h-[106px]' : 'min-h-[84px] sm:min-h-[92px]'
                 }`}
               >
-                <div className={`relative flex items-center justify-center w-full ${matchImageSize ? 'h-8 sm:h-10' : 'h-7 sm:h-8'}`}>
+                <div className={`relative flex items-center justify-center w-full ${matchImageSize ? 'h-11 sm:h-12' : 'h-9 sm:h-10'}`}>
                   {sticker.emojis.length > 1 ? (
-                    <div className={`relative flex items-center justify-center ${matchImageSize ? 'h-8 w-10 sm:h-9 sm:w-11' : 'h-7 w-9 sm:h-7.5 sm:w-9.5'}`}>
-                      <span className={`${matchImageSize ? 'text-[22px] sm:text-[26px]' : 'text-[18px] sm:text-[21px]'} absolute -top-0.5 -left-0.5 transform -rotate-12 select-none z-10 leading-none group-hover:scale-110 transition-transform`}>
+                    <div className={`relative flex items-center justify-center ${matchImageSize ? 'h-10 w-13 sm:h-11 sm:w-14' : 'h-9 w-11 sm:h-10 sm:w-12'}`}>
+                      <span className={`${matchImageSize ? 'text-[28px] sm:text-[32px]' : 'text-[24px] sm:text-[26px]'} absolute -top-0.5 -left-0.5 transform -rotate-12 select-none z-10 leading-none group-hover:scale-110 transition-transform`}>
                         {sticker.emojis[0]}
                       </span>
-                      <span className={`${matchImageSize ? 'text-[22px] sm:text-[26px]' : 'text-[18px] sm:text-[21px]'} absolute -bottom-0.5 -right-0.5 transform rotate-12 select-none z-20 leading-none group-hover:scale-110 transition-transform`}>
+                      <span className={`${matchImageSize ? 'text-[28px] sm:text-[32px]' : 'text-[24px] sm:text-[26px]'} absolute -bottom-0.5 -right-0.5 transform rotate-12 select-none z-20 leading-none group-hover:scale-110 transition-transform`}>
                         {sticker.emojis[1]}
                       </span>
                     </div>
                   ) : (
-                    <span className={`${matchImageSize ? 'text-[28px] sm:text-[34px]' : 'text-[23px] sm:text-[26px]'} select-none leading-none group-hover:scale-110 transition-transform`}>
+                    <span className={`${matchImageSize ? 'text-[38px] sm:text-[44px]' : 'text-[32px] sm:text-[36px]'} select-none leading-none group-hover:scale-110 transition-transform`}>
                       {sticker.emojis[0]}
                     </span>
                   )}
                 </div>
-                <span className={`${matchImageSize ? 'text-[8px] sm:text-[9px] mt-1.5' : 'text-[7px] sm:text-[7.5px] mt-1'} font-extrabold text-zinc-700 tracking-tight leading-none truncate max-w-full text-center uppercase block w-full`}>
+                <span className={`${matchImageSize ? 'text-[10px] sm:text-[11px] mt-2' : 'text-[9.5px] sm:text-[10.5px] mt-1.5'} font-extrabold text-zinc-800 tracking-tight leading-tight line-clamp-1 max-w-full text-center uppercase block w-full`}>
                   {sticker.label}
                 </span>
               </button>
@@ -5264,6 +5280,31 @@ export default function ModelFacebookProfile({
         </div>
       </div>
     );
+
+    if (matchImageSize) {
+      return (
+        <div
+          onMouseEnter={() => {
+            if (targetId) handleStickersMouseEnter(targetId);
+          }}
+          onMouseLeave={() => {
+            if (targetId) handleStickersMouseLeave();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) {
+              pinnedStickersIdRef.current = null;
+              setHoveredStickersPostId(null);
+            }
+          }}
+          className={`absolute inset-0 z-[250] bg-black/55 backdrop-blur-[2px] ${overlayRoundedClass} p-2.5 sm:p-4 flex items-center justify-center animate-fade-in select-none`}
+        >
+          {stickersPanelContent}
+        </div>
+      );
+    }
+
+    return stickersPanelContent;
   };
 
   // Compact Extra Gifts popup positioned identically to Stickers & Reacciones
@@ -5274,8 +5315,8 @@ export default function ModelFacebookProfile({
     matchImageSize = false,
     overlayRoundedClass = 'rounded-t-2xl'
   ) => {
-    return (
-      <div 
+    const giftsPanelContent = (
+      <div
         onMouseEnter={() => {
           handleGiftMouseEnter(targetId);
         }}
@@ -5284,20 +5325,20 @@ export default function ModelFacebookProfile({
         }}
         className={
           matchImageSize
-            ? `absolute inset-0 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl ${overlayRoundedClass} p-2.5 sm:p-3 z-[250] w-full h-full flex flex-col text-left animate-fade-in select-none`
+            ? "bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-4 w-full max-w-[540px] max-h-full flex flex-col text-left animate-fade-in select-none"
             : isCentered
-            ? "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#12151e]/98 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-xl p-2 sm:p-2.5 z-[250] w-[244px] sm:w-[266px] max-w-[92%] max-h-[90%] flex flex-col text-left animate-fade-in select-none"
-            : "absolute bottom-full left-1 sm:left-2 mb-11 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)] rounded-xl p-2 sm:p-2.5 z-[300] w-[244px] sm:w-[266px] max-w-[calc(100vw-2rem)] flex flex-col text-left animate-fade-in select-none after:content-[''] after:absolute after:inset-x-0 after:top-full after:h-12"
+            ? "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#12151e]/98 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-3.5 z-[250] w-[330px] sm:w-[400px] max-w-[94%] max-h-[92%] flex flex-col text-left animate-fade-in select-none"
+            : "absolute bottom-full left-1 sm:left-2 mb-11 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)] rounded-2xl p-3 sm:p-3.5 z-[300] w-[330px] sm:w-[400px] max-w-[calc(100vw-2rem)] flex flex-col text-left animate-fade-in select-none after:content-[''] after:absolute after:inset-x-0 after:top-full after:h-12"
         }
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between mb-1.5 pb-1.5 border-b border-zinc-800/80 shrink-0">
-          <span className="text-yellow-400 font-extrabold text-[9.5px] sm:text-[10px] tracking-wide uppercase flex items-center gap-1 select-none font-sans">
+        <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-zinc-800/80 shrink-0 gap-2">
+          <span className="text-yellow-400 font-extrabold text-xs sm:text-[13px] tracking-wide uppercase flex items-center gap-1.5 select-none font-sans">
             🎁 REGALOS EXTRA
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <span
-              className={`text-[8.5px] font-black px-1.5 py-0.5 rounded font-mono ${
+              className={`text-[11px] sm:text-xs font-black px-2.5 py-1 rounded-lg font-mono ${
                 backofficeBalance > 0 ? 'bg-zinc-800 text-yellow-300' : 'bg-rose-950 text-rose-300 border border-rose-700/60'
               }`}
               title="Saldo disponible en Backoffice"
@@ -5314,7 +5355,7 @@ export default function ModelFacebookProfile({
                 setHoveredHeartAndGiftPhotoUrl(null);
                 setActiveGiftingPhotoUrl(null);
               }}
-              className="w-4.5 h-4.5 rounded-full bg-zinc-850 hover:bg-zinc-700 text-zinc-400 hover:text-white flex items-center justify-center text-[9px] font-bold border border-zinc-800 cursor-pointer transition"
+              className="custom-bg w-7 h-7 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center text-xs font-bold border border-zinc-700 cursor-pointer transition shrink-0"
               title="Cerrar"
             >
               ✕
@@ -5323,13 +5364,13 @@ export default function ModelFacebookProfile({
         </div>
 
         {giftBalanceError && (
-          <div className="mb-1.5 px-2 py-1 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[8.5px] font-bold leading-snug shrink-0">
+          <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-rose-950/90 border border-rose-500/60 text-rose-200 text-[11px] font-bold leading-snug shrink-0">
             ⚠️ {giftBalanceError}
           </div>
         )}
 
-        {/* Compact Grid matching Stickers proportions */}
-        <div className={matchImageSize ? "grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0 overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden content-start" : "grid grid-cols-3 gap-1 sm:gap-1.5 flex-1 min-h-0 max-h-[148px] sm:max-h-[164px] overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"}>
+        {/* Responsive grid with large gifts and comfortable readable labels */}
+        <div className={matchImageSize ? "grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2.5 sm:gap-3 flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-amber-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-2 flex-1 min-h-0 max-h-[260px] sm:max-h-[300px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-amber-500/50 scrollbar-track-zinc-850 content-start"}>
           {EXTRA_GIFTS.map((gift, gIdx) => {
             const canAfford = backofficeBalance >= gift.cost;
             return (
@@ -5346,26 +5387,28 @@ export default function ModelFacebookProfile({
                     setActiveGiftingPhotoUrl(null);
                   }
                 }}
-                className={`group/gift relative flex flex-col items-center justify-center border p-1.5 sm:p-2 rounded-xl aspect-square w-full h-auto transition duration-150 text-center select-none shadow-2xs ${
+                className={`custom-bg group/gift relative flex flex-col items-center justify-center border px-2 py-3 sm:px-3 sm:py-3.5 rounded-2xl w-full transition duration-150 text-center select-none shadow-2xs ${
+                  matchImageSize ? 'min-h-[132px] sm:min-h-[146px]' : 'min-h-[112px] sm:min-h-[124px]'
+                } ${
                   canAfford
-                    ? 'bg-white hover:bg-rose-50/70 border-slate-200 hover:border-pink-400 cursor-pointer'
+                    ? 'bg-white hover:bg-rose-50/70 border-slate-200 hover:border-pink-400 cursor-pointer hover:-translate-y-0.5 active:scale-95'
                     : 'bg-slate-100/80 border-slate-300 opacity-55 cursor-not-allowed'
                 }`}
                 title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
               >
-                <span className={`${matchImageSize ? 'text-[36px] sm:text-[44px]' : 'text-[28px] sm:text-[34px]'} filter drop-shadow ${canAfford ? 'group-hover/gift:scale-110' : 'grayscale-[40%]'} transition transform duration-150 leading-none`}>
+                <span className={`${matchImageSize ? 'text-[52px] sm:text-[60px]' : 'text-[42px] sm:text-[48px]'} filter drop-shadow ${canAfford ? 'group-hover/gift:scale-110' : 'grayscale-[40%]'} transition transform duration-150 leading-none`}>
                   {gift.icon}
                 </span>
-                <span className={`${matchImageSize ? 'text-[7.5px] sm:text-[8.5px] mt-1.5' : 'text-[7px] sm:text-[7.5px] mt-1'} font-black text-slate-800 truncate w-full px-0.5 leading-tight select-none uppercase`}>
-                  {gift.name.length > 11 ? `${gift.name.substring(0, 10).toUpperCase()}..` : gift.name.toUpperCase()}
+                <span className={`${matchImageSize ? 'text-[11px] sm:text-xs mt-2' : 'text-[10px] sm:text-[11px] mt-1.5'} font-black text-slate-800 w-full px-0.5 leading-snug select-none uppercase line-clamp-2`}>
+                  {gift.name}
                 </span>
-                <div className="flex items-center gap-0.5 mt-0.5 select-none shrink-0 leading-none">
-                  <span className={`${matchImageSize ? 'text-[8px] sm:text-[8.5px]' : 'text-[7.5px] sm:text-[8px]'} font-extrabold font-mono ${canAfford ? 'text-amber-600' : 'text-rose-600'}`}>
+                <div className="flex items-center gap-0.5 mt-1 select-none shrink-0 leading-none">
+                  <span className={`${matchImageSize ? 'text-xs sm:text-[13px]' : 'text-[11px] sm:text-xs'} font-extrabold font-mono ${canAfford ? 'text-amber-600' : 'text-rose-600'}`}>
                     🪙 {gift.cost}€
                   </span>
                 </div>
                 {!canAfford && (
-                  <span className="text-[6.5px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                  <span className="text-[9px] font-black uppercase text-rose-600 leading-none mt-1">
                     Sin saldo
                   </span>
                 )}
@@ -5374,11 +5417,38 @@ export default function ModelFacebookProfile({
           })}
         </div>
         
-        <div className="text-[7px] sm:text-[7.5px] text-zinc-400 text-center mt-1.5 pt-1 border-t border-zinc-800/80 italic leading-tight select-none uppercase font-mono tracking-wider shrink-0">
+        <div className="text-[10px] sm:text-[11px] text-zinc-300 text-center mt-2.5 pt-2 border-t border-zinc-800/80 italic leading-tight select-none uppercase font-mono tracking-wider shrink-0">
           Presiona para enviar · Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
         </div>
       </div>
     );
+
+    if (matchImageSize) {
+      return (
+        <div
+          onMouseEnter={() => {
+            handleGiftMouseEnter(targetId);
+          }}
+          onMouseLeave={() => {
+            handleGiftMouseLeave();
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) {
+              setGiftBalanceError(null);
+              pinnedGiftIdRef.current = null;
+              setHoveredHeartAndGiftPhotoUrl(null);
+              setActiveGiftingPhotoUrl(null);
+            }
+          }}
+          className={`absolute inset-0 z-[250] bg-black/55 backdrop-blur-[2px] ${overlayRoundedClass} p-2.5 sm:p-4 flex items-center justify-center animate-fade-in select-none`}
+        >
+          {giftsPanelContent}
+        </div>
+      );
+    }
+
+    return giftsPanelContent;
   };
 
   // Unified Action Row mimicking image.png exactly
@@ -5555,111 +5625,127 @@ export default function ModelFacebookProfile({
     return renderCompactStickersPopup(id, isLightbox, false, false);
   };
 
-  // Renderer helper for beautiful full-size share overlay matching the size of the background image card container
+  // Renderer helper for compact, comfortable centered share overlay over the image card
   const renderShareOverlay = (postId: string, imageUrl: string) => {
+    void postId;
     return (
-      <div 
-        className="absolute inset-0 bg-white/95 rounded-t-2xl z-[100] flex flex-col justify-between p-4 sm:p-5 select-none animate-fade-in text-left border border-slate-200"
-        onClick={(e) => e.stopPropagation()}
+      <div
+        title=""
+        className="absolute inset-0 bg-slate-950/45 backdrop-blur-[2px] rounded-2xl z-[100] flex items-center justify-center p-3 select-none animate-fade-in"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget) {
+            setActiveShareMenuPostId(null);
+          }
+        }}
       >
-        {/* Title Block */}
-        <div className="pb-2 border-b border-slate-100 flex items-center justify-between shrink-0">
-          <div className="text-left">
-            <h4 className="text-xs font-black text-pink-600 uppercase tracking-wider flex items-center gap-1.5 leading-none">
-              <span>📤</span> COMPARTIR PUBLICACIÓN
-            </h4>
-            <span className="text-[9px] text-slate-400 font-mono mt-1.5 block leading-none">
-              Selecciona una red para enviar
-            </span>
+        <div
+          className="w-full max-w-[320px] max-h-full bg-white rounded-2xl border border-slate-200/90 shadow-[0_18px_45px_-12px_rgba(15,23,42,0.38)] p-3.5 sm:p-4 flex flex-col text-left overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Title Block */}
+          <div className="pb-2.5 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+            <div className="text-left min-w-0">
+              <h4 className="text-xs font-black text-pink-600 uppercase tracking-wider flex items-center gap-1.5 leading-none">
+                <span>📤</span>
+                <span>Compartir publicación</span>
+              </h4>
+              <span className="text-[11px] text-slate-400 font-medium mt-1 block leading-tight">
+                Selecciona una red para enviar
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveShareMenuPostId(null);
+              }}
+              className="custom-bg w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition cursor-pointer border-0 flex items-center justify-center shrink-0"
+              title="Cerrar compartir"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setActiveShareMenuPostId(null);
-            }}
-            className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition cursor-pointer border-none flex items-center justify-center shrink-0"
-            title="Cerrar compartir"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
 
-        {/* Buttons List */}
-        <div className="flex-1 flex flex-col justify-center py-2 space-y-1.5 max-h-[220px] overflow-y-auto scrollbar-none">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (onLaunchChat) {
-                onLaunchChat(userProfile.id, imageUrl);
-              } else {
-                alert('💬 Abriendo chat privado para compartir...');
-              }
-              setActiveShareMenuPostId(null);
-            }}
-            className="w-full text-left py-1.5 px-2.5 hover:bg-pink-50 text-slate-800 hover:text-pink-600 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border border-slate-100 bg-white shadow-3xs"
-          >
-            <span className="text-base font-emoji">✉️</span>
-            <span>Compartir en mensajes</span>
-          </button>
+          {/* Buttons List */}
+          <div className="mt-2.5 space-y-1.5 overflow-y-auto scrollbar-none">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onLaunchChat) {
+                  onLaunchChat(userProfile.id, imageUrl);
+                }
+                setActiveShareMenuPostId(null);
+              }}
+              className="custom-bg w-full text-left py-2 px-3 bg-pink-50/70 hover:bg-pink-100/80 text-pink-700 rounded-xl text-xs font-bold transition flex items-center gap-2.5 cursor-pointer border border-pink-100/90 normal-case tracking-normal"
+            >
+              <span className="w-6 h-6 rounded-lg bg-white flex items-center justify-center text-sm shadow-2xs shrink-0">✉️</span>
+              <span className="flex-1 truncate">Compartir en mensajes</span>
+              <span className="text-pink-400 text-xs">›</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.open(`https://t.me/share/url?url=${encodeURIComponent(imageUrl)}&text=${encodeURIComponent('¡Mira esta increíble publicación!')}`, '_blank');
-              setActiveShareMenuPostId(null);
-            }}
-            className="w-full text-left py-1.5 px-2.5 hover:bg-sky-50 text-slate-800 hover:text-sky-600 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border border-slate-100 bg-white shadow-3xs"
-          >
-            <span className="text-base font-emoji">✈️</span>
-            <span>Compartir por Telegram</span>
-          </button>
+            <a
+              href={`https://t.me/share/url?url=${encodeURIComponent(imageUrl)}&text=${encodeURIComponent('¡Mira esta increíble publicación!')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveShareMenuPostId(null);
+              }}
+              className="w-full text-left py-2 px-3 bg-slate-50/80 hover:bg-sky-50 text-slate-700 hover:text-sky-700 rounded-xl text-xs font-bold transition flex items-center gap-2.5 cursor-pointer border border-slate-100 hover:border-sky-200 normal-case tracking-normal no-underline"
+            >
+              <span className="w-6 h-6 rounded-lg bg-white flex items-center justify-center text-sm shadow-2xs shrink-0">✈️</span>
+              <span className="flex-1 truncate">Compartir por Telegram</span>
+              <span className="text-slate-300 text-xs">›</span>
+            </a>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(imageUrl)}`, '_blank');
-              setActiveShareMenuPostId(null);
-            }}
-            className="w-full text-left py-1.5 px-2.5 hover:bg-blue-50 text-slate-800 hover:text-blue-600 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border border-slate-100 bg-white shadow-3xs"
-          >
-            <span className="text-base font-emoji">👥</span>
-            <span>Compartir por Facebook</span>
-          </button>
+            <a
+              href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(imageUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveShareMenuPostId(null);
+              }}
+              className="w-full text-left py-2 px-3 bg-slate-50/80 hover:bg-blue-50 text-slate-700 hover:text-blue-700 rounded-xl text-xs font-bold transition flex items-center gap-2.5 cursor-pointer border border-slate-100 hover:border-blue-200 normal-case tracking-normal no-underline"
+            >
+              <span className="w-6 h-6 rounded-lg bg-white flex items-center justify-center text-sm shadow-2xs shrink-0">👥</span>
+              <span className="flex-1 truncate">Compartir por Facebook</span>
+              <span className="text-slate-300 text-xs">›</span>
+            </a>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent('¡Mira esta foto oficial de ' + userProfile.name + '! ' + imageUrl)}`, '_blank');
-              setActiveShareMenuPostId(null);
-            }}
-            className="w-full text-left py-1.5 px-2.5 hover:bg-emerald-50 text-slate-800 hover:text-emerald-600 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border border-slate-100 bg-white shadow-3xs"
-          >
-            <span className="text-base font-emoji">💬</span>
-            <span>Compartir por WhatsApp</span>
-          </button>
+            <a
+              href={`https://api.whatsapp.com/send?text=${encodeURIComponent('¡Mira esta foto oficial de ' + userProfile.name + '! ' + imageUrl)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveShareMenuPostId(null);
+              }}
+              className="w-full text-left py-2 px-3 bg-slate-50/80 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 rounded-xl text-xs font-bold transition flex items-center gap-2.5 cursor-pointer border border-slate-100 hover:border-emerald-200 normal-case tracking-normal no-underline"
+            >
+              <span className="w-6 h-6 rounded-lg bg-white flex items-center justify-center text-sm shadow-2xs shrink-0">💬</span>
+              <span className="flex-1 truncate">Compartir por WhatsApp</span>
+              <span className="text-slate-300 text-xs">›</span>
+            </a>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (navigator.clipboard) {
-                navigator.clipboard.writeText(imageUrl);
-                alert('📋 ¡Enlace copiado al portapapeles!');
-              } else {
-                alert('📋 Enlace de la publicación: ' + imageUrl);
-              }
-              setActiveShareMenuPostId(null);
-            }}
-            className="w-full text-left py-1.5 px-2.5 hover:bg-slate-50 text-slate-800 hover:text-slate-900 rounded-lg text-xs font-bold transition flex items-center gap-2 cursor-pointer border border-slate-100 bg-white shadow-3xs"
-          >
-            <span className="text-base font-emoji">🔗</span>
-            <span>Copiar Enlace de Foto</span>
-          </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (navigator.clipboard) {
+                  navigator.clipboard.writeText(imageUrl).catch(() => {});
+                }
+                setActiveShareMenuPostId(null);
+              }}
+              className="custom-bg w-full text-left py-2 px-3 bg-slate-50/80 hover:bg-slate-100 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-bold transition flex items-center gap-2.5 cursor-pointer border border-slate-100 hover:border-slate-200 normal-case tracking-normal"
+            >
+              <span className="w-6 h-6 rounded-lg bg-white flex items-center justify-center text-sm shadow-2xs shrink-0">🔗</span>
+              <span className="flex-1 truncate">Copiar enlace de foto</span>
+              <span className="text-slate-300 text-xs">›</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -6571,6 +6657,7 @@ export default function ModelFacebookProfile({
 
     setPosts(updated);
     localStorage.setItem(`fb_posts_v3_${userProfile.id}`, JSON.stringify(updated));
+    setExpandedCommentsPosts(prev => ({ ...prev, [postId]: true }));
 
     // Reset comment field
     setNewCommentInput({
@@ -6902,7 +6989,7 @@ export default function ModelFacebookProfile({
               {renderHighFidelityActionRow(
                 post.id,
                 post.likes,
-                post.comments.length,
+                post.comments.reduce((acc, c) => acc + 1 + (c.replies?.length || 0), 0),
                 repostCounts[post.id] ?? Math.floor((post.id.charCodeAt(post.id.length - 1) % 6) + 3),
                 !!post.hasLiked,
                 !!bookmarkedPhotos[post.id],
@@ -6940,7 +7027,14 @@ export default function ModelFacebookProfile({
                     setHoveredHeartAndGiftPhotoUrl(targetKey);
                   }
                 },
-                () => setActiveCommentsPostId(activeCommentsPostId === post.id ? null : post.id),
+                () => {
+                  if (activeCommentsPostId === post.id) {
+                    setActiveCommentsPostId(null);
+                  } else {
+                    setActiveCommentsPostId(post.id);
+                    setExpandedCommentsPosts(prev => ({ ...prev, [post.id]: false }));
+                  }
+                },
                 () => handleToggleRepost(post.id),
                 (e) => {
                   e.stopPropagation();
@@ -6952,265 +7046,407 @@ export default function ModelFacebookProfile({
               )}
 
               {/* Facebook Comments section wrapper if toggled or default */}
-              {activeCommentsPostId === post.id && (
-                <div className="pt-3 border-t border-slate-100 space-y-3 animate-fade-in text-left">
-                  
-                  {/* Add reply input */}
-                  <div className="flex gap-2">
-                    <img 
-                      src={userProfile.avatar} 
-                      alt={userProfile.name} 
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 rounded-full object-cover shrink-0 border" 
-                    />
-                    <div className="flex-1 flex gap-1 bg-slate-50 rounded-xl px-3 py-1.5 border border-slate-200 relative">
-                      <input
-                        type="text"
-                        placeholder="Escribe una respuesta para tus simpatizantes..."
-                        value={newCommentInput[post.id] || ''}
-                        onChange={(e) => setNewCommentInput({
-                          ...newCommentInput,
-                          [post.id]: e.target.value
-                        })}
-                        onKeyDown={(e) => { if (e.key === 'Enter') handleAddComment(post.id); }}
-                        className="w-full bg-transparent text-xs focus:outline-none text-slate-800"
-                      />
-                      
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (activeEmojiPicker?.type === 'post' && activeEmojiPicker?.id === post.id) {
-                            setActiveEmojiPicker(null);
-                          } else {
-                            setActiveEmojiPicker({ type: 'post', id: post.id });
-                          }
-                        }}
-                        onMouseEnter={() => handleEmojiPickerMouseEnter('post', post.id)}
-                        onMouseLeave={handleEmojiPickerMouseLeave}
-                        className="text-slate-400 hover:text-slate-600 transition p-0.5 text-xs select-none cursor-pointer"
-                      >
-                        😊
-                      </button>
+              {activeCommentsPostId === post.id && (() => {
+                const totalThreadComments = post.comments.reduce(
+                  (acc, c) => acc + 1 + (c.replies?.length || 0),
+                  0
+                );
+                const isCommentsExpanded = !!expandedCommentsPosts[post.id];
+                const hasExtraComments = totalThreadComments > 1;
+                const hasHiddenComments = hasExtraComments && !isCommentsExpanded;
+                const visibleComments = hasHiddenComments ? post.comments.slice(0, 1) : post.comments;
+                const composerUser = realLoggedInUser || userProfile;
 
-                      {activeEmojiPicker?.type === 'post' && activeEmojiPicker?.id === post.id && (
-                        <div 
-                          className="absolute bottom-full right-0 mb-2 bg-white border border-slate-200 shadow-xl rounded-xl p-2.5 z-[260] w-60"
-                          onClick={(e) => e.stopPropagation()}
+                return (
+                  <div className="mt-3 rounded-2xl bg-slate-50/85 border border-slate-200/80 p-3.5 sm:p-4 space-y-3.5 animate-fade-in text-left shadow-2xs">
+                    {/* Add comment input */}
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src={composerUser.avatar}
+                        alt={composerUser.name}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 rounded-full object-cover shrink-0 border-2 border-white shadow-xs"
+                      />
+                      <div className="flex-1 flex items-center gap-1.5 bg-white rounded-full pl-4 pr-1.5 py-1.5 border border-slate-200/90 focus-within:border-pink-400 focus-within:ring-2 focus-within:ring-pink-100 transition shadow-2xs relative">
+                        <input
+                          type="text"
+                          placeholder="Escribe un comentario para esta publicación..."
+                          value={newCommentInput[post.id] || ''}
+                          onChange={(e) => setNewCommentInput({
+                            ...newCommentInput,
+                            [post.id]: e.target.value
+                          })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') handleAddComment(post.id); }}
+                          className="w-full bg-transparent text-xs focus:outline-none text-slate-800 placeholder:text-slate-400"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (activeEmojiPicker?.type === 'post' && activeEmojiPicker?.id === post.id) {
+                              setActiveEmojiPicker(null);
+                            } else {
+                              setActiveEmojiPicker({ type: 'post', id: post.id });
+                            }
+                          }}
                           onMouseEnter={() => handleEmojiPickerMouseEnter('post', post.id)}
                           onMouseLeave={handleEmojiPickerMouseLeave}
+                          className="custom-bg bg-transparent border-0 text-slate-400 hover:text-amber-500 hover:scale-110 transition p-1 text-base leading-none select-none cursor-pointer shrink-0"
+                          title="Insertar emoji"
                         >
-                          <div className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider mb-2 font-sans text-left">
-                            Reacciones Rápidas
-                          </div>
-                          <div className="grid grid-cols-6 gap-1.5">
-                            {POPULAR_EMOJIS.map((emoji) => (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  const currentVal = newCommentInput[post.id] || '';
-                                  setNewCommentInput({
-                                    ...newCommentInput,
-                                    [post.id]: currentVal + emoji
-                                  });
-                                  window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
-                                    detail: {
-                                      emoji: emoji,
-                                      icon: emoji,
-                                      pureEmoji: true,
-                                      x: e.clientX,
-                                      y: e.clientY
-                                    }
-                                  }));
-                                }}
-                                className="text-lg hover:scale-125 hover:bg-slate-50 rounded p-1 transition-transform cursor-pointer flex items-center justify-center"
-                              >
-                                {emoji}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                          😊
+                        </button>
 
-                      <button 
-                        onClick={() => handleAddComment(post.id)}
-                        className="text-indigo-600 hover:text-indigo-700 transition"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Pre-seeded list of replies */}
-                  {post.comments.length > 0 && (
-                    <div className="space-y-3.5 pl-3 pt-1 border-l-2 border-slate-100">
-                      {post.comments.map((comm) => (
-                        <div key={comm.id} className="flex flex-col gap-1 text-xs">
-                          <div className="flex gap-2">
-                            <img 
-                              src={comm.authorName === userProfile.name ? userProfile.avatar : comm.authorAvatar} 
-                              alt={comm.authorName} 
-                              referrerPolicy="no-referrer"
-                              className="w-7 h-7 rounded-full object-cover shrink-0 border" 
-                            />
-                            <div className="bg-slate-50 text-slate-800 p-2.5 rounded-xl flex-1 space-y-0.5">
-                              <div className="flex justify-between items-baseline">
-                                <span className="font-semibold text-slate-900">{comm.authorName}</span>
-                                <span className="text-[9px] text-slate-400 font-mono">{comm.date}</span>
-                              </div>
-                              <p className="text-slate-755 font-medium leading-relaxed">{comm.text}</p>
+                        {activeEmojiPicker?.type === 'post' && activeEmojiPicker?.id === post.id && (
+                          <div
+                            className="absolute bottom-full right-0 mb-2 bg-white border border-slate-200 shadow-xl rounded-2xl p-3 z-[260] w-64"
+                            onClick={(e) => e.stopPropagation()}
+                            onMouseEnter={() => handleEmojiPickerMouseEnter('post', post.id)}
+                            onMouseLeave={handleEmojiPickerMouseLeave}
+                          >
+                            <div className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider mb-2 font-sans text-left">
+                              Reacciones Rápidas
                             </div>
-                          </div>
-
-                          {/* Reply action bar under comment bubble */}
-                          <div className="pl-9 flex items-center gap-3 text-[10px] text-slate-500 font-bold select-none">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (replyingToCommentId === comm.id) {
-                                  setReplyingToCommentId(null);
-                                  setReplyInputText('');
-                                } else {
-                                  setReplyingToCommentId(comm.id);
-                                  setReplyInputText('');
-                                }
-                              }}
-                              className="hover:text-indigo-600 hover:underline transition cursor-pointer border-none bg-transparent font-bold flex items-center gap-1 text-left"
-                            >
-                              <MessageSquare className="w-2.5 h-2.5" />
-                              <span>Responder</span>
-                            </button>
-                          </div>
-
-                          {/* Nested replies list */}
-                          {comm.replies && comm.replies.length > 0 && (
-                            <div className="pl-9 space-y-2 mt-1 border-l border-slate-100/80">
-                              {comm.replies.map((reply) => (
-                                <div key={reply.id} className="flex gap-2 text-[11px] items-start">
-                                  <img 
-                                    src={reply.authorName === userProfile.name ? userProfile.avatar : reply.authorAvatar} 
-                                    alt={reply.authorName} 
-                                    referrerPolicy="no-referrer"
-                                    className="w-6 h-6 rounded-full object-cover shrink-0 border" 
-                                  />
-                                  <div className="bg-slate-50/70 p-2 rounded-xl flex-1 space-y-0.5">
-                                    <div className="flex justify-between items-baseline">
-                                      <span className="font-bold text-slate-950">{reply.authorName}</span>
-                                      <span className="text-[8px] text-slate-400 font-mono">{reply.date}</span>
-                                    </div>
-                                    <p className="text-slate-600 font-medium leading-snug">{reply.text}</p>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Reply typing input */}
-                          {replyingToCommentId === comm.id && (
-                            <div className="pl-9 mt-1.5 flex gap-2 items-center">
-                              <img 
-                                src={(realLoggedInUser || userProfile).avatar} 
-                                alt={(realLoggedInUser || userProfile).name} 
-                                referrerPolicy="no-referrer"
-                                className="w-6 h-6 rounded-full object-cover border shrink-0" 
-                              />
-                              <div className="flex-1 flex gap-1 items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 relative">
-                                <input 
-                                  type="text"
-                                  value={replyInputText}
-                                  onChange={(e) => setReplyInputText(e.target.value)}
-                                  onKeyDown={(e) => {
-                                    if (e.key === 'Enter') {
-                                      handleSendReply(comm.id, post.id, false);
-                                    }
-                                  }}
-                                  placeholder="Escribe una respuesta..."
-                                  className="w-full bg-transparent text-[11px] focus:outline-none font-sans text-slate-800"
-                                />
+                            <div className="grid grid-cols-6 gap-1.5">
+                              {POPULAR_EMOJIS.map((emoji) => (
                                 <button
+                                  key={emoji}
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    if (activeEmojiPicker?.type === 'reply' && activeEmojiPicker?.id === comm.id) {
-                                      setActiveEmojiPicker(null);
-                                    } else {
-                                      setActiveEmojiPicker({ type: 'reply', id: comm.id });
-                                    }
+                                    const currentVal = newCommentInput[post.id] || '';
+                                    setNewCommentInput({
+                                      ...newCommentInput,
+                                      [post.id]: currentVal + emoji
+                                    });
+                                    window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
+                                      detail: {
+                                        emoji: emoji,
+                                        icon: emoji,
+                                        pureEmoji: true,
+                                        x: e.clientX,
+                                        y: e.clientY
+                                      }
+                                    }));
                                   }}
-                                  onMouseEnter={() => handleEmojiPickerMouseEnter('reply', comm.id)}
-                                  onMouseLeave={handleEmojiPickerMouseLeave}
-                                  className="text-slate-400 hover:text-slate-600 transition p-0.5 text-xs select-none cursor-pointer"
+                                  className="custom-bg bg-transparent border-0 text-lg hover:scale-125 hover:bg-pink-50 rounded-lg p-1 transition-transform cursor-pointer flex items-center justify-center"
                                 >
-                                  😊
+                                  {emoji}
                                 </button>
-                                {activeEmojiPicker?.type === 'reply' && activeEmojiPicker?.id === comm.id && (
-                                  <div 
-                                    className="absolute bottom-full right-0 mb-2 bg-white border border-slate-200 shadow-xl rounded-xl p-2.5 z-[260] w-60"
-                                    onClick={(e) => e.stopPropagation()}
-                                    onMouseEnter={() => handleEmojiPickerMouseEnter('reply', comm.id)}
-                                    onMouseLeave={handleEmojiPickerMouseLeave}
-                                  >
-                                    <div className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider mb-2 font-sans text-left">
-                                      Reacciones Rápidas
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleAddComment(post.id)}
+                          disabled={!(newCommentInput[post.id] || '').trim()}
+                          className={`custom-bg border-0 w-7 h-7 rounded-full flex items-center justify-center transition shrink-0 ${
+                            (newCommentInput[post.id] || '').trim()
+                              ? 'bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white shadow-xs cursor-pointer active:scale-95'
+                              : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                          }`}
+                          title="Publicar comentario"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Comments & nested replies thread */}
+                    {visibleComments.length > 0 && (
+                      <div className="space-y-3.5 pt-1">
+                        {visibleComments.map((comm) => {
+                          const isCommOwner =
+                            comm.authorName === userProfile.name ||
+                            comm.authorName.toLowerCase().includes('adriana lima');
+                          const repliesCount = comm.replies?.length || 0;
+
+                          return (
+                            <div key={comm.id} className="flex flex-col gap-1.5 text-xs">
+                              {/* Top-level comment */}
+                              <div className="flex items-start gap-2.5">
+                                <img
+                                  src={comm.authorName === userProfile.name ? userProfile.avatar : comm.authorAvatar}
+                                  alt={comm.authorName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-8 h-8 rounded-full object-cover shrink-0 border-2 border-white shadow-2xs mt-0.5"
+                                />
+                                <div className="flex-1 min-w-0">
+                                  <div className="bg-white border border-slate-200/80 rounded-2xl px-3.5 py-2.5 shadow-2xs space-y-1">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <span className="font-bold text-slate-900 text-xs truncate">{comm.authorName}</span>
+                                        {isCommOwner && (
+                                          <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-600 text-[9px] font-extrabold uppercase tracking-wide shrink-0">
+                                            Creadora
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[10px] text-slate-400 font-medium shrink-0">{comm.date}</span>
                                     </div>
-                                    <div className="grid grid-cols-6 gap-1.5">
-                                      {POPULAR_EMOJIS.map((emoji) => (
-                                        <button
-                                          key={emoji}
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setReplyInputText(prev => prev + emoji);
-                                            window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
-                                              detail: {
-                                                emoji: emoji,
-                                                icon: emoji,
-                                                pureEmoji: true,
-                                                x: e.clientX,
-                                                y: e.clientY
-                                              }
-                                            }));
-                                          }}
-                                          className="text-lg hover:scale-125 hover:bg-slate-50 rounded p-1 transition-transform cursor-pointer flex items-center justify-center"
+                                    <p className="text-slate-700 text-xs font-medium leading-relaxed break-words">{comm.text}</p>
+                                  </div>
+
+                                  {/* Reply action bar under top-level comment */}
+                                  <div className="pl-2 pt-1.5 flex items-center gap-3 text-[11px] text-slate-500 font-bold select-none">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (replyingToCommentId === comm.id && replyingToAuthorName === comm.authorName) {
+                                          setReplyingToCommentId(null);
+                                          setReplyingToAuthorName(null);
+                                          setReplyInputText('');
+                                        } else {
+                                          setReplyingToCommentId(comm.id);
+                                          setReplyingToAuthorName(comm.authorName);
+                                          setReplyInputText('');
+                                        }
+                                      }}
+                                      className="custom-bg bg-transparent border-0 p-0 text-slate-500 hover:text-pink-600 transition cursor-pointer font-bold flex items-center gap-1 normal-case tracking-normal"
+                                    >
+                                      <MessageSquare className="w-3 h-3" />
+                                      <span>Responder</span>
+                                    </button>
+                                    {repliesCount > 0 && (
+                                      <span className="text-[10px] font-semibold text-slate-400">
+                                        · {repliesCount} {repliesCount === 1 ? 'respuesta' : 'respuestas'}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Nested replies list (every reply including Adriana Lima's latest reply can be replied to) */}
+                              {!hasHiddenComments && comm.replies && comm.replies.length > 0 && (
+                                <div className="ml-4 pl-4 sm:ml-5 sm:pl-4 space-y-2.5 mt-1 border-l-2 border-pink-200/75">
+                                  {comm.replies.map((reply) => {
+                                    const isReplyOwner =
+                                      reply.authorName === userProfile.name ||
+                                      reply.authorName.toLowerCase().includes('adriana lima');
+
+                                    return (
+                                      <div key={reply.id} className="flex flex-col gap-1">
+                                        <div className="flex gap-2.5 text-[11.5px] items-start">
+                                          <img
+                                            src={reply.authorName === userProfile.name ? userProfile.avatar : reply.authorAvatar}
+                                            alt={reply.authorName}
+                                            referrerPolicy="no-referrer"
+                                            className="w-7 h-7 rounded-full object-cover shrink-0 border-2 border-white shadow-2xs mt-0.5"
+                                          />
+                                          <div className="flex-1 min-w-0">
+                                            <div className="bg-white/95 border border-slate-200/75 px-3 py-2 rounded-2xl shadow-2xs space-y-1">
+                                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                  <span className="font-bold text-slate-900 text-[11.5px] truncate">{reply.authorName}</span>
+                                                  {isReplyOwner && (
+                                                    <span className="px-1.5 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-pink-600 text-[8.5px] font-extrabold uppercase tracking-wide shrink-0">
+                                                      Creadora
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <span className="text-[10px] text-slate-400 font-medium shrink-0">{reply.date}</span>
+                                              </div>
+                                              <p className="text-slate-700 font-medium leading-relaxed break-words">
+                                                {reply.replyToAuthor && (
+                                                  <span className="inline-block mr-1.5 px-1.5 py-0.2 rounded-md bg-pink-50 text-pink-600 font-bold text-[10.5px]">
+                                                    @{reply.replyToAuthor}
+                                                  </span>
+                                                )}
+                                                <span>{reply.text}</span>
+                                              </p>
+                                            </div>
+
+                                            {/* Responder button directly under each nested reply */}
+                                            <div className="pl-2 pt-1 flex items-center gap-3 text-[10.5px] text-slate-500 font-bold select-none">
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  if (replyingToCommentId === comm.id && replyingToAuthorName === reply.authorName) {
+                                                    setReplyingToCommentId(null);
+                                                    setReplyingToAuthorName(null);
+                                                    setReplyInputText('');
+                                                  } else {
+                                                    setReplyingToCommentId(comm.id);
+                                                    setReplyingToAuthorName(reply.authorName);
+                                                    setReplyInputText('');
+                                                  }
+                                                }}
+                                                className="custom-bg bg-transparent border-0 p-0 text-slate-500 hover:text-pink-600 transition cursor-pointer font-bold flex items-center gap-1 normal-case tracking-normal"
+                                              >
+                                                <MessageSquare className="w-2.5 h-2.5" />
+                                                <span>Responder</span>
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {/* Inline reply composer */}
+                              {replyingToCommentId === comm.id && (
+                                <div className="ml-4 pl-4 sm:ml-5 sm:pl-4 mt-1.5 space-y-1.5 border-l-2 border-pink-300/80">
+                                  {replyingToAuthorName && (
+                                    <div className="flex items-center justify-between gap-2 bg-pink-50/90 border border-pink-200/80 rounded-xl px-2.5 py-1 text-[10.5px] text-pink-700 font-semibold">
+                                      <span className="truncate">
+                                        ↩ Respondiendo a <strong className="font-extrabold">@{replyingToAuthorName}</strong>
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReplyingToCommentId(null);
+                                          setReplyingToAuthorName(null);
+                                          setReplyInputText('');
+                                        }}
+                                        className="custom-bg bg-transparent border-0 p-0.5 text-pink-500 hover:text-pink-800 cursor-pointer shrink-0"
+                                        title="Cancelar respuesta"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  )}
+                                  <div className="flex gap-2 items-center">
+                                    <img
+                                      src={composerUser.avatar}
+                                      alt={composerUser.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-7 h-7 rounded-full object-cover border-2 border-white shadow-2xs shrink-0"
+                                    />
+                                    <div className="flex-1 flex gap-1 items-center bg-white border border-slate-200 focus-within:border-pink-400 focus-within:ring-2 focus-within:ring-pink-100 rounded-full pl-3.5 pr-1.5 py-1 transition relative shadow-2xs">
+                                      <input
+                                        type="text"
+                                        value={replyInputText}
+                                        onChange={(e) => setReplyInputText(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            handleSendReply(comm.id, post.id, false);
+                                          }
+                                        }}
+                                        placeholder={replyingToAuthorName ? `Responder a ${replyingToAuthorName}...` : 'Escribe una respuesta...'}
+                                        className="w-full bg-transparent text-xs focus:outline-none font-sans text-slate-800 placeholder:text-slate-400"
+                                        autoFocus
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          if (activeEmojiPicker?.type === 'reply' && activeEmojiPicker?.id === comm.id) {
+                                            setActiveEmojiPicker(null);
+                                          } else {
+                                            setActiveEmojiPicker({ type: 'reply', id: comm.id });
+                                          }
+                                        }}
+                                        onMouseEnter={() => handleEmojiPickerMouseEnter('reply', comm.id)}
+                                        onMouseLeave={handleEmojiPickerMouseLeave}
+                                        className="custom-bg bg-transparent border-0 text-slate-400 hover:text-amber-500 hover:scale-110 transition p-1 text-sm leading-none select-none cursor-pointer shrink-0"
+                                        title="Insertar emoji"
+                                      >
+                                        😊
+                                      </button>
+                                      {activeEmojiPicker?.type === 'reply' && activeEmojiPicker?.id === comm.id && (
+                                        <div
+                                          className="absolute bottom-full right-0 mb-2 bg-white border border-slate-200 shadow-xl rounded-2xl p-3 z-[260] w-64"
+                                          onClick={(e) => e.stopPropagation()}
+                                          onMouseEnter={() => handleEmojiPickerMouseEnter('reply', comm.id)}
+                                          onMouseLeave={handleEmojiPickerMouseLeave}
                                         >
-                                          {emoji}
-                                        </button>
-                                      ))}
+                                          <div className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider mb-2 font-sans text-left">
+                                            Reacciones Rápidas
+                                          </div>
+                                          <div className="grid grid-cols-6 gap-1.5">
+                                            {POPULAR_EMOJIS.map((emoji) => (
+                                              <button
+                                                key={emoji}
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setReplyInputText(prev => prev + emoji);
+                                                  window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
+                                                    detail: {
+                                                      emoji: emoji,
+                                                      icon: emoji,
+                                                      pureEmoji: true,
+                                                      x: e.clientX,
+                                                      y: e.clientY
+                                                    }
+                                                  }));
+                                                }}
+                                                className="custom-bg bg-transparent border-0 text-lg hover:scale-125 hover:bg-pink-50 rounded-lg p-1 transition-transform cursor-pointer flex items-center justify-center"
+                                              >
+                                                {emoji}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        </div>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSendReply(comm.id, post.id, false)}
+                                        disabled={!replyInputText.trim()}
+                                        className={`custom-bg border-0 px-3 py-1 rounded-full text-[11px] font-bold transition shrink-0 normal-case tracking-normal ${
+                                          replyInputText.trim()
+                                            ? 'bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white shadow-xs cursor-pointer active:scale-95'
+                                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                                        }`}
+                                      >
+                                        Enviar
+                                      </button>
                                     </div>
                                   </div>
-                                )}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => handleSendReply(comm.id, post.id, false)}
-                                className="px-3 py-1 bg-indigo-650 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black cursor-pointer border-none transition shrink-0 uppercase"
-                              >
-                                Enviar
-                              </button>
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
-                      ))}
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Expand / Collapse Comments footer ribbon */}
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {hasHiddenComments
+                          ? `Mostrando 1 de ${totalThreadComments} comentarios`
+                          : `${totalThreadComments} ${totalThreadComments === 1 ? 'comentario' : 'comentarios'}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (hasHiddenComments) {
+                            setExpandedCommentsPosts(prev => ({ ...prev, [post.id]: true }));
+                          } else if (hasExtraComments) {
+                            setExpandedCommentsPosts(prev => ({ ...prev, [post.id]: false }));
+                          } else {
+                            setActiveCommentsPostId(null);
+                          }
+                        }}
+                        className="custom-bg text-[11px] font-bold text-slate-600 hover:text-pink-600 flex items-center gap-1.5 bg-white hover:bg-pink-50 border border-slate-200 hover:border-pink-200 px-3 py-1.5 rounded-full transition-colors cursor-pointer shadow-2xs normal-case tracking-normal"
+                        title={
+                          hasHiddenComments
+                            ? 'Ver todos los comentarios de esta publicación'
+                            : 'Contraer los comentarios de esta publicación'
+                        }
+                      >
+                        {hasHiddenComments ? (
+                          <>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                            <span>Ver comentarios</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronUp className="w-3.5 h-3.5" />
+                            <span>Contraer comentarios</span>
+                          </>
+                        )}
+                      </button>
                     </div>
-                  )}
-
-                  {/* Close Comments action ribbon */}
-                  <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setActiveCommentsPostId(null)}
-                      className="text-[10px] font-bold text-indigo-650 hover:text-slate-800 flex items-center gap-1 bg-indigo-50/60 hover:bg-indigo-100/80 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-                      title="Contraer los comentarios de esta publicación"
-                    >
-                      <ChevronUp className="w-3 h-3" />
-                      <span>Contraer comentarios</span>
-                    </button>
                   </div>
-
-                </div>
-              )}
+                );
+              })()}
             </div>
           ))}
         </div>
@@ -7219,7 +7455,7 @@ export default function ModelFacebookProfile({
   };
 
   return (
-    <div ref={profileContainerRef} className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 max-w-full lg:max-w-[92%] xl:max-w-[1060px] 2xl:max-w-[1280px] lg:mx-auto overflow-x-hidden" id="facebook-profile-view">
+    <div ref={profileContainerRef} className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 max-w-full lg:max-w-[780px] xl:max-w-[820px] 2xl:max-w-[860px] mx-auto overflow-x-hidden" id="facebook-profile-view">
       {/* 🚀 FACEBOOK PROFILE HEADER CARD */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         {/* Cover Photo */}
@@ -7687,7 +7923,7 @@ export default function ModelFacebookProfile({
 
               {/* Model Statistics Metrics Box */}
               {!hideProfileMetrics && (
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-1 animate-fade-in">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-1 animate-fade-in">
                   {userProfile.role === 'model' ? (
                     <>
                       <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
@@ -7783,14 +8019,14 @@ export default function ModelFacebookProfile({
                 >
                   <button
                     onClick={() => handleSetSocialModal('friends')}
-                    className="flex items-center justify-between px-3.5 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
+                    className="flex items-center justify-between gap-2 px-3 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
                     id="btn-social-friends-counter"
                     title="Ver todos los amigos sincronizados"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <UserPlus className="w-5 h-5 text-slate-700 shrink-0 stroke-[2.2]" />
                       <div className="min-w-0">
-                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-widest font-mono block leading-tight truncate">
+                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-wider font-mono block leading-tight truncate">
                           AMIGOS
                         </span>
                         <span className="text-xl font-black text-slate-800 font-mono leading-none block mt-0.5">
@@ -7798,21 +8034,21 @@ export default function ModelFacebookProfile({
                         </span>
                       </div>
                     </div>
-                    <span className="text-xs font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wider font-sans hover:underline">
+                    <span className="text-[11px] font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wide font-sans hover:underline whitespace-nowrap">
                       VER TODOS →
                     </span>
                   </button>
 
                   <button
                     onClick={() => handleSetSocialModal('followers')}
-                    className="flex items-center justify-between px-3.5 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
+                    className="flex items-center justify-between gap-2 px-3 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
                     id="btn-social-followers-counter"
                     title="Ver todos los seguidores"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <Users className="w-5 h-5 text-slate-700 shrink-0 stroke-[2.2]" />
                       <div className="min-w-0">
-                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-widest font-mono block leading-tight truncate">
+                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-wider font-mono block leading-tight truncate">
                           SEGUIDORES
                         </span>
                         <span className="text-xl font-black text-slate-800 font-mono leading-none block mt-0.5">
@@ -7820,7 +8056,7 @@ export default function ModelFacebookProfile({
                         </span>
                       </div>
                     </div>
-                    <span className="text-xs font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wider font-sans hover:underline">
+                    <span className="text-[11px] font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wide font-sans hover:underline whitespace-nowrap">
                       VER TODOS →
                     </span>
                   </button>
@@ -12080,12 +12316,12 @@ export default function ModelFacebookProfile({
 
         return (
           <div 
-            className="fixed inset-0 z-[120] bg-transparent"
+            className="fixed inset-0 z-[120] bg-transparent overflow-hidden overscroll-none"
             onClick={handleClosePhotoLightbox}
           >
             {/* Lightbox backdrop strictly constrained to the profile page width on desktop */}
             <div
-              className="fixed inset-y-0 z-[121] bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fade-in duration-200 rounded-none sm:rounded-2xl"
+              className="fixed inset-y-0 z-[121] bg-white flex items-center justify-center p-2 sm:p-4 rounded-none sm:rounded-2xl overflow-hidden overscroll-x-none touch-pan-y"
               style={
                 lightboxBounds
                   ? { left: `${lightboxBounds.left}px`, width: `${lightboxBounds.width}px` }
@@ -12101,7 +12337,7 @@ export default function ModelFacebookProfile({
                   e.preventDefault();
                   e.stopPropagation();
                 }}
-                className="hidden md:flex absolute top-3 right-3 z-[130] bg-slate-900/90 hover:bg-black text-white px-3 py-1.5 rounded-full items-center gap-1.5 shadow-xl transition-all duration-150 cursor-pointer text-xs font-bold border border-white/20 backdrop-blur-md hover:scale-105 active:scale-95"
+                className="custom-bg hidden md:flex absolute top-3 right-3 z-[130] bg-white hover:bg-slate-100 text-slate-800 px-3 py-1.5 rounded-full items-center gap-1.5 shadow-sm transition-colors duration-150 cursor-pointer text-xs font-bold border border-slate-200"
                 title="Cerrar (Esc)"
               >
                 <X className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -12110,7 +12346,7 @@ export default function ModelFacebookProfile({
 
               {/* Lightbox Container */}
               <div 
-                className="bg-white rounded-3xl overflow-hidden max-w-3xl w-full max-h-[85vh] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.6)] border border-slate-200/40 relative z-10 flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-slate-150 transition-all duration-300"
+                className="bg-white rounded-3xl overflow-hidden max-w-3xl w-full max-h-[85vh] shadow-[0_18px_48px_-14px_rgba(15,23,42,0.14)] border border-slate-200 relative z-10 flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-slate-200 overflow-x-hidden overscroll-x-none"
                 onClick={(e) => e.stopPropagation()}
               >
               
@@ -12122,27 +12358,20 @@ export default function ModelFacebookProfile({
                     e.preventDefault();
                     e.stopPropagation();
                   }}
-                  className="absolute top-3 right-3 md:hidden z-30 bg-slate-950/80 hover:bg-slate-950 text-white w-8 h-8 rounded-full flex items-center justify-center transition duration-150 shadow-md cursor-pointer"
+                  className="custom-bg absolute top-3 right-3 md:hidden z-30 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 w-8 h-8 rounded-full flex items-center justify-center transition-colors duration-150 shadow-sm cursor-pointer"
                   title="Cerrar"
                 >
                   <X className="w-4 h-4" />
                 </button>
 
-                {/* LEFT: Image Stage */}
-                <div className="md:w-[54%] bg-[#0d0f14] flex items-center justify-center p-0 relative min-h-[200px] sm:min-h-[280px] md:h-[410px] lg:h-[460px] overflow-hidden rounded-t-3xl md:rounded-l-3xl md:rounded-tr-none group/stage">
-                  {/* Ambient Blur Glow Background */}
-                  <img 
-                    src={selectedPhotoForLightbox} 
-                    alt=""
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover blur-2xl opacity-25 scale-110 pointer-events-none select-none"
-                  />
-
+                {/* LEFT: Image Stage (Pure White Background, Static) */}
+                <div className="md:w-[54%] bg-white flex items-center justify-center p-2 relative min-h-[200px] sm:min-h-[280px] md:h-[410px] lg:h-[460px] overflow-hidden rounded-t-3xl md:rounded-l-3xl md:rounded-tr-none">
                   <img 
                     src={selectedPhotoForLightbox} 
                     alt="Muestra de moda en grande"
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-contain max-h-[34vh] sm:max-h-[38vh] md:max-h-[460px] relative z-10 transition-all duration-300 group-hover/stage:scale-[1.015] cursor-pointer"
+                    className="w-full h-full object-contain max-h-[34vh] sm:max-h-[38vh] md:max-h-[444px] relative z-10 cursor-pointer select-none"
+                    draggable={false}
                     onClick={(e) => {
                       const ph = selectedPhotoForLightbox;
                       const allPhotos = (currentModel ? currentModel.photos : investorPhotos) || [];
@@ -12154,7 +12383,7 @@ export default function ModelFacebookProfile({
                 </div>
 
                 {/* RIGHT: Feed panel with Likes and comments */}
-                <div className="md:w-[46%] flex flex-col h-[420px] md:h-[410px] lg:h-[460px] justify-between bg-white relative">
+                <div className="md:w-[46%] flex flex-col h-[420px] md:h-[410px] lg:h-[460px] justify-between bg-white relative overflow-x-hidden">
                 
                 {/* Header (Model profile card link) */}
                 <div className="p-4 border-b border-slate-150 flex justify-between items-center bg-slate-50/50">
@@ -12194,7 +12423,7 @@ export default function ModelFacebookProfile({
                 </div>
 
                 {/* Main Scrollable Comments Thread */}
-                <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-50/20 scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
+                <div className="flex-1 p-4 overflow-y-auto overflow-x-hidden overscroll-x-none space-y-3 bg-white scrollbar-thin scrollbar-thumb-slate-200 scrollbar-track-transparent">
                   {activeInteraction.comments.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 py-12">
                       <MessageSquare className="w-8 h-8 text-slate-300 stroke-[1.5] mb-2" />
@@ -12225,15 +12454,17 @@ export default function ModelFacebookProfile({
                           <button
                             type="button"
                             onClick={() => {
-                              if (replyingToCommentId === comm.id) {
+                              if (replyingToCommentId === comm.id && replyingToAuthorName === comm.authorName) {
                                 setReplyingToCommentId(null);
+                                setReplyingToAuthorName(null);
                                 setReplyInputText('');
                               } else {
                                 setReplyingToCommentId(comm.id);
+                                setReplyingToAuthorName(comm.authorName);
                                 setReplyInputText('');
                               }
                             }}
-                            className="hover:text-indigo-650 hover:underline transition cursor-pointer border-none bg-transparent font-bold flex items-center gap-1 text-left"
+                            className="custom-bg hover:text-pink-600 hover:underline transition cursor-pointer border-none bg-transparent font-bold flex items-center gap-1 text-left normal-case tracking-normal"
                           >
                             <MessageSquare className="w-2.5 h-2.5" />
                             <span>Responder</span>
@@ -12242,21 +12473,50 @@ export default function ModelFacebookProfile({
 
                         {/* Render Replies list under comment if any */}
                         {comm.replies && comm.replies.length > 0 && (
-                          <div className="pl-10.5 space-y-2.5 mt-1 border-l border-slate-100/80">
+                          <div className="pl-10.5 space-y-2.5 mt-1 border-l-2 border-pink-200/70">
                             {comm.replies.map((reply) => (
-                              <div key={reply.id} className="flex gap-2.5 text-[11px] items-start">
-                                <img 
-                                  src={reply.authorAvatar} 
-                                  alt={reply.authorName} 
-                                  referrerPolicy="no-referrer"
-                                  className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-250/40" 
-                                />
-                                <div className="bg-slate-50/70 p-2 rounded-xl flex-1 min-w-0">
-                                  <div className="flex justify-between items-baseline">
-                                    <span className="font-bold text-slate-800 text-[10.5px]">{reply.authorName}</span>
-                                    <span className="text-[8px] text-slate-400 font-mono">{reply.date}</span>
+                              <div key={reply.id} className="flex flex-col gap-1">
+                                <div className="flex gap-2.5 text-[11px] items-start">
+                                  <img
+                                    src={reply.authorName === userProfile.name ? userProfile.avatar : reply.authorAvatar}
+                                    alt={reply.authorName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-250/40"
+                                  />
+                                  <div className="bg-slate-50/90 border border-slate-100 p-2 rounded-xl flex-1 min-w-0">
+                                    <div className="flex justify-between items-baseline">
+                                      <span className="font-bold text-slate-800 text-[10.5px]">{reply.authorName}</span>
+                                      <span className="text-[8px] text-slate-400 font-mono">{reply.date}</span>
+                                    </div>
+                                    <p className="text-slate-600 font-medium leading-normal break-words">
+                                      {reply.replyToAuthor && (
+                                        <span className="inline-block mr-1 px-1.5 py-0.2 rounded bg-pink-50 text-pink-600 font-bold text-[10px]">
+                                          @{reply.replyToAuthor}
+                                        </span>
+                                      )}
+                                      <span>{reply.text}</span>
+                                    </p>
                                   </div>
-                                  <p className="text-slate-600 font-medium leading-normal break-words">{reply.text}</p>
+                                </div>
+                                <div className="pl-9.5 flex items-center gap-3 text-[10px] text-slate-500 font-bold select-none">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (replyingToCommentId === comm.id && replyingToAuthorName === reply.authorName) {
+                                        setReplyingToCommentId(null);
+                                        setReplyingToAuthorName(null);
+                                        setReplyInputText('');
+                                      } else {
+                                        setReplyingToCommentId(comm.id);
+                                        setReplyingToAuthorName(reply.authorName);
+                                        setReplyInputText('');
+                                      }
+                                    }}
+                                    className="custom-bg hover:text-pink-600 hover:underline transition cursor-pointer border-none bg-transparent font-bold flex items-center gap-1 text-left normal-case tracking-normal"
+                                  >
+                                    <MessageSquare className="w-2.5 h-2.5" />
+                                    <span>Responder</span>
+                                  </button>
                                 </div>
                               </div>
                             ))}
@@ -12266,14 +12526,14 @@ export default function ModelFacebookProfile({
                         {/* Reply Input Box */}
                         {replyingToCommentId === comm.id && (
                           <div className="pl-10.5 mt-1.5 flex gap-2 items-center">
-                            <img 
-                              src={(realLoggedInUser || userProfile).avatar} 
-                              alt={(realLoggedInUser || userProfile).name} 
+                            <img
+                              src={(realLoggedInUser || userProfile).avatar}
+                              alt={(realLoggedInUser || userProfile).name}
                               referrerPolicy="no-referrer"
-                              className="w-7 h-7 rounded-full object-cover border shrink-0" 
+                              className="w-7 h-7 rounded-full object-cover border shrink-0"
                             />
                             <div className="flex-1 flex gap-1 items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 relative">
-                              <input 
+                              <input
                                 type="text"
                                 value={replyInputText}
                                 onChange={(e) => setReplyInputText(e.target.value)}
@@ -12282,7 +12542,7 @@ export default function ModelFacebookProfile({
                                     handleSendReply(comm.id, selectedPhotoForLightbox, true);
                                   }
                                 }}
-                                placeholder="Escribe una respuesta..."
+                                placeholder={replyingToAuthorName ? `Responder a ${replyingToAuthorName}...` : 'Escribe una respuesta...'}
                                 className="w-full bg-transparent text-[11px] focus:outline-none font-sans text-slate-800"
                               />
                               <button

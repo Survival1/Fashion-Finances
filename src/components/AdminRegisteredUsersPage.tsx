@@ -433,6 +433,55 @@ export const AdminRegisteredUsersPage: React.FC<AdminRegisteredUsersPageProps> =
     () => users.reduce((acc, u) => acc + (u.totalEarnings || 0), 0),
     [users]
   );
+  const incomeBreakdown = useMemo(() => {
+    const now = Date.now();
+    const DAY_MS = 24 * 3600 * 1000;
+    let liveDaily = 0;
+    let liveWeekly = 0;
+    let liveMonthly = 0;
+    let earliestTs = now;
+
+    for (const u of users) {
+      const regTs = new Date(u.registeredAt).getTime();
+      if (!Number.isNaN(regTs) && regTs < earliestTs) {
+        earliestTs = regTs;
+      }
+      for (const ev of u.history || []) {
+        if (ev.category === 'ronda' && typeof ev.amount === 'number' && ev.amount > 0) {
+          const evTs = new Date(ev.date).getTime();
+          if (Number.isNaN(evTs)) continue;
+          const ageMs = now - evTs;
+          if (ageMs >= 0 && ageMs <= DAY_MS) liveDaily += ev.amount;
+          if (ageMs >= 0 && ageMs <= 7 * DAY_MS) liveWeekly += ev.amount;
+          if (ageMs >= 0 && ageMs <= 30 * DAY_MS) liveMonthly += ev.amount;
+        }
+      }
+    }
+
+    const elapsedDays = Math.max(1, Math.round((now - earliestTs) / DAY_MS));
+    const avgDaily = totalPlatformEarnings > 0 ? totalPlatformEarnings / elapsedDays : 0;
+    const avgWeekly = Math.min(totalPlatformEarnings, avgDaily * 7);
+    const avgMonthly = Math.min(totalPlatformEarnings, avgDaily * 30);
+
+    const daily = liveDaily > 0 ? liveDaily : Math.round(avgDaily * 100) / 100;
+    const weekly = Math.max(
+      daily,
+      liveWeekly > 0 ? liveWeekly : Math.round(avgWeekly * 100) / 100
+    );
+    const monthly = Math.max(
+      weekly,
+      liveMonthly > 0 ? liveMonthly : Math.round(avgMonthly * 100) / 100
+    );
+
+    return {
+      daily,
+      weekly,
+      monthly,
+      hasLiveDaily: liveDaily > 0,
+      hasLiveWeekly: liveWeekly > 0,
+      hasLiveMonthly: liveMonthly > 0
+    };
+  }, [users, totalPlatformEarnings]);
   const totalEventsCount = useMemo(
     () => users.reduce((acc, u) => acc + (u.eventsCount || 0), 0),
     [users]
@@ -506,46 +555,90 @@ export const AdminRegisteredUsersPage: React.FC<AdminRegisteredUsersPageProps> =
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Total Usuarios</span>
-            <Users className="w-4 h-4 text-[#be185d]" />
+      <div className="space-y-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Total Usuarios</span>
+              <Users className="w-4 h-4 text-[#be185d]" />
+            </div>
+            <p className="text-2xl font-black font-mono text-slate-950 mt-1">{users.length.toLocaleString('es-ES')}</p>
+            <span className="text-[11px] text-slate-500">Cuentas registradas</span>
           </div>
-          <p className="text-2xl font-black font-mono text-slate-950 mt-1">{users.length.toLocaleString('es-ES')}</p>
-          <span className="text-[11px] text-slate-500">Cuentas registradas</span>
+
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Activos / Susp.</span>
+              <UserCheck className="w-4 h-4 text-emerald-600" />
+            </div>
+            <p className="text-2xl font-black font-mono text-emerald-700 mt-1">
+              {(data?.statusCounts.active ?? 0).toLocaleString('es-ES')}{' '}
+              <span className="text-sm text-rose-600 font-bold">/ {(data?.statusCounts.suspended ?? 0).toLocaleString('es-ES')}</span>
+            </p>
+            <span className="text-[11px] text-slate-500">Estado de cuentas</span>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Ganancias Totales</span>
+              <Coins className="w-4 h-4 text-amber-500" />
+            </div>
+            <p className="text-2xl font-black font-mono text-slate-950 mt-1">
+              {formatEuro(totalPlatformEarnings)}
+            </p>
+            <span className="text-[11px] text-slate-500">Acumulado entre usuarios</span>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Eventos Auditados</span>
+              <Clock className="w-4 h-4 text-indigo-600" />
+            </div>
+            <p className="text-2xl font-black font-mono text-slate-950 mt-1">{totalEventsCount.toLocaleString('es-ES')}</p>
+            <span className="text-[11px] text-slate-500">Registros en historial</span>
+          </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Activos / Susp.</span>
-            <UserCheck className="w-4 h-4 text-emerald-600" />
+        {/* Income Breakdown Strip (Daily, Weekly, Monthly) */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Ingresos Diarios</span>
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            </div>
+            <p className="text-2xl font-black font-mono text-slate-950 mt-1">
+              {formatEuro(incomeBreakdown.daily)}
+            </p>
+            <span className="text-[11px] text-slate-500">
+              {incomeBreakdown.hasLiveDaily ? 'Últimas 24 horas' : 'Promedio diario (24h)'}
+            </span>
           </div>
-          <p className="text-2xl font-black font-mono text-emerald-700 mt-1">
-            {(data?.statusCounts.active ?? 0).toLocaleString('es-ES')}{' '}
-            <span className="text-sm text-rose-600 font-bold">/ {(data?.statusCounts.suspended ?? 0).toLocaleString('es-ES')}</span>
-          </p>
-          <span className="text-[11px] text-slate-500">Estado de cuentas</span>
-        </div>
 
-        <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Ganancias Totales</span>
-            <Coins className="w-4 h-4 text-amber-500" />
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Ingresos Semanales</span>
+              <CalendarClock className="w-4 h-4 text-[#be185d]" />
+            </div>
+            <p className="text-2xl font-black font-mono text-slate-950 mt-1">
+              {formatEuro(incomeBreakdown.weekly)}
+            </p>
+            <span className="text-[11px] text-slate-500">
+              {incomeBreakdown.hasLiveWeekly ? 'Últimos 7 días' : 'Promedio semanal (7d)'}
+            </span>
           </div>
-          <p className="text-2xl font-black font-mono text-slate-950 mt-1">
-            {formatEuro(totalPlatformEarnings)}
-          </p>
-          <span className="text-[11px] text-slate-500">Acumulado entre usuarios</span>
-        </div>
 
-        <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Eventos Auditados</span>
-            <Clock className="w-4 h-4 text-indigo-600" />
+          <div className="bg-white rounded-2xl border border-pink-100/90 p-4 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase text-slate-400">Ingresos Mensuales</span>
+              <Calendar className="w-4 h-4 text-amber-500" />
+            </div>
+            <p className="text-2xl font-black font-mono text-slate-950 mt-1">
+              {formatEuro(incomeBreakdown.monthly)}
+            </p>
+            <span className="text-[11px] text-slate-500">
+              {incomeBreakdown.hasLiveMonthly ? 'Últimos 30 días' : 'Promedio mensual (30d)'}
+            </span>
           </div>
-          <p className="text-2xl font-black font-mono text-slate-950 mt-1">{totalEventsCount.toLocaleString('es-ES')}</p>
-          <span className="text-[11px] text-slate-500">Registros en historial</span>
         </div>
       </div>
 

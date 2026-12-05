@@ -2553,63 +2553,8 @@ export default function AdminPortal({
 
               </div>
 
-              {/* Graphic Analytics & Real distribution breakdown */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                
-                {/* Visual Chart: Distribución de Rondas y Fondos */}
-                <div className="lg:col-span-2 bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-slate-950 uppercase tracking-wide font-display">
-                        Estructura de Rondas de Financiación
-                      </h3>
-                      <p className="text-[11px] text-slate-400 font-medium">
-                        Cuota de entrada, quorum de participantes y volumen de bolsa acumulada
-                      </p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-xl">
-                      Total Bolsa: {totalBalanceInEscrow.toLocaleString()}€
-                    </span>
-                  </div>
-
-                  {/* Horizontal Bar Visualizer */}
-                  <div className="space-y-3 pt-2">
-                    {sessionsList.map((session, idx) => {
-                      const percentage = Math.min(100, Math.max(10, (session.participantsCount / session.maxParticipants) * 100));
-                      return (
-                        <div key={session.id || idx} className="space-y-1">
-                          <div className="flex justify-between items-center text-xs">
-                            <span className="font-bold text-slate-800 flex items-center gap-2">
-                              <span>{session.title}</span>
-                              <span className="text-[10px] font-mono text-slate-400 bg-slate-100 px-1.5 py-0.2 rounded">
-                                Cuota: {session.entryFee}€
-                              </span>
-                            </span>
-                            <span className="font-mono text-slate-600 text-[11px]">
-                              {session.participantsCount} / {session.maxParticipants} participantes • <strong className="text-slate-900">{session.totalPoolGathered.toLocaleString()}€</strong>
-                            </span>
-                          </div>
-                          
-                          {/* Progress bar */}
-                          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden p-0.5">
-                            <div 
-                              className={`h-full rounded-full transition-all duration-500 ${
-                                idx === 0 ? 'bg-gradient-to-r from-orange-400 to-amber-500' :
-                                idx === 1 ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55]' :
-                                idx === 2 ? 'bg-gradient-to-r from-indigo-500 to-purple-600' :
-                                idx === 3 ? 'bg-gradient-to-r from-emerald-500 to-teal-600' :
-                                'bg-gradient-to-r from-slate-800 to-slate-950'
-                              }`}
-                              style={{ width: `${percentage}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Activity Feed Widget */}
+              {/* Activity Feed Widget */}
+              <div className="grid grid-cols-1 gap-6">
                 <div className="bg-white rounded-3xl border border-pink-100/90 p-6 shadow-xs space-y-4 flex flex-col">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <h3 className="text-sm font-extrabold text-slate-950 uppercase tracking-wide font-display">
