@@ -549,7 +549,7 @@ export default function PatrocinadosView({
                 <Star className="w-4 h-4 fill-[#d91463] text-[#d91463]" />
               </div>
               <h3 className="text-xs sm:text-sm font-extrabold text-white uppercase tracking-wider truncate">
-                TU RED DE PATROCINADOS
+                TU RED DE REFERIDOS
               </h3>
             </div>
             <img
@@ -684,9 +684,9 @@ export default function PatrocinadosView({
           <div className="relative z-10 p-5 sm:p-6 flex-1 flex flex-col justify-between gap-5">
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <h3 className="font-serif font-extrabold text-2xl sm:text-[28px] leading-tight tracking-tight">
+                <h3 className="font-serif font-extrabold text-xl sm:text-[25px] leading-tight tracking-tight">
                   <span className="text-[#d91463]">+ INVITAR</span>{' '}
-                  <span className="text-slate-950">NUEVO INVERSOR</span>
+                  <span className="text-slate-950">NUEVO INVERSOR O MODELO</span>
                 </h3>
                 <p className="text-sm text-slate-700 font-medium flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
