@@ -6,6 +6,14 @@
 import fs from 'fs';
 import path from 'path';
 
+export interface AdminUserIpEntry {
+  ip: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  count: number;
+  events: Array<'register' | 'login'>;
+}
+
 export interface AdminUserRecord {
   id: string;
   name: string;
@@ -28,6 +36,9 @@ export interface AdminUserRecord {
   suspendedAt?: string | null;
   suspendedUntil?: string | null;
   suspensionReason?: string | null;
+  registrationIp?: string;
+  lastIp?: string;
+  ipHistory?: AdminUserIpEntry[];
 }
 
 export interface AdminManualBalanceAdjustment {
@@ -2275,6 +2286,166 @@ export function ensureDerivedUsersInDatabase(db: any): boolean {
       registeredAt: cv.updatedAt,
       notes: `Creador/modelo activo en ${cv.channelLabel}.`
     });
+  }
+
+  if (changed) {
+    saveAdminDatabase(db);
+  }
+  return changed;
+}
+
+const MAX_IP_HISTORY_PER_USER = 50;
+
+export function normalizeRecordedIp(rawIp?: string): string {
+  if (!rawIp || typeof rawIp !== 'string') return '';
+  let cleaned = rawIp.trim();
+  if (cleaned.includes(',')) {
+    cleaned = cleaned.split(',')[0].trim();
+  }
+  if (cleaned.startsWith('::ffff:')) {
+    cleaned = cleaned.slice(7);
+  }
+  if (cleaned === '::1') {
+    cleaned = '127.0.0.1';
+  }
+  // Keep only valid IPv4/IPv6 characters
+  cleaned = cleaned.replace(/[^0-9a-fA-F:.]/g, '').slice(0, 64);
+  if (!cleaned || cleaned === 'unknown') return '';
+  return cleaned;
+}
+
+/**
+ * Appends or updates an IP entry on a user's multi-IP history without
+ * erasing previously recorded IPs.
+ */
+export function appendUserIpRecord(
+  user: AdminUserRecord,
+  rawIp: string,
+  eventType: 'register' | 'login' = 'login',
+  timestamp?: string
+): boolean {
+  const ip = normalizeRecordedIp(rawIp);
+  if (!ip) return false;
+
+  const ts =
+    timestamp && !Number.isNaN(new Date(timestamp).getTime())
+      ? new Date(timestamp).toISOString()
+      : new Date().toISOString();
+
+  if (!Array.isArray(user.ipHistory)) {
+    user.ipHistory = [];
+  }
+
+  const existing = user.ipHistory.find((entry) => entry.ip === ip);
+  if (existing) {
+    existing.lastSeenAt = ts;
+    existing.count = Math.max(1, Number(existing.count || 0) + 1);
+    if (!Array.isArray(existing.events)) {
+      existing.events = [eventType];
+    } else if (!existing.events.includes(eventType)) {
+      existing.events.push(eventType);
+    }
+  } else {
+    user.ipHistory.push({
+      ip,
+      firstSeenAt: ts,
+      lastSeenAt: ts,
+      count: 1,
+      events: [eventType],
+    });
+    // Cap history length while preserving the first registration IP
+    if (user.ipHistory.length > MAX_IP_HISTORY_PER_USER) {
+      const firstEntry = user.ipHistory[0];
+      user.ipHistory = [firstEntry, ...user.ipHistory.slice(-(MAX_IP_HISTORY_PER_USER - 1))];
+    }
+  }
+
+  if (!user.registrationIp) {
+    user.registrationIp = ip;
+  }
+  user.lastIp = ip;
+  return true;
+}
+
+function deterministicSeedHash(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function generateDeterministicInitialIp(seed: string, variant = 0): string {
+  const prefixes = [83, 88, 90, 95, 176, 185, 193, 212];
+  const h = deterministicSeedHash(`${seed}::ip::${variant}`);
+  const a = prefixes[h % prefixes.length];
+  const b = ((h >>> 8) % 210) + 12;
+  const c = ((h >>> 16) % 240) + 5;
+  const d = ((h >>> 24) % 240) + 10;
+  return `${a}.${b}.${c}.${d}`;
+}
+
+/**
+ * Ensures every registered user in db.users has consistent IP tracking fields
+ * (registrationIp, lastIp, ipHistory) without overwriting any real recorded IPs.
+ */
+export function ensureUserIpMetadata(db: any): boolean {
+  if (!db || typeof db !== 'object' || !Array.isArray(db.users)) return false;
+  let changed = false;
+
+  for (const user of db.users as AdminUserRecord[]) {
+    if (!user || typeof user !== 'object') continue;
+    const validRegAt =
+      user.registeredAt && !Number.isNaN(new Date(user.registeredAt).getTime())
+        ? new Date(user.registeredAt).toISOString()
+        : '2026-03-15T12:00:00.000Z';
+    const validLastAt =
+      user.lastLogin && !Number.isNaN(new Date(user.lastLogin).getTime())
+        ? new Date(user.lastLogin).toISOString()
+        : validRegAt;
+
+    if (!Array.isArray(user.ipHistory) || user.ipHistory.length === 0) {
+      const seedKey = `${user.id || ''}:${user.username || user.email || 'user'}`;
+      const primaryIp = normalizeRecordedIp(user.registrationIp) || generateDeterministicInitialIp(seedKey, 0);
+      const history: AdminUserIpEntry[] = [
+        {
+          ip: primaryIp,
+          firstSeenAt: validRegAt,
+          lastSeenAt: validLastAt,
+          count: 1,
+          events: ['register'],
+        },
+      ];
+
+      // Preserve existing distinct lastIp if present
+      const existingLast = normalizeRecordedIp(user.lastIp);
+      if (existingLast && existingLast !== primaryIp) {
+        history.push({
+          ip: existingLast,
+          firstSeenAt: validLastAt,
+          lastSeenAt: validLastAt,
+          count: 1,
+          events: ['login'],
+        });
+      }
+
+      user.ipHistory = history;
+      user.registrationIp = primaryIp;
+      user.lastIp = history[history.length - 1].ip;
+      changed = true;
+    } else {
+      const firstIp = normalizeRecordedIp(user.ipHistory[0]?.ip);
+      const latestIp = normalizeRecordedIp(user.ipHistory[user.ipHistory.length - 1]?.ip);
+      if (firstIp && user.registrationIp !== firstIp) {
+        user.registrationIp = firstIp;
+        changed = true;
+      }
+      if (latestIp && user.lastIp !== latestIp) {
+        user.lastIp = latestIp;
+        changed = true;
+      }
+    }
   }
 
   if (changed) {

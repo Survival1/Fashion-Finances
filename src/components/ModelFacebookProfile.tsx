@@ -57,6 +57,8 @@ import {
   HiringOffer,
   isAdrianaLimaIdentity,
 } from '../utils/hiringOffersService';
+import editProfileTopWave from '../assets/images/edit_profile_top_wave_1796576839233.jpg';
+import editProfileBottomWave from '../assets/images/edit_profile_bottom_wave_1796576839015.jpg';
 import { 
   Heart, 
   Trash2,
@@ -7752,16 +7754,16 @@ export default function ModelFacebookProfile({
                           next
                         );
                       }}
-                      className={`px-4 py-2.5 rounded-2xl text-xs font-black flex items-center gap-2 transition cursor-pointer select-none border shadow-xs active:scale-[0.98] ${
+                      className={`px-4 py-2.5 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition cursor-pointer select-none border shadow-xs active:scale-[0.98] ${
                         isFollowingProfileUser
-                          ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                          ? 'pearl-pink-btn'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border-slate-200/80'
                       }`}
                       title={isFollowingProfileUser ? `Siguiendo a ${userProfile.name} (clic para dejar de seguir)` : `Seguir a ${userProfile.name}`}
                     >
                       {isFollowingProfileUser ? (
                         <>
-                          <UserCheck className="w-3.5 h-3.5 text-white" />
+                          <UserCheck className="w-3.5 h-3.5 text-[#831843]" />
                           <span>Siguiendo</span>
                         </>
                       ) : (
@@ -13662,10 +13664,17 @@ export default function ModelFacebookProfile({
               </div>
 
               {/* RIGHT DETAIL CONTENT VIEW: Narrower centered right panel without touching the left sidebar */}
-              <div id="settings-tab-content" className="w-full flex-1 min-w-0 max-w-[800px] mx-auto bg-white rounded-2xl border border-slate-100 shadow-xs md:overflow-y-auto p-4 sm:p-7 text-left space-y-6">
+              <div
+                id="settings-tab-content"
+                className={`w-full flex-1 min-w-0 max-w-[800px] mx-auto bg-white rounded-2xl border md:overflow-y-auto text-left ${
+                  activeSettingsTab === 'profile'
+                    ? 'relative p-0 border-[#f4d4e4]/90 shadow-[0_24px_60px_-24px_rgba(190,24,93,0.16)] overflow-x-hidden'
+                    : 'border-slate-100 shadow-xs p-4 sm:p-7 space-y-6'
+                }`}
+              >
                 
                 {/* Mobile helper indicator to quickly jump back to top buttons if desired */}
-                <div className="md:hidden flex items-center justify-between pb-2.5 border-b border-slate-100 mb-2">
+                <div className={`md:hidden flex items-center justify-between pb-2.5 border-b border-slate-100 ${activeSettingsTab === 'profile' ? 'relative z-20 px-4 pt-3 bg-white/85 backdrop-blur-xs' : 'mb-2'}`}>
                   <div className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
                     <span className="text-[11px] font-black text-slate-800 uppercase font-mono">
@@ -13685,187 +13694,231 @@ export default function ModelFacebookProfile({
                 </div>
                 
                 {activeSettingsTab === 'profile' && (
-                  <div className="w-full max-w-[640px] mx-auto space-y-5 animate-fade-in">
-                    {/* Cabecera Elegante en Rosa Perla y Rosa Pink */}
-                    <div className="border-b-[1.5px] border-[#f9a8d4]/80 pb-4">
-                      <div className="w-full flex items-center justify-center gap-3.5 sm:gap-4 px-5 py-4 rounded-2xl bg-gradient-to-r from-[#fff0f6] via-[#fdf2f8] to-[#fce7f3] border border-[#f9a8d4]/80 shadow-[0_6px_22px_rgba(244,114,182,0.16)] mb-12 sm:mb-16">
-                        <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-[#ec4899] shrink-0 stroke-[1.8]" />
-                        <span className="h-10 sm:h-12 w-[1.5px] bg-gradient-to-b from-[#fbcfe8] via-[#f472b6] to-[#fbcfe8] shrink-0" aria-hidden="true" />
-                        <h3 className="text-lg sm:text-2xl font-extrabold bg-gradient-to-r from-[#db2777] via-[#ec4899] to-[#f472b6] bg-clip-text text-transparent tracking-tight leading-snug text-center max-w-lg text-balance">
-                          Completa todo tu perfil para activar tu cuenta de modelo.
-                        </h3>
-                      </div>
-                      <h4 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                        Editar Perfil
-                      </h4>
-                      <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                        Actualiza tus detalles públicos y de contacto.
-                      </p>
+                  <div className="relative w-full min-h-full bg-white overflow-hidden animate-fade-in">
+                    {/* Top Luxury Rose-Pearl Silk & Champagne-Gold Wave Backdrop */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none select-none absolute inset-x-0 top-0 h-[215px] sm:h-[255px] overflow-hidden"
+                    >
+                      <img
+                        src={editProfileTopWave}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top opacity-95"
+                      />
+                      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(255,204,229,0.28),_transparent_68%)]" />
+                      <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent via-white/75 to-white" />
                     </div>
 
-                    <div className="space-y-5 pt-1">
-                      {/* Tarjeta de Foto de Perfil con borde rosa y botón pill */}
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 p-4 sm:p-5 bg-[#fff8fb] border border-[#f26da3] rounded-[22px]">
-                        <div className="relative group shrink-0 self-start sm:self-center">
-                          <img
-                            src={editingAvatar || undefined}
-                            alt="Avatar de Edición"
-                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover ring-2 ring-[#ec176f] border-2 border-white shadow-sm bg-slate-100"
+                    <div className="relative z-10 w-full max-w-[660px] mx-auto px-5 sm:px-8 pt-6 sm:pt-8 pb-6 space-y-5">
+                      {/* Cabecera Editorial de Moda Rosa Perla y Dorado */}
+                      <div className="pb-1">
+                        {/* Banner superior traslúcido rosa perla con separador metálico dorado */}
+                        <div className="w-full flex items-center justify-center gap-4 sm:gap-5 px-5 sm:px-7 py-4 sm:py-4.5 rounded-[22px] bg-gradient-to-r from-white/92 via-[#fff1f8]/88 to-[#ffd6ea]/92 backdrop-blur-md border-[1.5px] border-white/95 shadow-[0_14px_34px_-10px_rgba(217,26,114,0.22),inset_0_1px_1px_rgba(255,255,255,0.95)] mb-12 sm:mb-16">
+                          <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-[#d81b70] shrink-0 stroke-[1.7]" />
+                          <span
+                            className="h-11 sm:h-12 w-[1.5px] bg-gradient-to-b from-[#f3d997]/25 via-[#c5933e] to-[#f3d997]/25 shrink-0"
+                            aria-hidden="true"
                           />
-                          <label className="absolute inset-0 bg-black/45 hover:bg-black/55 rounded-full flex items-center justify-center text-white text-[10px] font-bold cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity">
-                            <span>Cambiar</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  try {
-                                    const compressed = await compressAndResizeImage(file);
-                                    setEditingAvatar(compressed);
-                                  } catch (err) {
-                                    console.error('Error compressing avatar:', err);
+                          <h3 className="text-lg sm:text-[23px] font-bold text-[#ce1668] tracking-tight leading-[1.25] text-center max-w-[430px] text-balance">
+                            Completa todo tu perfil para activar tu cuenta de modelo.
+                          </h3>
+                        </div>
+
+                        {/* Sutil acento dorado horizontal superior */}
+                        <div
+                          className="w-24 h-[1px] bg-gradient-to-r from-[#d4a548]/85 via-[#ebd08a]/65 to-transparent mb-3.5"
+                          aria-hidden="true"
+                        />
+
+                        <h4 className="font-serif text-3xl sm:text-[34px] font-semibold text-[#111827] tracking-tight leading-tight">
+                          Editar Perfil
+                        </h4>
+                        <p className="text-[13px] sm:text-[15px] text-slate-600 mt-1.5 font-normal">
+                          Actualiza tus detalles públicos y de contacto.
+                        </p>
+
+                        {/* Línea divisoria metálica dorada de extremo a extremo */}
+                        <div
+                          className="h-[1.5px] w-full bg-gradient-to-r from-[#f3e1b4]/35 via-[#c9973e] to-[#f3e1b4]/35 mt-4"
+                          aria-hidden="true"
+                        />
+                      </div>
+
+                      <div className="space-y-5 pt-1">
+                        {/* Tarjeta de Foto de Perfil en Rosa Perla sedoso con halo dorado y rosa */}
+                        <div className="relative overflow-hidden flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 p-5 sm:p-6 rounded-[24px] bg-gradient-to-br from-[#fffafc] via-[#fff2f8] to-[#ffdeed] border border-[#f2a4c7]/95 shadow-[0_14px_34px_-16px_rgba(217,26,114,0.22),0_4px_14px_-4px_rgba(201,151,62,0.18),inset_0_1px_1px_rgba(255,255,255,0.92)]">
+                          {/* Reflejo sedoso curvo interior */}
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -right-12 -bottom-16 w-72 h-48 rounded-full bg-gradient-to-tl from-[#f9b5d4]/35 via-[#ffe6f2]/45 to-transparent blur-sm"
+                          />
+
+                          <div className="relative z-10 group shrink-0 self-start sm:self-center">
+                            <div className="p-[3px] rounded-full bg-gradient-to-tr from-[#d91a72] via-[#e8be66] to-[#f179b2] shadow-[0_8px_22px_-6px_rgba(201,151,62,0.52)]">
+                              <div className="p-[2px] rounded-full bg-white">
+                                <img
+                                  src={editingAvatar || undefined}
+                                  alt="Avatar de Edición"
+                                  className="w-20 h-20 sm:w-[92px] sm:h-[92px] rounded-full object-cover bg-slate-100 block"
+                                />
+                              </div>
+                            </div>
+                            <label className="absolute inset-[5px] bg-black/45 hover:bg-black/55 rounded-full flex items-center justify-center text-white text-[10px] font-bold cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity">
+                              <span>Cambiar</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    try {
+                                      const compressed = await compressAndResizeImage(file);
+                                      setEditingAvatar(compressed);
+                                    } catch (err) {
+                                      console.error('Error compressing avatar:', err);
+                                    }
                                   }
-                                }
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <div className="space-y-1.5 min-w-0">
-                          <span className="block text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
-                            Foto de Perfil
-                          </span>
-                          <span className="block text-xs sm:text-[13px] text-slate-500 leading-snug">
-                            Sube una foto JPG, PNG o GIF. El tamaño se ajustará automáticamente.
-                          </span>
+                                }}
+                              />
+                            </label>
+                          </div>
 
-                          <label className="inline-flex items-center gap-1.5 bg-[#ec176f] hover:bg-[#d61262] text-white px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer shadow-sm hover:shadow transition-all active:scale-95 mt-2 select-none whitespace-nowrap">
-                            <UploadCloud className="w-3.5 h-3.5 text-white shrink-0" />
-                            <span>Seleccionar archivo</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="hidden"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
-                                  try {
-                                    const compressed = await compressAndResizeImage(file);
-                                    setEditingAvatar(compressed);
-                                  } catch (err) {
-                                    console.error('Error compressing avatar:', err);
+                          <div className="relative z-10 space-y-1.5 min-w-0">
+                            <span className="block font-serif text-xl sm:text-[22px] font-bold text-[#111827] tracking-tight">
+                              Foto de Perfil
+                            </span>
+                            <span className="block text-xs sm:text-[13.5px] text-slate-600 leading-snug">
+                              Sube una foto JPG, PNG o GIF. El tamaño se ajustará automáticamente.
+                            </span>
+
+                            <label className="inline-flex items-center gap-2 bg-gradient-to-b from-[#f52b86] via-[#e51672] to-[#c70e5e] hover:from-[#ff3b93] hover:to-[#b50a54] text-white px-5 py-2 rounded-full text-xs sm:text-[13px] font-semibold cursor-pointer shadow-[0_8px_18px_-4px_rgba(229,22,114,0.48),inset_0_1px_1px_rgba(255,255,255,0.45)] border border-white/25 transition-all active:scale-95 mt-2.5 select-none whitespace-nowrap">
+                              <UploadCloud className="w-4 h-4 text-white shrink-0" />
+                              <span>Seleccionar archivo</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) {
+                                    try {
+                                      const compressed = await compressAndResizeImage(file);
+                                      setEditingAvatar(compressed);
+                                    } catch (err) {
+                                      console.error('Error compressing avatar:', err);
+                                    }
                                   }
-                                }
-                              }}
-                            />
+                                }}
+                              />
+                            </label>
+                          </div>
+                        </div>
+
+                        {/* NOMBRE COMPLETO */}
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#111827] uppercase tracking-[0.04em] mb-2">
+                            <span>Nombre Completo:</span>
+                            <span className="text-[#e51672]">*</span>
                           </label>
+                          <div className="relative flex items-center">
+                            <span className="absolute left-4 text-[#e51672] pointer-events-none">
+                              <User className="w-[18px] h-[18px] stroke-[2]" />
+                            </span>
+                            <input
+                              type="text"
+                              value={editingName}
+                              onChange={(e) => setEditingName(e.target.value)}
+                              className="w-full bg-white/95 border border-slate-200/90 hover:border-[#f0a5c8] focus:border-[#d81b70] focus:ring-2 focus:ring-[#f472b6]/20 rounded-full pl-12 pr-5 py-3.5 text-sm sm:text-[15px] focus:outline-none font-normal text-slate-900 shadow-[0_4px_14px_-6px_rgba(148,163,184,0.38),0_1px_2px_rgba(236,72,153,0.05)] transition-all"
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* NOMBRE COMPLETO */}
-                      <div>
-                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
-                          <span>Nombre Completo:</span>
-                          <span className="text-[#ec176f]">*</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
-                            <User className="w-[18px] h-[18px] stroke-[2]" />
-                          </span>
-                          <input
-                            type="text"
-                            value={editingName}
-                            onChange={(e) => setEditingName(e.target.value)}
-                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
-                          />
+                        {/* NOMBRE DE USUARIO (SLUG) */}
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#111827] uppercase tracking-[0.04em] mb-2">
+                            <span>Nombre de Usuario (Slug):</span>
+                            <span className="text-[#e51672]">*</span>
+                          </label>
+                          <div className="relative flex items-center">
+                            <span className="absolute left-4 text-[#e51672] pointer-events-none">
+                              <AtSign className="w-[18px] h-[18px] stroke-[2.2]" />
+                            </span>
+                            <input
+                              type="text"
+                              value={editingUsername}
+                              onChange={(e) => setEditingUsername(e.target.value)}
+                              className="w-full bg-white/95 border border-slate-200/90 hover:border-[#f0a5c8] focus:border-[#d81b70] focus:ring-2 focus:ring-[#f472b6]/20 rounded-full pl-12 pr-5 py-3.5 text-sm sm:text-[15px] focus:outline-none font-normal text-slate-900 shadow-[0_4px_14px_-6px_rgba(148,163,184,0.38),0_1px_2px_rgba(236,72,153,0.05)] transition-all"
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* NOMBRE DE USUARIO (SLUG) */}
-                      <div>
-                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
-                          <span>Nombre de Usuario (Slug):</span>
-                          <span className="text-[#ec176f]">*</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
-                            <AtSign className="w-[18px] h-[18px] stroke-[2.2]" />
-                          </span>
-                          <input
-                            type="text"
-                            value={editingUsername}
-                            onChange={(e) => setEditingUsername(e.target.value)}
-                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
-                          />
+                        {/* FIRMA DE MODA / AGENCIA */}
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#111827] uppercase tracking-[0.04em] mb-2">
+                            <span>Firma de moda / Agencia:</span>
+                            <span className="text-[#e51672]">*</span>
+                          </label>
+                          <div className="relative flex items-center">
+                            <span className="absolute left-4 text-[#e51672] pointer-events-none">
+                              <Gem className="w-[18px] h-[18px] stroke-[2]" />
+                            </span>
+                            <input
+                              type="text"
+                              value={editingFashionAgency}
+                              onChange={(e) => setEditingFashionAgency(e.target.value)}
+                              className="w-full bg-white/95 border border-slate-200/90 hover:border-[#f0a5c8] focus:border-[#d81b70] focus:ring-2 focus:ring-[#f472b6]/20 rounded-full pl-12 pr-5 py-3.5 text-sm sm:text-[15px] focus:outline-none font-normal text-slate-900 shadow-[0_4px_14px_-6px_rgba(148,163,184,0.38),0_1px_2px_rgba(236,72,153,0.05)] transition-all"
+                              placeholder="Por ejemplo: Ford Models, Victoria's Secret, Elite, etc."
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* FIRMA DE MODA / AGENCIA */}
-                      <div>
-                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
-                          <span>Firma de moda / Agencia:</span>
-                          <span className="text-[#ec176f]">*</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
-                            <Gem className="w-[18px] h-[18px] stroke-[2]" />
-                          </span>
-                          <input
-                            type="text"
-                            value={editingFashionAgency}
-                            onChange={(e) => setEditingFashionAgency(e.target.value)}
-                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
-                            placeholder="Por ejemplo: Ford Models, Victoria's Secret, Elite, etc."
-                          />
+                        {/* BIOGRAFÍA DEL PERFIL */}
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#111827] uppercase tracking-[0.04em] mb-2">
+                            <span>Biografía del Perfil:</span>
+                            <span className="text-[#e51672]">*</span>
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-4 top-3.5 text-[#e51672] pointer-events-none">
+                              <FileText className="w-[18px] h-[18px] stroke-[2]" />
+                            </span>
+                            <textarea
+                              rows={4}
+                              value={editingBio}
+                              onChange={(e) => setEditingBio(e.target.value)}
+                              className="w-full bg-white/95 border border-slate-200/90 hover:border-[#f0a5c8] focus:border-[#d81b70] focus:ring-2 focus:ring-[#f472b6]/20 rounded-[20px] pl-12 pr-5 py-3.5 text-sm sm:text-[15px] focus:outline-none font-normal text-slate-900 leading-relaxed shadow-[0_4px_14px_-6px_rgba(148,163,184,0.38),0_1px_2px_rgba(236,72,153,0.05)] transition-all"
+                              placeholder="Escribe tu biografía comercial para patrocinadores..."
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      {/* BIOGRAFÍA DEL PERFIL */}
-                      <div>
-                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
-                          <span>Biografía del Perfil:</span>
-                          <span className="text-[#ec176f]">*</span>
-                        </label>
-                        <div className="relative">
-                          <span className="absolute left-4 top-3.5 text-[#ec176f] pointer-events-none">
-                            <FileText className="w-[18px] h-[18px] stroke-[2]" />
-                          </span>
-                          <textarea
-                            rows={4}
-                            value={editingBio}
-                            onChange={(e) => setEditingBio(e.target.value)}
-                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-2xl pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 leading-relaxed transition-colors"
-                            placeholder="Escribe tu biografía comercial para patrocinadores..."
-                          />
+                        {/* PÁGINA WEB / LINK OFICIAL (ENLACE EN BIO) */}
+                        <div>
+                          <label className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#111827] uppercase tracking-[0.04em] mb-2">
+                            <span>Página Web / Link Oficial (Enlace en Bio):</span>
+                            <span className="text-[#e51672]">*</span>
+                          </label>
+                          <div className="relative flex items-center">
+                            <span className="absolute left-4 text-[#e51672] pointer-events-none">
+                              <Link className="w-[18px] h-[18px] stroke-[2.2]" />
+                            </span>
+                            <input
+                              type="text"
+                              value={editingWebsite}
+                              onChange={(e) => setEditingWebsite(e.target.value)}
+                              className="w-full bg-white/95 border border-slate-200/90 hover:border-[#f0a5c8] focus:border-[#d81b70] focus:ring-2 focus:ring-[#f472b6]/20 rounded-full pl-12 pr-5 py-3.5 text-sm sm:text-[15px] focus:outline-none font-normal text-slate-900 shadow-[0_4px_14px_-6px_rgba(148,163,184,0.38),0_1px_2px_rgba(236,72,153,0.05)] transition-all"
+                              placeholder="adrianalima.com/runway-vip... o https://tuweb.com"
+                            />
+                          </div>
+                          <div className="flex items-start gap-2.5 mt-2.5">
+                            <Info className="w-5 h-5 text-[#e51672] shrink-0 mt-0.5 stroke-[2]" />
+                            <span className="text-xs sm:text-[13px] text-slate-600 font-normal leading-snug">
+                              Este link aparecerá automáticamente con el icono de enlace debajo de tu biografía y sincronizado en todo el portal.
+                            </span>
+                          </div>
                         </div>
-                      </div>
-
-                      {/* PÁGINA WEB / LINK OFICIAL (ENLACE EN BIO) */}
-                      <div>
-                        <label className="flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-slate-900 uppercase tracking-wide mb-2">
-                          <span>Página Web / Link Oficial (Enlace en Bio):</span>
-                          <span className="text-[#ec176f]">*</span>
-                        </label>
-                        <div className="relative flex items-center">
-                          <span className="absolute left-4 text-[#ec176f] pointer-events-none">
-                            <Link className="w-[18px] h-[18px] stroke-[2.2]" />
-                          </span>
-                          <input
-                            type="text"
-                            value={editingWebsite}
-                            onChange={(e) => setEditingWebsite(e.target.value)}
-                            className="w-full bg-white border border-slate-300/90 hover:border-pink-300 focus:border-[#ec176f] focus:ring-2 focus:ring-[#ec176f]/15 rounded-full pl-12 pr-5 py-3 text-sm sm:text-[15px] focus:outline-none font-medium text-slate-900 transition-colors"
-                            placeholder="adrianalima.com/runway-vip... o https://tuweb.com"
-                          />
-                        </div>
-                        <div className="flex items-start gap-2.5 mt-2.5">
-                          <Info className="w-5 h-5 text-[#ec176f] shrink-0 mt-0.5 stroke-[2]" />
-                          <span className="text-xs sm:text-[13px] text-slate-600 font-normal leading-snug">
-                            Este link aparecerá automáticamente con el icono de enlace debajo de tu biografía y sincronizado en todo el portal.
-                          </span>
-                        </div>
-                      </div>
 
                       {/* 💎 PANEL GLAMUROSO DE REDES SOCIALES CON DIAMANTES (SIN BOTÓN INFERIOR DE GUARDAR REDES SOCIALES) */}
                       <div className="my-5 w-full max-w-[720px] mx-auto">
@@ -13982,7 +14035,7 @@ export default function ModelFacebookProfile({
                         </div>
 
                         {/* Botón Guardar Cambios centrado debajo del contenedor de redes sociales */}
-                        <div className="flex justify-center items-center pt-4 pb-3 my-2 border-b border-pink-100 w-full">
+                        <div className="flex justify-center items-center pt-4 pb-4 my-2 border-b border-[#e5c989]/55 w-full">
                           <button
                             type="button"
                             onClick={() => {
@@ -14043,7 +14096,7 @@ export default function ModelFacebookProfile({
                               }, 3500);
                               showSocialToast("✅ ¡Cambios guardados con éxito!");
                             }}
-                            className="px-5 py-2 bg-[#ec176f] hover:bg-[#d61262] active:bg-[#be0e56] text-white font-bold text-[11px] sm:text-xs uppercase tracking-wider rounded-full transition-all cursor-pointer shadow-sm hover:shadow-md active:scale-95 flex items-center justify-center gap-1.5 select-none whitespace-nowrap"
+                            className="px-6 py-2.5 bg-gradient-to-b from-[#f52b86] via-[#e51672] to-[#c70e5e] hover:from-[#ff3b93] hover:to-[#b50a54] active:bg-[#b50a54] text-white font-semibold text-xs uppercase tracking-wider rounded-full transition-all cursor-pointer shadow-[0_8px_20px_-4px_rgba(229,22,114,0.48),inset_0_1px_1px_rgba(255,255,255,0.45)] border border-white/25 active:scale-95 flex items-center justify-center gap-2 select-none whitespace-nowrap"
                           >
                             <Check className="w-4 h-4 stroke-[2.6] text-white" />
                             <span>Guardar cambios</span>
@@ -14641,6 +14694,21 @@ export default function ModelFacebookProfile({
                           </div>
                         );
                       })()}
+                      </div>
+                    </div>
+
+                    {/* Bottom Luxury Rose-Pearl Silk, Gold Wave & Faceted Crystal Diamond Footer */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none select-none relative w-full h-[145px] sm:h-[185px] mt-2 overflow-hidden"
+                    >
+                      <img
+                        src={editProfileBottomWave}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-bottom"
+                      />
+                      <div className="absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-white via-white/55 to-transparent" />
                     </div>
                   </div>
                 )}

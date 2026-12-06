@@ -20,6 +20,7 @@ import {
   checkClientLoginThrottle,
   containsSuspiciousInjection,
   recordClientLoginFailure,
+  recordUserIpOnServer,
   resetClientLoginThrottle,
   secureFetch,
 } from './utils/securityProtection';
@@ -3405,8 +3406,16 @@ export default function App() {
       localStorage.setItem('coll_registered_users', JSON.stringify(updatedReg));
     } catch {}
 
-    // Sync newly registered account immediately to Admin backend
+    // Sync newly registered account immediately to Admin backend & record registration IP
     syncAllAppUsersToServer({ models, currentUser: newProfile }).catch(() => {});
+    recordUserIpOnServer({
+      userId: newProfile.id,
+      username: newProfile.username,
+      email: newProfile.email,
+      name: newProfile.name,
+      role: newProfile.role,
+      eventType: 'register',
+    }).catch(() => {});
 
     // If new model is created, append them to models array to let them compete!
     let nextModels = models;
@@ -3657,6 +3666,14 @@ export default function App() {
             setEditShareTelefono(hydratedUser.shareTelefono !== false);
             setEditShareEmail(hydratedUser.shareEmail !== false);
             saveStateToLocalStorage(models, hydratedUser, projects, sessions, messages, movements);
+            recordUserIpOnServer({
+              userId: hydratedUser.id,
+              username: hydratedUser.username,
+              email: hydratedUser.email,
+              name: hydratedUser.name,
+              role: hydratedUser.role,
+              eventType: 'login',
+            }).catch(() => {});
             setActiveTabTab('profile');
             setShowLoginModal(false);
             setLoginUsername('');
@@ -3715,6 +3732,14 @@ export default function App() {
       };
       setUserProfile(adminUser);
       saveStateToLocalStorage(models, adminUser, projects, sessions, messages, movements);
+      recordUserIpOnServer({
+        userId: adminUser.id,
+        username: adminUser.username,
+        email: adminUser.email,
+        name: adminUser.name,
+        role: adminUser.role,
+        eventType: 'login',
+      }).catch(() => {});
       setShowLoginModal(false);
       setLoginUsername('');
       setLoginPassword('');
@@ -3774,6 +3799,14 @@ export default function App() {
       setEditShareTelefono(modelUser.shareTelefono !== false);
       setEditShareEmail(modelUser.shareEmail !== false);
       saveStateToLocalStorage(models, modelUser, projects, sessions, messages, movements);
+      recordUserIpOnServer({
+        userId: modelUser.id,
+        username: modelUser.username,
+        email: modelUser.email,
+        name: modelUser.name,
+        role: modelUser.role,
+        eventType: 'login',
+      }).catch(() => {});
       setActiveTabTab('profile');
       setShowLoginModal(false);
       setLoginUsername('');
@@ -3833,6 +3866,15 @@ export default function App() {
     setEditShareTelefono(fallbackProfile.shareTelefono !== false);
     setEditShareEmail(fallbackProfile.shareEmail !== false);
     saveStateToLocalStorage(models, fallbackProfile, [], sessions, messages, [], historyWonLog, [], [], [], []);
+    syncAllAppUsersToServer({ models, currentUser: fallbackProfile }).catch(() => {});
+    recordUserIpOnServer({
+      userId: fallbackProfile.id,
+      username: fallbackProfile.username,
+      email: fallbackProfile.email,
+      name: fallbackProfile.name,
+      role: fallbackProfile.role,
+      eventType: serverAccount?.found ? 'login' : 'register',
+    }).catch(() => {});
     sendWelcomeNotificationForNewUser(fallbackProfile);
     setActiveTabTab('profile');
     setShowLoginModal(false);
@@ -3924,8 +3966,16 @@ export default function App() {
       localStorage.setItem('coll_registered_users', JSON.stringify(nextReg));
     } catch (_) {}
 
-    // Sync social login user immediately to Admin backend
+    // Sync social login user immediately to Admin backend & record IP
     syncAllAppUsersToServer({ models, currentUser: resolvedProfile }).catch(() => {});
+    recordUserIpOnServer({
+      userId: resolvedProfile.id,
+      username: resolvedProfile.username,
+      email: resolvedProfile.email,
+      name: resolvedProfile.name,
+      role: resolvedProfile.role,
+      eventType: matchedProfile ? 'login' : 'register',
+    }).catch(() => {});
 
     // Sync public + isolated private profile to Firestore in the background
     syncSocialUserToFirestore(user, providerId, {
@@ -4585,7 +4635,7 @@ export default function App() {
       <header className={`bg-white border-b border-slate-100 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:py-4 px-2.5 sm:px-6 sticky top-0 z-[100] shrink-0 shadow-sm ${activeTab === 'casting_live' ? 'max-md:hidden' : ''}`}>
         <div className="mx-auto flex justify-between items-center gap-1.5 sm:gap-3 transition-all max-w-[1720px] 2xl:max-w-[1920px] min-w-0">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink">
-            <FashionsFinanceLogo mode="light" className="w-9 h-9 sm:w-10 sm:h-10 shrink-0" />
+            <FashionsFinanceLogo mode="light" className="w-11 h-11 sm:w-[52px] sm:h-[52px] shrink-0" />
             <div className="min-w-0">
               <h1 className="font-display font-semibold text-sm sm:text-lg text-slate-950 leading-tight truncate">Fashion Finances</h1>
               <p className="text-[10px] text-slate-400 tracking-widest uppercase hidden sm:block">Casting Live & Fashion Models</p>

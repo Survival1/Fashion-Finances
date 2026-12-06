@@ -8,6 +8,9 @@ import {
   loadAdminDatabase, 
   saveAdminDatabase, 
   ensureDerivedUsersInDatabase,
+  ensureUserIpMetadata,
+  appendUserIpRecord,
+  normalizeRecordedIp,
   findMatchingAdminUserIndex,
   loadAdminAuditLogs, 
   recordAuditLog,
@@ -337,6 +340,8 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     let addedCount = 0;
+    let ipUpdatedCount = 0;
+    const syncClientIp = normalizeRecordedIp(getClientIp(req));
 
     for (const raw of incoming) {
       if (!raw || typeof raw !== 'object') continue;
@@ -345,11 +350,22 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       const normName = normalizeText(cleanName);
       if (!handle || handle === 'admin') continue;
       if (deletedSet.has(handle) || (normName && deletedSet.has(normName))) continue;
-      if (existingHandles.has(handle) || (normName.length >= 4 && existingNames.has(normName))) continue;
-      // Avoid duplicating canonical aliases (e.g. @marcos -> usr-investor-002 @marcos_inv)
-      if (findMatchingAdminUserIndex(syncDb.users as AdminUserRecord[], { id: raw.id, username: handle, email: raw.email }) !== -1) {
+      const matchedExistingIdx = findMatchingAdminUserIndex(syncDb.users as AdminUserRecord[], {
+        id: raw.id,
+        username: handle,
+        email: raw.email,
+      });
+      if (matchedExistingIdx !== -1) {
+        if (raw.recordClientIp === true && syncClientIp) {
+          const evType: 'register' | 'login' = raw.ipEventType === 'register' ? 'register' : 'login';
+          if (appendUserIpRecord(syncDb.users[matchedExistingIdx], syncClientIp, evType)) {
+            syncDb.users[matchedExistingIdx].lastLogin = new Date().toISOString();
+            ipUpdatedCount += 1;
+          }
+        }
         continue;
       }
+      if (existingHandles.has(handle) || (normName.length >= 4 && existingNames.has(normName))) continue;
 
       const rawRole = String(raw.role || '').toLowerCase().trim();
       // Never allow public sync to escalate privileges to admin
@@ -417,6 +433,10 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
             : undefined
       };
 
+      if (syncClientIp) {
+        appendUserIpRecord(newUser, syncClientIp, 'register', validRegAt);
+      }
+
       syncDb.users.push(newUser);
       existingIds.add(candidateId);
       existingHandles.add(handle);
@@ -425,15 +445,105 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     }
 
     const derivedAdded = ensureDerivedUsersInDatabase(syncDb);
-    if (addedCount > 0 && !derivedAdded) {
+    const ipHydrated = ensureUserIpMetadata(syncDb);
+    if ((addedCount > 0 || ipUpdatedCount > 0) && !derivedAdded && !ipHydrated) {
       saveAdminDatabase(syncDb);
     }
 
     sendJson(res, 200, {
       success: true,
       addedCount,
+      ipUpdatedCount,
       totalUsers: syncDb.users.length
     });
+    return true;
+  }
+
+  // 1c-ter. Server-Authoritative Multi-IP Recorder on User Register / Login
+  if (pathname === '/api/security/record-user-ip' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const userId = sanitizePlainText(String(body?.userId || body?.id || ''), 80);
+    const rawUsername = sanitizePlainText(String(body?.username || ''), 64);
+    const username = rawUsername.toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_]/g, '').slice(0, 64);
+    const rawEmail = sanitizePlainText(String(body?.email || ''), 120);
+    const email = rawEmail.includes('@') ? rawEmail : '';
+    const name = sanitizePlainText(String(body?.name || ''), 120);
+    const eventType: 'register' | 'login' = body?.eventType === 'register' ? 'register' : 'login';
+
+    if (!userId && !username && !email) {
+      sendJson(res, 400, { success: false, error: 'Se requiere userId, username o email.' });
+      return true;
+    }
+
+    // Always derive IP strictly from server request socket/proxy headers, never from client body
+    const clientIp = normalizeRecordedIp(getClientIp(req)) || '127.0.0.1';
+    const nowIso = new Date().toISOString();
+
+    const ipDb = loadAdminDatabase();
+    if (!Array.isArray(ipDb.users)) ipDb.users = [];
+    ensureUserIpMetadata(ipDb);
+
+    const idx = findMatchingAdminUserIndex(ipDb.users as AdminUserRecord[], {
+      id: userId,
+      username,
+      email,
+    });
+
+    if (idx !== -1) {
+      const targetUser = ipDb.users[idx] as AdminUserRecord;
+      appendUserIpRecord(targetUser, clientIp, eventType, nowIso);
+      targetUser.lastLogin = nowIso;
+      saveAdminDatabase(ipDb);
+      sendJson(res, 200, {
+        success: true,
+        matched: true,
+        userId: targetUser.id,
+        recordedIp: clientIp,
+        totalIps: Array.isArray(targetUser.ipHistory) ? targetUser.ipHistory.length : 1,
+      });
+      return true;
+    }
+
+    // Create record for newly registered non-admin user if not yet synced
+    if (username && username !== 'admin') {
+      const safeRoleRaw = String(body?.role || '').toLowerCase();
+      const safeRole: 'investor' | 'model' | 'visitor' =
+        safeRoleRaw === 'model' ? 'model' : safeRoleRaw === 'visitor' ? 'visitor' : 'investor';
+      const createdUser: AdminUserRecord = {
+        id:
+          userId && /^[a-zA-Z0-9_-]{2,80}$/.test(userId)
+            ? userId
+            : `usr-app-${username}-${Date.now().toString(36)}`,
+        name: name || username,
+        username,
+        email: email || `${username}@fashionfinances.com`,
+        role: safeRole,
+        status: 'active',
+        balance: 0,
+        totalEarnings: 0,
+        totalInvested: 0,
+        totalCommissions: 0,
+        avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=200',
+        verified: true,
+        registeredAt: nowIso,
+        lastLogin: nowIso,
+        patrocinadorId: 'model-1',
+      };
+      appendUserIpRecord(createdUser, clientIp, eventType, nowIso);
+      ipDb.users.push(createdUser);
+      saveAdminDatabase(ipDb);
+      sendJson(res, 200, {
+        success: true,
+        matched: false,
+        created: true,
+        userId: createdUser.id,
+        recordedIp: clientIp,
+        totalIps: createdUser.ipHistory?.length || 1,
+      });
+      return true;
+    }
+
+    sendJson(res, 200, { success: true, matched: false, recordedIp: clientIp, totalIps: 0 });
     return true;
   }
 
@@ -1419,11 +1529,77 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     return true;
   }
 
+  // 2b. ADMIN SECURITY: REGISTERED USER IPS & MULTI-IP AUDIT
+  if (pathname === '/api/admin/security/user-ips' && req.method === 'GET') {
+    if (!requirePermission('config', 'read', 'consultar IPs de usuarios registrados')) return true;
+    ensureDerivedUsersInDatabase(db);
+    ensureUserIpMetadata(db);
+
+    const allUsers: AdminUserRecord[] = Array.isArray(db.users) ? db.users : [];
+    const ipToUserIds = new Map<string, Set<string>>();
+    for (const u of allUsers) {
+      const history = Array.isArray(u.ipHistory) ? u.ipHistory : [];
+      for (const entry of history) {
+        if (!entry?.ip) continue;
+        if (!ipToUserIds.has(entry.ip)) {
+          ipToUserIds.set(entry.ip, new Set());
+        }
+        ipToUserIds.get(entry.ip)!.add(u.id);
+      }
+    }
+
+    let multiIpUsers = 0;
+    let sharedIpUsers = 0;
+
+    const usersPayload = allUsers.map((u) => {
+      const history = Array.isArray(u.ipHistory) ? u.ipHistory : [];
+      const distinctIps = history.length;
+      if (distinctIps > 1) multiIpUsers += 1;
+
+      const sharedIps = history
+        .filter((entry) => (ipToUserIds.get(entry.ip)?.size || 0) > 1)
+        .map((entry) => ({
+          ip: entry.ip,
+          accountCount: ipToUserIds.get(entry.ip)?.size || 1,
+        }));
+      if (sharedIps.length > 0) sharedIpUsers += 1;
+
+      return {
+        id: u.id,
+        name: u.name,
+        username: u.username,
+        email: u.email,
+        role: u.role,
+        status: u.status,
+        avatar: u.avatar,
+        registeredAt: u.registeredAt,
+        lastLogin: u.lastLogin,
+        registrationIp: u.registrationIp || history[0]?.ip || '',
+        lastIp: u.lastIp || history[history.length - 1]?.ip || '',
+        ipHistory: history,
+        distinctIpCount: distinctIps,
+        sharedIps,
+      };
+    });
+
+    sendJson(res, 200, {
+      users: usersPayload,
+      stats: {
+        totalUsers: usersPayload.length,
+        multiIpUsers,
+        sharedIpUsers,
+        totalDistinctIps: ipToUserIds.size,
+      },
+    });
+    return true;
+  }
+
   // 3. USERS CRUD
   if (pathname === '/api/admin/users') {
     if (req.method === 'GET') {
       if (!requirePermission('users', 'read', 'consultar usuarios')) return true;
       ensureDerivedUsersInDatabase(db);
+      ensureUserIpMetadata(db);
       const searchQ = (params.get('search') || '').toLowerCase();
       const roleFilter = params.get('role');
       const statusFilter = params.get('status');
@@ -1434,7 +1610,10 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
           u.name.toLowerCase().includes(searchQ) || 
           u.username.toLowerCase().includes(searchQ) || 
           u.email.toLowerCase().includes(searchQ) ||
-          u.id.toLowerCase().includes(searchQ)
+          u.id.toLowerCase().includes(searchQ) ||
+          (u.registrationIp || '').toLowerCase().includes(searchQ) ||
+          (u.lastIp || '').toLowerCase().includes(searchQ) ||
+          (Array.isArray(u.ipHistory) && u.ipHistory.some(entry => entry.ip.toLowerCase().includes(searchQ)))
         );
       }
       if (roleFilter && roleFilter !== 'all') {
@@ -1473,6 +1652,9 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         patrocinadorId: body.patrocinadorId || 'model-1',
         notes: body.notes || ''
       };
+
+      const adminCreateIp = normalizeRecordedIp(getClientIp(req)) || '127.0.0.1';
+      appendUserIpRecord(newUser, adminCreateIp, 'register', newUser.registeredAt);
 
       db.users.unshift(newUser);
       saveAdminDatabase(db);

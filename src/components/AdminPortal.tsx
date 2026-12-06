@@ -69,6 +69,7 @@ import AdminVideosManagementPage, { AdminVideosPayload, AdminVideoStatus } from 
 import AdminChatManagementPage, { AdminChatPayload, AdminChatMessageItem } from './AdminChatManagementPage';
 import AdminManualBalancePage, { ManualBalanceAdjustmentItem } from './AdminManualBalancePage';
 import AdminTransfersPage from './AdminTransfersPage';
+import AdminSecurityPage, { getActiveSecurityPoliciesCount } from './AdminSecurityPage';
 import {
   BALANCE_TRANSFERS_STORAGE_KEY,
   BALANCE_TRANSFERS_SYNC_EVENT,
@@ -127,7 +128,7 @@ export default function AdminPortal({
   onManualBalanceUpdated
 }: AdminPortalProps) {
   // Navigation Modules
-  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions' | 'manual_balance' | 'transfers'>('dashboard');
+  const [activeModule, setActiveModule] = useState<'dashboard' | 'users' | 'projects' | 'models_registered' | 'videos' | 'chat' | 'content' | 'config' | 'audit' | 'first100' | 'votes' | 'users_history' | 'roles_permissions' | 'manual_balance' | 'transfers' | 'security'>('dashboard');
   const [operatorRole, setOperatorRole] = useState<'admin' | 'moderator'>('admin');
   const [activeAdminAccountId, setActiveAdminAccountId] = useState<string>('adm-super-001');
   const [rbacSession, setRbacSession] = useState<{
@@ -961,6 +962,11 @@ export default function AdminPortal({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenSecurity = () => {
+    setActiveModule('security');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleApplyManualBalance = async (payload: {
     userId: string;
     operation: 'add' | 'subtract' | 'set';
@@ -1783,9 +1789,6 @@ export default function AdminPortal({
                   <h1 className="font-extrabold text-base sm:text-lg text-slate-950 tracking-tight leading-tight">
                     Fashion Finances
                   </h1>
-                  <span className="bg-rose-50 text-rose-600 border border-rose-200/80 px-2 py-0.5 rounded-md text-[10px] font-black uppercase font-mono tracking-wider">
-                    CENTRO ADMINISTRATIVO
-                  </span>
                 </div>
                 <p className="text-[10.5px] text-slate-400 font-medium">
                   Supervisión de Inversiones, Rondas de Financiación, Modelos y Auditoría
@@ -1828,7 +1831,6 @@ export default function AdminPortal({
               >
                 <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
                 <span>{ticketsList.filter(t => t.status !== 'resuelta').length}</span>
-                <span className="hidden xl:inline font-normal text-rose-700">Incidencias</span>
               </button>
             </div>
 
@@ -2208,6 +2210,32 @@ export default function AdminPortal({
                   <Lock className="w-2.5 h-2.5" />
                 ) : (
                   balanceTransfers.length
+                )}
+              </span>
+            </button>
+
+            {/* 15. Seguridad (Centro de Seguridad, WAF, CSRF y Bloqueos Preventivos) */}
+            <button
+              type="button"
+              onClick={handleOpenSecurity}
+              id="btn-admin-sidebar-seguridad"
+              className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-extrabold tracking-wide transition cursor-pointer text-left ${
+                activeModule === 'security'
+                  ? 'bg-gradient-to-r from-rose-500 to-[#fe2c55] text-white shadow-md shadow-rose-200/60'
+                  : 'text-slate-700 hover:bg-rose-50/40 hover:text-rose-600'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap truncate">Seguridad</span>
+              </div>
+              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1 ${
+                activeModule === 'security' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'
+              }`}>
+                {!hasModuleReadAccess('config') ? (
+                  <Lock className="w-2.5 h-2.5" />
+                ) : (
+                  `${getActiveSecurityPoliciesCount()}/6`
                 )}
               </span>
             </button>
@@ -3949,6 +3977,42 @@ export default function AdminPortal({
                 transfers={balanceTransfers}
                 isLoading={isLoadingTransfers}
                 onRefresh={fetchTransfersHistory}
+              />
+            )
+          )}
+
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {/* 17. MÓDULO INDEPENDIENTE: SEGURIDAD DEL SISTEMA */}
+          {/* ═════════════════════════════════════════════════════════════════════════ */}
+          {activeModule === 'security' && (
+            !hasModuleReadAccess('config') ? (
+              <div className="bg-white rounded-3xl border border-pink-100/90 p-10 text-center shadow-xs space-y-3">
+                <span className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+                  <Lock className="w-6 h-6" />
+                </span>
+                <h3 className="text-lg font-black text-slate-900">Acceso restringido a Seguridad</h3>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Tu rol actual ({rbacSession?.activeAccount?.roleName || 'Operador'}) no dispone de permisos de configuración para administrar las reglas de seguridad de la plataforma.
+                </p>
+              </div>
+            ) : (
+              <AdminSecurityPage
+                suspendedUsersCount={usersList.filter((u: any) => u?.suspended || u?.status === 'suspended').length}
+                totalUsersCount={usersList.length}
+                activeAdminsCount={
+                  rbacData?.stats?.activeAdmins ??
+                  rbacSession?.accountsSummary?.filter((a) => a.active).length ??
+                  3
+                }
+                auditLogs={auditLogsList}
+                operatorName={rbacSession?.activeAccount?.name || currentUser?.name || 'Super Admin'}
+                users={usersList}
+                onFetchUserIps={async () => {
+                  const res = await adminFetch('/api/admin/security/user-ips');
+                  if (!res.ok) return null;
+                  return res.json().catch(() => null);
+                }}
+                onOpenFullAudit={() => setActiveModule('audit')}
               />
             )
           )}

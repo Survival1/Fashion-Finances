@@ -342,3 +342,36 @@ export function recordSubmitTimestamp(): void {
     // ignore
   }
 }
+
+// ============================================================================
+// SERVER-AUTHORITATIVE USER IP AUDIT RECORDER
+// Sends only user identity & event type; the server derives the real client IP.
+// ============================================================================
+
+export async function recordUserIpOnServer(payload: {
+  userId?: string;
+  username?: string;
+  email?: string;
+  name?: string;
+  role?: string;
+  eventType: 'register' | 'login';
+}): Promise<void> {
+  if (!payload || (!payload.userId && !payload.username && !payload.email)) return;
+  try {
+    await secureFetch('/api/security/record-user-ip', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: payload.userId,
+        username: payload.username,
+        email: payload.email,
+        name: payload.name,
+        role: payload.role,
+        eventType: payload.eventType,
+      }),
+    });
+  } catch {
+    // Non-blocking audit call
+  }
+}
+

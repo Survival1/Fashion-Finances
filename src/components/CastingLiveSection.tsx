@@ -41,6 +41,8 @@ import {
   buildLiveChannelVoteEntry,
   upsertSyncedCastingVotes,
   fetchSyncedCastingVotesFromServer,
+  getAccumulatedLikesForUser,
+  readSyncedCastingVotes,
   CASTING_VOTES_SYNC_EVENT,
   SyncedCastingVoteEntry
 } from '../utils/castingVotesSync';
@@ -8570,6 +8572,7 @@ export default function CastingLiveSection({
       } catch (_) {}
       syncCastingLiveExtraLikeDelta(1);
       upsertSyncedCastingVotes([buildLiveChannelVoteEntry(activeHeroChannelRef.current, nextCount)]);
+      setSyncedVotesRevision((r) => r + 1);
     }
     window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
       detail: { 
@@ -8581,6 +8584,7 @@ export default function CastingLiveSection({
       }
     }));
     setIsHeroHeartGlossaryOpen(false);
+    setIsExpandedHeartGlossaryOpen(false);
   };
 
   // 💬 Helper para publicar comentarios en el directo
@@ -8856,18 +8860,132 @@ export default function CastingLiveSection({
     return {};
   });
 
-  // Synchronize Canales en vivo votes with Registro de Votos
+  const [syncedVotesRevision, setSyncedVotesRevision] = useState<number>(0);
+
+  const getSyncedDisplayLikesForChannel = (channel: {
+    id: string;
+    username?: string;
+    name?: string;
+    likes?: number;
+  }): number => {
+    void syncedVotesRevision;
+    const summary = getAccumulatedLikesForUser({
+      username: channel.username,
+      name: channel.name
+    });
+    if (summary.totalLikes > 0) {
+      return summary.totalLikes;
+    }
+    if (channel.id === 'live-adriana') {
+      return heroLikesCount;
+    }
+    return fashionLikesMap[channel.id] ?? Number(channel.likes || 0);
+  };
+
+  const handleToggleSyncedLiveChannelLike = (
+    channel: {
+      id: string;
+      username?: string;
+      name?: string;
+      avatar?: string;
+      categoryLabel?: string;
+      title?: string;
+      likes?: number;
+    },
+    e?: React.MouseEvent
+  ) => {
+    if (channel.id === 'live-adriana') {
+      const nextLiked = !isHeroLiked;
+      const nextCount = nextLiked ? heroLikesCount + 1 : Math.max(0, heroLikesCount - 1);
+      setIsHeroLiked(nextLiked);
+      setHeroLikesCount(nextCount);
+      setFashionLikedChannelsMap((prev) => {
+        const updated = { ...prev, [channel.id]: nextLiked };
+        try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
+        return updated;
+      });
+      setFashionLikesMap((prev) => {
+        const updated = { ...prev, [channel.id]: nextCount };
+        try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
+        return updated;
+      });
+      try {
+        localStorage.setItem('coll_hero_video_liked', String(nextLiked));
+        localStorage.setItem('ff_hero_live_likes_count', String(nextCount));
+      } catch (_) {}
+      syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
+      void upsertSyncedCastingVotes([buildLiveChannelVoteEntry(channel, nextCount)]);
+      setSyncedVotesRevision((r) => r + 1);
+      if (nextLiked && e) {
+        window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
+          detail: { emoji: '❤️', icon: '❤️', pureEmoji: true, x: e.clientX, y: e.clientY }
+        }));
+      }
+      return;
+    }
+
+    const currentLiked = Boolean(fashionLikedChannelsMap[channel.id]);
+    const nextLiked = !currentLiked;
+    const syncedEntries = readSyncedCastingVotes();
+    const existingEntry = syncedEntries.find((item) => item.id === `live-${channel.id}`);
+    const creatorSynced = getAccumulatedLikesForUser(
+      { username: channel.username, name: channel.name },
+      syncedEntries
+    );
+    const baseCount = existingEntry
+      ? existingEntry.votesObtained
+      : creatorSynced.totalLikes > 0
+        ? (fashionLikesMap[channel.id] ?? 0)
+        : (fashionLikesMap[channel.id] ?? Number(channel.likes || 0));
+    const nextLikesCount = Math.max(0, baseCount + (nextLiked ? 1 : -1));
+
+    setFashionLikedChannelsMap((prev) => {
+      const updated = { ...prev, [channel.id]: nextLiked };
+      try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
+      return updated;
+    });
+    setFashionLikesMap((prev) => {
+      const updated = { ...prev, [channel.id]: nextLikesCount };
+      try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
+      return updated;
+    });
+    syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
+    void upsertSyncedCastingVotes([buildLiveChannelVoteEntry(channel, nextLikesCount)]);
+    setSyncedVotesRevision((r) => r + 1);
+    if (nextLiked && e) {
+      window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
+        detail: { emoji: '❤️', icon: '❤️', pureEmoji: true, x: e.clientX, y: e.clientY }
+      }));
+    }
+  };
+
+  // Synchronize Canales en vivo votes with Registro de Votos, Sponsor Afiliación & Reglas de Likes
   useEffect(() => {
     try {
       localStorage.setItem('ff_hero_live_likes_count', String(heroLikesCount));
     } catch (_) {}
-    upsertSyncedCastingVotes([buildLiveChannelVoteEntry(activeHeroChannelRef.current, heroLikesCount)]);
+    const heroTarget = activeHeroChannelRef.current?.id === 'live-adriana'
+      ? activeHeroChannelRef.current
+      : {
+          id: 'live-adriana',
+          username: 'adrianalima',
+          name: 'Adriana Lima',
+          avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+          categoryLabel: 'Canal Todos en Directo',
+          title: "🌟 Pasarela Internacional Victoria's Secret & Alta Costura 2026",
+          likes: heroLikesCount
+        };
+    upsertSyncedCastingVotes([buildLiveChannelVoteEntry(heroTarget, heroLikesCount)]);
+    setSyncedVotesRevision((r) => r + 1);
   }, [heroLikesCount]);
 
   useEffect(() => {
     const applySyncedLiveEntries = (entries: SyncedCastingVoteEntry[]) => {
-      if (!Array.isArray(entries) || entries.length === 0) return;
-      const heroId = activeHeroChannelRef.current?.id || 'live-adriana';
+      if (!Array.isArray(entries) || entries.length === 0) {
+        setSyncedVotesRevision((r) => r + 1);
+        return;
+      }
+      const heroId = 'live-adriana';
       for (const item of entries) {
         if (item.source !== 'live' || !item.id.startsWith('live-')) continue;
         const chId = item.id.slice('live-'.length);
@@ -8880,18 +8998,29 @@ export default function CastingLiveSection({
           });
         }
       }
+      setSyncedVotesRevision((r) => r + 1);
     };
 
     fetchSyncedCastingVotesFromServer().then(applySyncedLiveEntries).catch(() => {});
 
     const onSyncEvent = (ev: Event) => {
       const detail = (ev as CustomEvent).detail;
-      if (Array.isArray(detail)) applySyncedLiveEntries(detail);
+      if (Array.isArray(detail)) {
+        applySyncedLiveEntries(detail);
+      } else {
+        setSyncedVotesRevision((r) => r + 1);
+      }
+    };
+    const onVotesRefresh = () => {
+      setSyncedVotesRevision((r) => r + 1);
     };
     const onStorage = (ev: StorageEvent) => {
       if (ev.key === 'ff_hero_live_likes_count' && ev.newValue) {
         const parsed = Number(ev.newValue);
         if (Number.isFinite(parsed) && parsed >= 0) setHeroLikesCount(parsed);
+      }
+      if (ev.key === 'coll_hero_video_liked' && ev.newValue !== null) {
+        setIsHeroLiked(ev.newValue === 'true');
       }
       if (ev.key === 'ff_live_channels_likes_map' && ev.newValue) {
         try {
@@ -8899,11 +9028,18 @@ export default function CastingLiveSection({
           if (parsed && typeof parsed === 'object') setFashionLikesMap(parsed);
         } catch (_) {}
       }
+      setSyncedVotesRevision((r) => r + 1);
     };
     window.addEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+    window.addEventListener('ranking_likes_updated', onVotesRefresh);
+    window.addEventListener('saved_videos_updated', onVotesRefresh);
+    window.addEventListener('coll_casting_live_videos_updated', onVotesRefresh);
     window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener(CASTING_VOTES_SYNC_EVENT, onSyncEvent);
+      window.removeEventListener('ranking_likes_updated', onVotesRefresh);
+      window.removeEventListener('saved_videos_updated', onVotesRefresh);
+      window.removeEventListener('coll_casting_live_videos_updated', onVotesRefresh);
       window.removeEventListener('storage', onStorage);
     };
   }, []);
@@ -28614,7 +28750,7 @@ try {
         category: 'haute_couture',
         categoryLabel: 'Haute Couture',
         viewers: 3420,
-        likes: 28400,
+        likes: 1200,
         videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-fashion-woman-with-silver-glitter-makeup-40483-large.mp4',
         tags: ['#HauteCouture', '#VictoriaSecret', '#AltaCostura'],
         isVerified: true
@@ -30201,24 +30337,10 @@ try {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      const nextLiked = !isHeroLiked;
-                      const nextCount = nextLiked ? heroLikesCount + 1 : Math.max(1200, heroLikesCount - 1);
-                      setIsHeroLiked(nextLiked);
-                      setHeroLikesCount(nextCount);
-                      try {
-                        localStorage.setItem('coll_hero_video_liked', String(nextLiked));
-                        localStorage.setItem('ff_hero_live_likes_count', String(nextCount));
-                      } catch (_) {}
-                      syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
-                      upsertSyncedCastingVotes([buildLiveChannelVoteEntry(heroChannel, nextCount)]);
-                      if (nextLiked) {
-                        window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
-                          detail: { emoji: '❤️', icon: '❤️', pureEmoji: true, x: e.clientX, y: e.clientY }
-                        }));
-                      }
+                      handleToggleSyncedLiveChannelLike(heroChannel, e);
                     }}
                     className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full backdrop-blur-md border border-white/20 flex items-center justify-center shadow-xl transition-all duration-200 cursor-pointer active:scale-90 ${
-                      isHeroLiked 
+                      (heroChannel.id === 'live-adriana' ? isHeroLiked : Boolean(fashionLikedChannelsMap[heroChannel.id]))
                         ? 'bg-rose-600/80 hover:bg-rose-600 text-white border-rose-400' 
                         : 'bg-black/50 hover:bg-black/70 hover:scale-105 text-white'
                     }`}
@@ -30226,12 +30348,12 @@ try {
                   >
                     <Heart
                       className={`w-6 h-6 stroke-[2.2] transition-colors ${
-                        isHeroLiked ? 'fill-white text-white' : 'text-white'
+                        (heroChannel.id === 'live-adriana' ? isHeroLiked : Boolean(fashionLikedChannelsMap[heroChannel.id])) ? 'fill-white text-white' : 'text-white'
                       }`}
                     />
                   </button>
-                  <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans">
-                    {isHeroLiked ? (heroLikesCount >= 1000 ? `${(heroLikesCount/1000).toFixed(1)}K` : heroLikesCount) : '1.2K'}
+                  <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans tabular-nums">
+                    {getSyncedDisplayLikesForChannel(heroChannel).toLocaleString('es-ES')}
                   </span>
                 </div>
 
@@ -30814,8 +30936,10 @@ try {
             >
               {filteredLiveChannels.map((channel, idx) => {
                 const isVolHovered = hoveredFashionVolumeId === channel.id;
-                const isLiked = Boolean(fashionLikedChannelsMap[channel.id]);
-                const likesCount = fashionLikesMap[channel.id] ?? channel.likes;
+                const isLiked = channel.id === 'live-adriana'
+                  ? isHeroLiked
+                  : Boolean(fashionLikedChannelsMap[channel.id]);
+                const likesCount = getSyncedDisplayLikesForChannel(channel);
                 const isSaved = Boolean(fashionSavedMap[channel.id]);
                 const isCommentsOpen = fashionCommentsOpenId === channel.id;
                 const comments = fashionCommentsMap[channel.id] || [
@@ -30984,21 +31108,9 @@ try {
                           {/* Botón Me Gusta / Corazón */}
                           <button
                             type="button"
-                            onClick={() => {
-                              const nextLiked = !isLiked;
-                              const nextLikesCount = Math.max(0, (fashionLikesMap[channel.id] ?? channel.likes) + (nextLiked ? 1 : -1));
-                              setFashionLikedChannelsMap(prev => {
-                                const updated = { ...prev, [channel.id]: nextLiked };
-                                try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
-                                return updated;
-                              });
-                              setFashionLikesMap(prev => {
-                                const updated = { ...prev, [channel.id]: nextLikesCount };
-                                try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
-                                return updated;
-                              });
-                              syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
-                              upsertSyncedCastingVotes([buildLiveChannelVoteEntry(channel, nextLikesCount)]);
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleSyncedLiveChannelLike(channel, e);
                             }}
                             className="flex flex-col items-center gap-0.5 group/like cursor-pointer transition active:scale-90"
                           >
@@ -31009,8 +31121,8 @@ try {
                             }`}>
                               <Heart className={`w-5 h-5 ${isLiked ? 'fill-current text-white' : 'text-white'}`} />
                             </div>
-                            <span className="text-[10px] font-black text-white drop-shadow-md">
-                              {(likesCount / 1000).toFixed(1)}k
+                            <span className="text-[10px] font-black text-white drop-shadow-md tabular-nums">
+                              {likesCount.toLocaleString('es-ES')}
                             </span>
                           </button>
 
@@ -31321,8 +31433,10 @@ try {
           const isExpandedUserCam = Boolean(
             expandedChannel.isUserStream && (isUserRetransmitting || isUserLiveStreamingWithCamera) && userLiveMediaStream
           );
-          const isExpandedLiked = Boolean(fashionLikedChannelsMap[expandedChannel.id]);
-          const expandedLikesCount = fashionLikesMap[expandedChannel.id] ?? expandedChannel.likes;
+          const isExpandedLiked = expandedChannel.id === 'live-adriana'
+            ? isHeroLiked
+            : Boolean(fashionLikedChannelsMap[expandedChannel.id]);
+          const expandedLikesCount = getSyncedDisplayLikesForChannel(expandedChannel);
 
           const handleStepChannel = (dir: -1 | 1) => {
             if (navigableList.length <= 1) return;
@@ -31598,10 +31712,7 @@ try {
                     const isExpandedFollowed = Boolean(
                       expandedFollowedChannelsMap[expandedChannel.id] ?? (expandedChannel.id === heroChannel.id ? isHeroFollowed : false)
                     );
-                    const formattedExpandedLikes =
-                      expandedLikesCount >= 1000
-                        ? `${(expandedLikesCount / 1000).toFixed(1)}K`
-                        : String(expandedLikesCount);
+                    const formattedExpandedLikes = expandedLikesCount.toLocaleString('es-ES');
 
                     return (
                       <div
@@ -31728,25 +31839,7 @@ try {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const nextLiked = !isExpandedLiked;
-                              const nextLikesCount = Math.max(0, (fashionLikesMap[expandedChannel.id] ?? expandedChannel.likes) + (nextLiked ? 1 : -1));
-                              setFashionLikedChannelsMap(prev => {
-                                const updated = { ...prev, [expandedChannel.id]: nextLiked };
-                                try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
-                                return updated;
-                              });
-                              setFashionLikesMap(prev => {
-                                const updated = { ...prev, [expandedChannel.id]: nextLikesCount };
-                                try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
-                                return updated;
-                              });
-                              syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
-                              upsertSyncedCastingVotes([buildLiveChannelVoteEntry(expandedChannel, nextLikesCount)]);
-                              if (nextLiked) {
-                                window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
-                                  detail: { emoji: '❤️', icon: '❤️', pureEmoji: true, x: e.clientX, y: e.clientY }
-                                }));
-                              }
+                              handleToggleSyncedLiveChannelLike(expandedChannel, e);
                             }}
                             className={`custom-bg w-11 h-11 sm:w-12 sm:h-12 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xl transition-all duration-200 cursor-pointer active:scale-90 ${
                               isExpandedLiked
@@ -31761,7 +31854,7 @@ try {
                               }`}
                             />
                           </button>
-                          <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans">
+                          <span className="text-[11px] sm:text-xs font-black text-white text-center tracking-tight mt-1 drop-shadow-md select-none font-sans tabular-nums">
                             {formattedExpandedLikes}
                           </span>
                         </div>
@@ -32106,29 +32199,16 @@ try {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          const nextLiked = !isExpandedLiked;
-                          const nextLikesCount = Math.max(0, (fashionLikesMap[expandedChannel.id] ?? expandedChannel.likes) + (nextLiked ? 1 : -1));
-                          setFashionLikedChannelsMap(prev => {
-                            const updated = { ...prev, [expandedChannel.id]: nextLiked };
-                            try { localStorage.setItem('ff_live_channels_liked_map', JSON.stringify(updated)); } catch (_) {}
-                            return updated;
-                          });
-                          setFashionLikesMap(prev => {
-                            const updated = { ...prev, [expandedChannel.id]: nextLikesCount };
-                            try { localStorage.setItem('ff_live_channels_likes_map', JSON.stringify(updated)); } catch (_) {}
-                            return updated;
-                          });
-                          syncCastingLiveExtraLikeDelta(nextLiked ? 1 : -1);
-                          upsertSyncedCastingVotes([buildLiveChannelVoteEntry(expandedChannel, nextLikesCount)]);
+                          handleToggleSyncedLiveChannelLike(expandedChannel, e);
                         }}
-                        className={`px-4 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 border transition active:scale-95 cursor-pointer ${
+                        className={`px-4 py-2 rounded-full font-bold text-xs flex items-center gap-1.5 border transition active:scale-95 cursor-pointer tabular-nums ${
                           isExpandedLiked
                             ? 'bg-rose-600 text-white border-rose-400 shadow-lg'
                             : 'bg-white/10 hover:bg-white/20 text-white border-white/25 backdrop-blur-md'
                         }`}
                       >
                         <Heart className={`w-4 h-4 ${isExpandedLiked ? 'fill-white text-white' : ''}`} />
-                        <span>{(expandedLikesCount / 1000).toFixed(1)}k</span>
+                        <span>{expandedLikesCount.toLocaleString('es-ES')}</span>
                       </button>
                     </div>
                   </div>

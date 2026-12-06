@@ -143,7 +143,7 @@ export default function LandingPage({
           >
             <FashionsFinanceLogo
               mode="light"
-              className="w-9 h-9 sm:w-11 sm:h-11 bg-white !border-slate-800/80 shadow-xs group-hover:scale-105 transition-transform shrink-0"
+              className="w-11 h-11 sm:w-[52px] sm:h-[52px] bg-white !border-slate-800/80 shadow-xs group-hover:scale-105 transition-transform shrink-0"
             />
             <div className="leading-none min-w-0">
               <h1 className="font-display font-semibold text-sm sm:text-lg text-slate-950 leading-tight truncate">
@@ -338,47 +338,147 @@ export default function LandingPage({
         </div>
       </section>
 
-      {/* Value Proposition / Features Section */}
-      <section className="py-16 bg-white border-y border-slate-100 px-6">
-        <div className="max-w-6xl mx-auto space-y-12">
-          <div className="text-center space-y-2">
-            <span className="text-[10px] text-indigo-600 font-mono tracking-widest uppercase font-bold">Un Ecosistema Simbiótico</span>
-            <h3 className="text-2xl sm:text-3xl font-display font-semibold text-slate-950">
+      {/* Value Proposition / Features Section — Luxury Gold Edition */}
+      <section className="relative py-20 bg-white border-y border-[#e7d19b]/70 px-6 overflow-hidden">
+
+        <div className="relative z-10 max-w-6xl mx-auto space-y-12">
+          <div className="text-center space-y-3">
+            <div className="flex items-center justify-center gap-3">
+              <span
+                aria-hidden="true"
+                className="h-[1px] w-10 sm:w-14 bg-gradient-to-r from-transparent to-[#c99733]"
+              />
+              <span className="text-[11px] text-[#9b6e1b] font-semibold tracking-[0.22em] uppercase">
+                Un Ecosistema Simbiótico
+              </span>
+              <span
+                aria-hidden="true"
+                className="h-[1px] w-10 sm:w-14 bg-gradient-to-l from-transparent to-[#c99733]"
+              />
+            </div>
+
+            <h3 className="text-3xl sm:text-4xl font-serif font-bold tracking-tight bg-gradient-to-r from-[#734c0e] via-[#b88625] to-[#7a5210] bg-clip-text text-transparent text-balance">
               ¿Por qué Fashion Finances es diferente?
             </h3>
-            <p className="text-sm text-slate-500 max-w-xl mx-auto leading-relaxed">
+
+            <p className="text-sm sm:text-[15px] text-[#6b593a] max-w-xl mx-auto leading-relaxed">
               Unimos inversores creativos con personas influyentes del modelaje mediante contratos digitales de apadrinamiento mutuo.
             </p>
+
+            <div
+              aria-hidden="true"
+              className="h-[1.5px] w-28 mx-auto bg-gradient-to-r from-transparent via-[#cfa042] to-transparent pt-0.5"
+            />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="bg-slate-50 border border-slate-100/70 p-6 rounded-2xl space-y-4 hover:shadow-sm transition">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-                <Users className="w-5 h-5" />
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-7 lg:gap-8">
+            {/* 1. Patrocinio Oficial */}
+            <div className="group relative overflow-hidden bg-gradient-to-br from-[#fffefb] via-[#fffaf0] to-[#f8ebd0]/75 border border-[#dfc079]/90 hover:border-[#c6922d] p-7 rounded-[24px] space-y-4 shadow-[0_14px_34px_-18px_rgba(161,114,24,0.28),inset_0_1px_1px_rgba(255,255,255,0.95)] hover:shadow-[0_20px_42px_-16px_rgba(161,114,24,0.36)] hover:-translate-y-0.5 transition-all duration-200">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-7 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#d4a33d] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-[radial-gradient(circle,_rgba(232,193,104,0.22),_transparent_70%)]"
+              />
+
+              <div className="relative flex items-center justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#f8e5b2] via-[#d7a43a] to-[#986814] flex items-center justify-center text-white shadow-[0_8px_18px_-5px_rgba(154,107,22,0.52),inset_0_1px_1px_rgba(255,255,255,0.65)] ring-1 ring-[#f2d68c]/80">
+                  <Users className="w-5 h-5 stroke-[2]" />
+                </div>
+                <span className="font-serif text-xs font-semibold tracking-[0.2em] text-[#b48324] tabular-nums">
+                  01
+                </span>
               </div>
-              <h4 className="font-display font-semibold text-base text-slate-900">1. Patrocinio Oficial</h4>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Cada inversor elige una modelo activa como su mentora/patrocinadora. El 10% de todos los premios ganados en las mesas financia estratégicamente el crecimiento de su sponsor.
+
+              <div className="space-y-2.5">
+                <h4 className="font-serif font-bold text-lg sm:text-[19px] tracking-tight bg-gradient-to-r from-[#6f480c] via-[#a7761c] to-[#784f0f] bg-clip-text text-transparent">
+                  1. Patrocinio Oficial
+                </h4>
+                <div
+                  aria-hidden="true"
+                  className="h-[1px] w-14 bg-gradient-to-r from-[#cfa042] to-transparent"
+                />
+              </div>
+
+              <p className="text-sm text-[#5c4b2e] leading-relaxed">
+                Cada inversor elige una modelo activa como su mentora/patrocinadora. El{' '}
+                <span className="font-semibold text-[#8c5f12] tabular-nums">10%</span> de todos los premios ganados en las mesas financia estratégicamente el crecimiento de su sponsor.
               </p>
             </div>
 
-            <div className="bg-slate-50 border border-slate-100/70 p-6 rounded-2xl space-y-4 hover:shadow-sm transition">
-              <div className="w-10 h-10 rounded-xl bg-pink-50 border border-pink-100 flex items-center justify-center text-pink-600">
-                <Coins className="w-5 h-5" />
+            {/* 2. Crowdfunding de Propuestas */}
+            <div className="group relative overflow-hidden bg-gradient-to-br from-[#fffefb] via-[#fffaf0] to-[#f8ebd0]/75 border border-[#dfc079]/90 hover:border-[#c6922d] p-7 rounded-[24px] space-y-4 shadow-[0_14px_34px_-18px_rgba(161,114,24,0.28),inset_0_1px_1px_rgba(255,255,255,0.95)] hover:shadow-[0_20px_42px_-16px_rgba(161,114,24,0.36)] hover:-translate-y-0.5 transition-all duration-200">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-7 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#d4a33d] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-[radial-gradient(circle,_rgba(232,193,104,0.22),_transparent_70%)]"
+              />
+
+              <div className="relative flex items-center justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#f8e5b2] via-[#d7a43a] to-[#986814] flex items-center justify-center text-white shadow-[0_8px_18px_-5px_rgba(154,107,22,0.52),inset_0_1px_1px_rgba(255,255,255,0.65)] ring-1 ring-[#f2d68c]/80">
+                  <Coins className="w-5 h-5 stroke-[2]" />
+                </div>
+                <span className="font-serif text-xs font-semibold tracking-[0.2em] text-[#b48324] tabular-nums">
+                  02
+                </span>
               </div>
-              <h4 className="font-display font-semibold text-base text-slate-900">2. Crowdfunding de Propuestas</h4>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Los inversores crean proyectos innovadores sobre moda y lifestyle. Pagan un entry fee para ingresar a las mesas y, al completarse el quórum, se eligen las mejores propuestas por votación.
+
+              <div className="space-y-2.5">
+                <h4 className="font-serif font-bold text-lg sm:text-[19px] tracking-tight bg-gradient-to-r from-[#6f480c] via-[#a7761c] to-[#784f0f] bg-clip-text text-transparent">
+                  2. Crowdfunding de Propuestas
+                </h4>
+                <div
+                  aria-hidden="true"
+                  className="h-[1px] w-14 bg-gradient-to-r from-[#cfa042] to-transparent"
+                />
+              </div>
+
+              <p className="text-sm text-[#5c4b2e] leading-relaxed">
+                Los inversores crean proyectos innovadores sobre moda y lifestyle. Pagan un{' '}
+                <span className="font-semibold text-[#8c5f12]">entry fee</span> para ingresar a las mesas y, al completarse el quórum, se eligen las mejores propuestas por votación.
               </p>
             </div>
 
-            <div className="bg-slate-50 border border-slate-100/70 p-6 rounded-2xl space-y-4 hover:shadow-sm transition">
-              <div className="w-10 h-10 rounded-xl bg-slate-950 flex items-center justify-center text-white">
-                <ShieldCheck className="w-5 h-5" />
+            {/* 3. Transparencia Absoluta */}
+            <div className="group relative overflow-hidden bg-gradient-to-br from-[#fffefb] via-[#fffaf0] to-[#f8ebd0]/75 border border-[#dfc079]/90 hover:border-[#c6922d] p-7 rounded-[24px] space-y-4 shadow-[0_14px_34px_-18px_rgba(161,114,24,0.28),inset_0_1px_1px_rgba(255,255,255,0.95)] hover:shadow-[0_20px_42px_-16px_rgba(161,114,24,0.36)] hover:-translate-y-0.5 transition-all duration-200">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-7 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#d4a33d] to-transparent"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-12 -right-12 w-36 h-36 rounded-full bg-[radial-gradient(circle,_rgba(232,193,104,0.22),_transparent_70%)]"
+              />
+
+              <div className="relative flex items-center justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#f8e5b2] via-[#d7a43a] to-[#986814] flex items-center justify-center text-white shadow-[0_8px_18px_-5px_rgba(154,107,22,0.52),inset_0_1px_1px_rgba(255,255,255,0.65)] ring-1 ring-[#f2d68c]/80">
+                  <ShieldCheck className="w-5 h-5 stroke-[2]" />
+                </div>
+                <span className="font-serif text-xs font-semibold tracking-[0.2em] text-[#b48324] tabular-nums">
+                  03
+                </span>
               </div>
-              <h4 className="font-display font-semibold text-base text-slate-900">3. Transparencia Absoluta</h4>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Sin intermediarios. Los beneficios se distribuyen automáticamente siguiendo reglas matemáticas claras: 80% al creador ganador, 10% a su sponsor de afiliación, y 10% retenido bajo el fondo del sistema.
+
+              <div className="space-y-2.5">
+                <h4 className="font-serif font-bold text-lg sm:text-[19px] tracking-tight bg-gradient-to-r from-[#6f480c] via-[#a7761c] to-[#784f0f] bg-clip-text text-transparent">
+                  3. Transparencia Absoluta
+                </h4>
+                <div
+                  aria-hidden="true"
+                  className="h-[1px] w-14 bg-gradient-to-r from-[#cfa042] to-transparent"
+                />
+              </div>
+
+              <p className="text-sm text-[#5c4b2e] leading-relaxed">
+                Sin intermediarios. Los beneficios se distribuyen automáticamente siguiendo reglas matemáticas claras:{' '}
+                <span className="font-semibold text-[#8c5f12] tabular-nums">80%</span> al creador ganador,{' '}
+                <span className="font-semibold text-[#8c5f12] tabular-nums">10%</span> a su sponsor de afiliación, y{' '}
+                <span className="font-semibold text-[#8c5f12] tabular-nums">10%</span> retenido bajo el fondo del sistema.
               </p>
             </div>
           </div>
