@@ -1531,12 +1531,16 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
     return true;
   }
 
-  // Manual Balance Credit / Adjustment for a specific user
-  const userBalanceMatch = pathname.match(/^\/api\/admin\/users\/([a-zA-Z0-9_-]+)\/balance$/);
+  // Manual Balance Credit / Removal / Adjustment for a specific user
+  const userBalanceMatch = pathname.match(/^\/api\/admin\/users\/([a-zA-Z0-9_.-]+)\/balance$/);
   if (userBalanceMatch && req.method === 'POST') {
-    if (!requirePermission('payments', 'edit', 'añadir o ajustar saldo manualmente a usuarios')) return true;
+    if (!requirePermission('payments', 'edit', 'añadir, eliminar o ajustar saldo manualmente a usuarios')) return true;
 
     const targetUserId = userBalanceMatch[1];
+    if (targetUserId === '.' || targetUserId === '..') {
+      sendJson(res, 400, { error: 'Identificador de usuario no válido.' });
+      return true;
+    }
     const userIndex = db.users.findIndex((u: AdminUserRecord) => u.id === targetUserId);
     if (userIndex === -1) {
       sendJson(res, 404, { error: 'Usuario no encontrado en la base de datos.' });
@@ -1577,10 +1581,14 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
 
     if (operation === 'add') {
       nextBalance = Math.round((previousBalance + roundedAmount) * 100) / 100;
+      if (nextBalance > 100_000_000) {
+        sendJson(res, 400, { error: 'El saldo resultante no puede superar los 100.000.000 €.' });
+        return true;
+      }
     } else if (operation === 'subtract') {
       nextBalance = Math.round((previousBalance - roundedAmount) * 100) / 100;
       if (nextBalance < 0) {
-        sendJson(res, 400, { error: `El saldo resultante no puede ser negativo (saldo actual: ${previousBalance.toFixed(2)} €).` });
+        sendJson(res, 400, { error: `No puedes eliminar más saldo del disponible (saldo actual: ${previousBalance.toFixed(2)} €).` });
         return true;
       }
     } else {
@@ -1594,7 +1602,9 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
         : operation === 'add'
           ? 'Recarga manual de saldo por administración'
           : operation === 'subtract'
-            ? 'Ajuste / deducción manual de saldo por administración'
+            ? nextBalance === 0
+              ? 'Eliminación total de saldo por administración'
+              : 'Eliminación manual de saldo por administración'
             : 'Actualización manual de saldo por administración',
       240
     );
@@ -1641,7 +1651,7 @@ export async function handleAdminApi(req: IncomingMessage, res: ServerResponse, 
       operation === 'add'
         ? 'Recarga Manual de Saldo'
         : operation === 'subtract'
-          ? 'Deducción Manual de Saldo'
+          ? 'Eliminación Manual de Saldo'
           : 'Ajuste Manual de Saldo';
     const signedDeltaLabel = `${delta >= 0 ? '+' : ''}${delta.toFixed(2)}€`;
 

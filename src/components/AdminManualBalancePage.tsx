@@ -18,7 +18,10 @@ import {
   UserCheck,
   ShieldCheck,
   Sparkles,
-  Coins
+  Coins,
+  Trash2,
+  X,
+  ChevronDown
 } from 'lucide-react';
 
 export interface ManualBalanceAdjustmentItem {
@@ -130,6 +133,17 @@ export default function AdminManualBalancePage({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [historySearch, setHistorySearch] = useState<string>('');
 
+  // In-app Delete Balance Modal state
+  const [deleteModalOpen, setDeleteModalOpen] = useState<boolean>(false);
+  const [deleteTargetUserId, setDeleteTargetUserId] = useState<string>('');
+  const [deleteUserSearch, setDeleteUserSearch] = useState<string>('');
+  const [deleteUserListOpen, setDeleteUserListOpen] = useState<boolean>(false);
+  const [deleteMode, setDeleteMode] = useState<'all' | 'partial'>('all');
+  const [deletePartialAmount, setDeletePartialAmount] = useState<string>('');
+  const [deleteReason, setDeleteReason] = useState<string>('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeletingBalance, setIsDeletingBalance] = useState<boolean>(false);
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     const sorted = [...users].sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
@@ -143,10 +157,69 @@ export default function AdminManualBalancePage({
     });
   }, [users, userSearch]);
 
+  const usersWithPositiveBalance = useMemo(() => {
+    return [...users]
+      .filter((u) => Number(u.balance || 0) > 0)
+      .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+  }, [users]);
+
+  const filteredDeleteUsers = useMemo(() => {
+    const q = deleteUserSearch.trim().toLowerCase();
+    if (!q) return usersWithPositiveBalance;
+    return [...users]
+      .filter((u) => {
+        const name = String(u.name || '').toLowerCase();
+        const username = String(u.username || '').toLowerCase();
+        const email = String(u.email || '').toLowerCase();
+        const role = String(u.role || '').toLowerCase();
+        return name.includes(q) || username.includes(q) || email.includes(q) || role.includes(q);
+      })
+      .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0));
+  }, [users, usersWithPositiveBalance, deleteUserSearch]);
+
   const selectedUser = useMemo(() => {
     if (!selectedUserId) return null;
     return users.find((u) => u.id === selectedUserId) || null;
   }, [users, selectedUserId]);
+
+  const deleteTargetUser = useMemo(() => {
+    if (!deleteTargetUserId) return null;
+    return users.find((u) => u.id === deleteTargetUserId) || null;
+  }, [users, deleteTargetUserId]);
+
+  const deleteTargetBalance = useMemo(() => {
+    return Math.round(Number(deleteTargetUser?.balance || 0) * 100) / 100;
+  }, [deleteTargetUser]);
+
+  const parsedDeletePartial = useMemo(() => {
+    const normalized = deletePartialAmount.replace(',', '.').trim();
+    if (!normalized) return NaN;
+    return Math.round(Number(normalized) * 100) / 100;
+  }, [deletePartialAmount]);
+
+  const effectiveDeleteAmount = useMemo(() => {
+    if (!deleteTargetUser) return 0;
+    if (deleteMode === 'all') return deleteTargetBalance;
+    return Number.isFinite(parsedDeletePartial) ? parsedDeletePartial : 0;
+  }, [deleteTargetUser, deleteMode, deleteTargetBalance, parsedDeletePartial]);
+
+  const deletePreviewAfter = useMemo(() => {
+    if (!deleteTargetUser) return null;
+    if (deleteMode === 'all') return 0;
+    if (!Number.isFinite(parsedDeletePartial)) return null;
+    return Math.round((deleteTargetBalance - parsedDeletePartial) * 100) / 100;
+  }, [deleteTargetUser, deleteMode, deleteTargetBalance, parsedDeletePartial]);
+
+  const isDeleteModalValid = useMemo(() => {
+    if (!deleteTargetUser || deleteTargetBalance <= 0) return false;
+    if (deleteMode === 'all') return true;
+    return (
+      Number.isFinite(parsedDeletePartial) &&
+      parsedDeletePartial > 0 &&
+      parsedDeletePartial <= deleteTargetBalance &&
+      parsedDeletePartial <= 10_000_000
+    );
+  }, [deleteTargetUser, deleteTargetBalance, deleteMode, parsedDeletePartial]);
 
   const parsedAmount = useMemo(() => {
     const normalized = amountInput.replace(',', '.').trim();
@@ -194,6 +267,63 @@ export default function AdminManualBalancePage({
     });
   }, [adjustments, historySearch]);
 
+  const openDeleteBalanceModal = (targetUser?: ManualBalanceUserItem | null) => {
+    if (!canEditPayments) return;
+    const fallbackUser =
+      (targetUser && Number(targetUser.balance || 0) > 0 ? targetUser : null) ||
+      (selectedUser && Number(selectedUser.balance || 0) > 0 ? selectedUser : null) ||
+      usersWithPositiveBalance[0] ||
+      null;
+
+    setDeleteTargetUserId(fallbackUser?.id || '');
+    setDeleteUserSearch('');
+    setDeleteUserListOpen(false);
+    setDeleteMode('all');
+    setDeletePartialAmount('');
+    setDeleteReason('');
+    setDeleteError(null);
+    setDeleteModalOpen(true);
+  };
+
+  const handleConfirmDeleteBalance = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTargetUser || !isDeleteModalValid || isDeletingBalance || !canEditPayments) return;
+
+    setDeleteError(null);
+    setIsDeletingBalance(true);
+    try {
+      const wipingAll = deleteMode === 'all' || deletePreviewAfter === 0;
+      const useSetZero = wipingAll && deleteTargetBalance > 10_000_000;
+      const result = await onApplyBalance({
+        userId: deleteTargetUser.id,
+        operation: useSetZero ? 'set' : 'subtract',
+        amount: useSetZero ? 0 : Math.round(effectiveDeleteAmount * 100) / 100,
+        reason:
+          deleteReason.trim() ||
+          (wipingAll
+            ? 'Eliminación total de saldo por administración'
+            : 'Eliminación manual de saldo por administración')
+      });
+
+      if (result.ok) {
+        setSelectedUserId(deleteTargetUser.id);
+        setFeedback({
+          type: 'success',
+          text: wipingAll
+            ? `Saldo eliminado por completo para ${deleteTargetUser.name} (@${deleteTargetUser.username}). Nuevo saldo: ${formatEuro(result.newBalance ?? 0)}.`
+            : `Se eliminaron ${formatEuro(effectiveDeleteAmount)} de la cuenta de ${deleteTargetUser.name} (@${deleteTargetUser.username}). Nuevo saldo: ${formatEuro(result.newBalance ?? deletePreviewAfter ?? 0)}.`
+        });
+        setDeleteModalOpen(false);
+      } else {
+        setDeleteError(result.error || 'No se pudo eliminar el saldo del usuario.');
+      }
+    } catch {
+      setDeleteError('Error de conexión al intentar eliminar el saldo.');
+    } finally {
+      setIsDeletingBalance(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser || !isAmountValid || isSubmitting || !canEditPayments) return;
@@ -209,7 +339,9 @@ export default function AdminManualBalancePage({
           operation === 'add'
             ? 'Recarga manual de saldo por administración'
             : operation === 'subtract'
-              ? 'Deducción manual de saldo por administración'
+              ? previewNewBalance === 0
+                ? 'Eliminación total de saldo por administración'
+                : 'Eliminación manual de saldo por administración'
               : 'Ajuste manual de saldo por administración'
         ),
         reference: reference.trim() || undefined
@@ -251,35 +383,53 @@ export default function AdminManualBalancePage({
               TESORERÍA Y SALDOS • CONTROL ADMINISTRATIVO
             </span>
             <h2 className="text-xl sm:text-2xl font-serif font-black text-slate-900 tracking-tight m-0">
-              Añadir Saldo Manual a Usuarios
+              Añadir y Eliminar Saldo a Usuarios
             </h2>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed m-0">
-              Busca cualquier usuario registrado, selecciona el importe a acreditar o ajustar y registra el movimiento de forma auditable e inmediata.
+              Busca cualquier usuario registrado, añade, descuenta o elimina saldo de su cuenta y registra el movimiento de forma auditable e inmediata.
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={isLoading}
-          className="custom-bg inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-pink-50 text-[#831843] border border-pink-200 text-xs font-black transition cursor-pointer shrink-0 shadow-2xs"
-        >
-          <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-          <span>Actualizar datos</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => openDeleteBalanceModal(selectedUser)}
+            disabled={!canEditPayments || usersWithPositiveBalance.length === 0}
+            className={`custom-bg inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition shadow-2xs ${
+              canEditPayments && usersWithPositiveBalance.length > 0
+                ? 'bg-gradient-to-r from-rose-500 to-rose-600 hover:from-rose-600 hover:to-red-600 text-white border border-rose-600 cursor-pointer shadow-rose-500/20'
+                : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+            }`}
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Eliminar saldo</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            className="custom-bg inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-pink-50 text-[#831843] border border-pink-200 text-xs font-black transition cursor-pointer shrink-0 shadow-2xs"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Actualizar datos</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-2xs">
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono block">
-            Recargado Manualmente
+            Recargado / Eliminado
           </span>
           <strong className="text-lg sm:text-xl font-black font-mono text-emerald-600 block mt-1">
             +{formatEuro(stats.totalCredited)}
           </strong>
-          <span className="text-[11px] text-slate-500">Créditos aplicados por admin</span>
+          <span className="text-[11px] font-mono font-bold text-rose-600 block">
+            Eliminado: -{formatEuro(stats.totalDebited)}
+          </span>
         </div>
 
         <div className="bg-white rounded-2xl border border-pink-100 p-4 shadow-2xs">
@@ -346,18 +496,27 @@ export default function AdminManualBalancePage({
             ) : (
               filteredUsers.map((u) => {
                 const isSelected = u.id === selectedUserId;
+                const userBalance = Number(u.balance || 0);
                 return (
-                  <button
+                  <div
                     key={u.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => {
                       setSelectedUserId(u.id);
                       setFeedback(null);
                     }}
-                    className={`custom-bg w-full flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition cursor-pointer ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedUserId(u.id);
+                        setFeedback(null);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between gap-2.5 p-3 rounded-2xl border text-left transition cursor-pointer ${
                       isSelected
                         ? 'bg-gradient-to-r from-[#FFF0F6] to-[#FCE7F3] border-[#ec4899] shadow-sm ring-2 ring-pink-200/70'
-                        : 'bg-white hover:bg-[#FFF9FB] border-slate-150 hover:border-pink-200'
+                        : 'bg-white hover:bg-[#FFF9FB] border-slate-200/80 hover:border-pink-200'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -386,15 +545,32 @@ export default function AdminManualBalancePage({
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <span className="text-[9.5px] font-bold uppercase text-slate-400 block font-mono">
-                        Saldo
-                      </span>
-                      <strong className="text-xs font-black font-mono text-slate-900">
-                        {formatEuro(Number(u.balance || 0))}
-                      </strong>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right">
+                        <span className="text-[9.5px] font-bold uppercase text-slate-400 block font-mono">
+                          Saldo
+                        </span>
+                        <strong className="text-xs font-black font-mono text-slate-900">
+                          {formatEuro(userBalance)}
+                        </strong>
+                      </div>
+
+                      {canEditPayments && userBalance > 0 && (
+                        <button
+                          type="button"
+                          title={`Eliminar saldo de ${u.name}`}
+                          aria-label={`Eliminar saldo de ${u.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDeleteBalanceModal(u);
+                          }}
+                          className="custom-bg p-2 rounded-xl bg-rose-50 hover:bg-rose-500 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-500 transition cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -406,7 +582,7 @@ export default function AdminManualBalancePage({
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2 m-0">
               <Coins className="w-4 h-4 text-[#db2777]" />
-              <span>2. Configurar Recarga o Ajuste de Saldo</span>
+              <span>2. Configurar Recarga o Eliminación de Saldo</span>
             </h3>
             <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
               <ShieldCheck className="w-3 h-3" />
@@ -418,13 +594,13 @@ export default function AdminManualBalancePage({
             <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <span>
-                Tu rol actual no tiene permisos de edición en <strong>Pagos y Transacciones</strong>. Cambia a Superadministrador o Supervisor Financiero para aplicar saldos manualmente.
+                Tu rol actual no tiene permisos de edición en <strong>Pagos y Transacciones</strong>. Cambia a Superadministrador o Supervisor Financiero para añadir o eliminar saldos manualmente.
               </span>
             </div>
           )}
 
           {!selectedUser ? (
-            <div className="py-14 px-6 rounded-2xl border-2 border-dashed border-pink-200 bg-[#FFF9FB] text-center space-y-2">
+            <div className="py-14 px-6 rounded-2xl border-2 border-dashed border-pink-200 bg-[#FFF9FB] text-center space-y-2.5">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-pink-100 text-[#db2777] flex items-center justify-center">
                 <Wallet className="w-6 h-6" />
               </div>
@@ -432,8 +608,20 @@ export default function AdminManualBalancePage({
                 Selecciona un usuario de la lista de la izquierda
               </p>
               <p className="text-xs text-slate-500 max-w-sm mx-auto m-0">
-                Podrás añadirle saldo en euros al instante, elegir montos rápidos y dejar registrado el motivo de la operación.
+                Podrás añadirle, descontarle o eliminarle saldo en euros al instante y dejar registrado el motivo de la operación.
               </p>
+              {canEditPayments && usersWithPositiveBalance.length > 0 && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => openDeleteBalanceModal(null)}
+                    className="custom-bg inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-500 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-500 text-xs font-black transition cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Eliminar saldo de una cuenta</span>
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
@@ -459,13 +647,26 @@ export default function AdminManualBalancePage({
                     </p>
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-black uppercase text-[#be185d] font-mono block">
-                    Saldo Actual
-                  </span>
-                  <strong className="text-lg font-black font-mono text-slate-900">
-                    {formatEuro(Number(selectedUser.balance || 0))}
-                  </strong>
+                <div className="flex items-center gap-3">
+                  <div className="text-right">
+                    <span className="text-[10px] font-black uppercase text-[#be185d] font-mono block">
+                      Saldo Actual
+                    </span>
+                    <strong className="text-lg font-black font-mono text-slate-900">
+                      {formatEuro(Number(selectedUser.balance || 0))}
+                    </strong>
+                  </div>
+
+                  {canEditPayments && Number(selectedUser.balance || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openDeleteBalanceModal(selectedUser)}
+                      className="custom-bg inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-500 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-500 text-[11px] font-black transition cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Vaciar (0 €)</span>
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -498,7 +699,7 @@ export default function AdminManualBalancePage({
                     }`}
                   >
                     <MinusCircle className="w-4 h-4 shrink-0" />
-                    <span>Descontar</span>
+                    <span>Eliminar Saldo</span>
                   </button>
 
                   <button
@@ -531,7 +732,9 @@ export default function AdminManualBalancePage({
                         onClick={() => setAmountInput(String(preset))}
                         className={`custom-bg px-3 py-1.5 rounded-xl text-xs font-black font-mono border transition cursor-pointer ${
                           isActive
-                            ? 'bg-gradient-to-r from-[#ec4899] to-[#db2777] text-white border-[#db2777] shadow-xs'
+                            ? operation === 'subtract'
+                              ? 'bg-gradient-to-r from-rose-500 to-rose-600 text-white border-rose-600 shadow-xs'
+                              : 'bg-gradient-to-r from-[#ec4899] to-[#db2777] text-white border-[#db2777] shadow-xs'
                             : 'bg-[#FFF9FB] text-[#831843] border-pink-200 hover:bg-pink-100/70'
                         }`}
                       >
@@ -540,6 +743,16 @@ export default function AdminManualBalancePage({
                       </button>
                     );
                   })}
+
+                  {operation === 'subtract' && Number(selectedUser.balance || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAmountInput(String(Math.round(Number(selectedUser.balance || 0) * 100) / 100))}
+                      className="custom-bg px-3 py-1.5 rounded-xl text-xs font-black font-mono border bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-500 hover:text-white transition cursor-pointer"
+                    >
+                      Todo ({formatEuro(Number(selectedUser.balance || 0))})
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -592,7 +805,7 @@ export default function AdminManualBalancePage({
                   maxLength={240}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="Ej. Ingreso verificado manualmente, bono promocional o ajuste de wallet"
+                  placeholder="Ej. Ingreso verificado, devolución, corrección o eliminación de saldo"
                   className="w-full px-4 py-2.5 rounded-xl bg-[#FFF9FB] border border-pink-200 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#ec4899] focus:ring-2 focus:ring-pink-100"
                 />
               </div>
@@ -618,7 +831,9 @@ export default function AdminManualBalancePage({
                     className={`text-lg font-black font-mono ${
                       previewNewBalance !== null && previewNewBalance < 0
                         ? 'text-rose-600'
-                        : 'text-emerald-600'
+                        : operation === 'subtract'
+                          ? 'text-rose-600'
+                          : 'text-emerald-600'
                     }`}
                   >
                     {previewNewBalance !== null ? formatEuro(previewNewBalance) : '---'}
@@ -650,26 +865,41 @@ export default function AdminManualBalancePage({
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={!canEditPayments || !isAmountValid || isSubmitting}
-                className={`custom-bg w-full py-3.5 px-6 rounded-2xl font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-md ${
-                  canEditPayments && isAmountValid && !isSubmitting
-                    ? 'bg-gradient-to-r from-[#ec4899] via-[#db2777] to-[#be185d] text-white hover:brightness-105 active:scale-[0.99] cursor-pointer shadow-pink-500/25'
-                    : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
-                }`}
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {isSubmitting
-                    ? 'Aplicando saldo...'
-                    : operation === 'add'
-                      ? `Añadir ${Number.isFinite(parsedAmount) ? formatEuro(parsedAmount) : ''} a ${selectedUser.name}`
-                      : operation === 'subtract'
-                        ? `Descontar ${Number.isFinite(parsedAmount) ? formatEuro(parsedAmount) : ''} a ${selectedUser.name}`
-                        : `Fijar saldo en ${Number.isFinite(parsedAmount) ? formatEuro(parsedAmount) : ''}`}
-                </span>
-              </button>
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="submit"
+                  disabled={!canEditPayments || !isAmountValid || isSubmitting}
+                  className={`custom-bg flex-1 py-3.5 px-6 rounded-2xl font-black text-xs sm:text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition shadow-md ${
+                    canEditPayments && isAmountValid && !isSubmitting
+                      ? operation === 'subtract'
+                        ? 'bg-gradient-to-r from-rose-500 via-rose-600 to-red-600 text-white hover:brightness-105 active:scale-[0.99] cursor-pointer shadow-rose-500/25'
+                        : 'bg-gradient-to-r from-[#ec4899] via-[#db2777] to-[#be185d] text-white hover:brightness-105 active:scale-[0.99] cursor-pointer shadow-pink-500/25'
+                      : 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                  }`}
+                >
+                  {operation === 'subtract' ? <Trash2 className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
+                  <span>
+                    {isSubmitting
+                      ? 'Aplicando cambio...'
+                      : operation === 'add'
+                        ? `Añadir ${Number.isFinite(parsedAmount) ? formatEuro(parsedAmount) : ''} a ${selectedUser.name}`
+                        : operation === 'subtract'
+                          ? `Eliminar ${Number.isFinite(parsedAmount) ? formatEuro(parsedAmount) : ''} de ${selectedUser.name}`
+                          : `Fijar saldo en ${Number.isFinite(parsedAmount) ? formatEuro(parsedAmount) : ''}`}
+                  </span>
+                </button>
+
+                {canEditPayments && Number(selectedUser.balance || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => openDeleteBalanceModal(selectedUser)}
+                    className="custom-bg py-3.5 px-4 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-500 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 transition cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Eliminar todo</span>
+                  </button>
+                )}
+              </div>
             </form>
           )}
         </div>
@@ -681,7 +911,7 @@ export default function AdminManualBalancePage({
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-[#db2777]" />
             <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider m-0">
-              Historial de Recargas y Ajustes Manuales ({filteredHistory.length})
+              Historial de Recargas y Eliminaciones de Saldo ({filteredHistory.length})
             </h3>
           </div>
 
@@ -699,7 +929,7 @@ export default function AdminManualBalancePage({
 
         {filteredHistory.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-pink-100 rounded-2xl">
-            Todavía no se han registrado recargas o ajustes manuales de saldo.
+            Todavía no se han registrado recargas, eliminaciones o ajustes manuales de saldo.
           </div>
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-pink-100">
@@ -738,7 +968,7 @@ export default function AdminManualBalancePage({
                         {item.operation === 'add'
                           ? 'Añadido'
                           : item.operation === 'subtract'
-                            ? 'Descontado'
+                            ? 'Eliminado'
                             : 'Fijado'}
                       </span>
                     </td>
@@ -770,6 +1000,367 @@ export default function AdminManualBalancePage({
           </div>
         )}
       </div>
+
+      {/* In-App Confirmation Modal: Eliminar Saldo */}
+      {deleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-balance-modal-title"
+          onClick={() => {
+            if (!isDeletingBalance) setDeleteModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-3xl border border-rose-200 shadow-2xl text-left animate-fade-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="bg-gradient-to-r from-rose-50 via-[#FFF5F9] to-white px-6 py-4 border-b border-rose-100 flex items-center justify-between gap-3 sticky top-0 z-10">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-red-600 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3
+                    id="delete-balance-modal-title"
+                    className="text-base font-black text-slate-900 m-0"
+                  >
+                    Eliminar Saldo de Cuenta
+                  </h3>
+                  <p className="text-[11px] text-slate-500 m-0">
+                    Acción inmediata con registro automático en auditoría financiera.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingBalance}
+                onClick={() => setDeleteModalOpen(false)}
+                aria-label="Cerrar"
+                className="custom-bg p-2 rounded-xl bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDeleteBalance} className="p-6 space-y-4">
+              {/* Searchable Target User Picker */}
+              <div className="space-y-2">
+                <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 block">
+                  Cuenta de usuario *
+                </label>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={deleteUserSearch}
+                    onFocus={() => setDeleteUserListOpen(true)}
+                    onChange={(e) => {
+                      setDeleteUserSearch(e.target.value);
+                      setDeleteUserListOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const firstMatch = filteredDeleteUsers.find((u) => Number(u.balance || 0) > 0);
+                        if (firstMatch) {
+                          setDeleteTargetUserId(firstMatch.id);
+                          setDeleteUserSearch('');
+                          setDeleteUserListOpen(false);
+                          setDeletePartialAmount('');
+                          setDeleteError(null);
+                        }
+                      }
+                    }}
+                    placeholder="Escribe el nombre, @usuario o email..."
+                    className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-[#FFF9FB] border border-pink-200 text-xs font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-400 focus:ring-2 focus:ring-rose-100 transition"
+                  />
+                  {deleteUserSearch ? (
+                    <button
+                      type="button"
+                      aria-label="Limpiar búsqueda"
+                      onClick={() => setDeleteUserSearch('')}
+                      className="custom-bg absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg bg-transparent hover:bg-rose-50 text-slate-400 hover:text-rose-600 border-0 transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="Mostrar lista de usuarios"
+                      onClick={() => setDeleteUserListOpen((prev) => !prev)}
+                      className="custom-bg absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg bg-transparent hover:bg-rose-50 text-slate-400 hover:text-rose-600 border-0 transition cursor-pointer"
+                    >
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${deleteUserListOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {/* Live Filtered Results Dropdown */}
+                {(deleteUserListOpen || deleteUserSearch.trim().length > 0) && (
+                  <div className="max-h-44 overflow-y-auto rounded-2xl border border-pink-200 bg-white divide-y divide-pink-50 shadow-sm">
+                    {filteredDeleteUsers.length === 0 ? (
+                      <div className="py-5 px-4 text-center text-xs text-slate-400">
+                        No se encontraron usuarios con ese nombre.
+                      </div>
+                    ) : (
+                      filteredDeleteUsers.map((u) => {
+                        const bal = Number(u.balance || 0);
+                        const hasFunds = bal > 0;
+                        const isPicked = u.id === deleteTargetUserId;
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            disabled={!hasFunds}
+                            onClick={() => {
+                              if (!hasFunds) return;
+                              setDeleteTargetUserId(u.id);
+                              setDeleteUserSearch('');
+                              setDeleteUserListOpen(false);
+                              setDeletePartialAmount('');
+                              setDeleteError(null);
+                            }}
+                            className={`custom-bg w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition ${
+                              !hasFunds
+                                ? 'bg-slate-50/70 opacity-60 cursor-not-allowed'
+                                : isPicked
+                                  ? 'bg-[#FFF0F6] cursor-pointer'
+                                  : 'bg-white hover:bg-[#FFF9FB] cursor-pointer'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {u.avatar ? (
+                                <img
+                                  src={u.avatar}
+                                  alt={u.name}
+                                  referrerPolicy="no-referrer"
+                                  className="w-8 h-8 rounded-full object-cover border border-pink-200 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#ec4899] to-[#be185d] text-white flex items-center justify-center text-[10px] font-black shrink-0">
+                                  {(u.name || u.username || 'U').substring(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-slate-900 truncate">{u.name}</span>
+                                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-pink-50 text-[#be185d] border border-pink-200/70 shrink-0">
+                                    {getRoleLabel(u.role)}
+                                  </span>
+                                </div>
+                                <span className="text-[10.5px] text-slate-500 font-mono block truncate">
+                                  @{u.username}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`text-xs font-black font-mono shrink-0 ${
+                                hasFunds ? 'text-slate-900' : 'text-slate-400'
+                              }`}
+                            >
+                              {hasFunds ? formatEuro(bal) : 'Sin saldo'}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+
+                {/* Currently Selected User Pill */}
+                {deleteTargetUser && (
+                  <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#FFF5F9] border border-pink-200/90">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {deleteTargetUser.avatar ? (
+                        <img
+                          src={deleteTargetUser.avatar}
+                          alt={deleteTargetUser.name}
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 rounded-full object-cover border border-pink-300 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-[#ec4899] to-[#be185d] text-white flex items-center justify-center text-[10px] font-black shrink-0">
+                          {(deleteTargetUser.name || 'U').substring(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <span className="text-xs font-black text-slate-900 block truncate">
+                          {deleteTargetUser.name}
+                        </span>
+                        <span className="text-[10.5px] font-mono text-slate-500 block truncate">
+                          @{deleteTargetUser.username}
+                        </span>
+                      </div>
+                    </div>
+                    <strong className="text-xs font-black font-mono text-[#be185d] shrink-0">
+                      {formatEuro(deleteTargetBalance)}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              {deleteTargetUser && (
+                <>
+                  {/* Mode Selector */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteMode('all');
+                        setDeleteError(null);
+                      }}
+                      className={`custom-bg py-2.5 px-3 rounded-xl text-xs font-black border transition cursor-pointer ${
+                        deleteMode === 'all'
+                          ? 'bg-gradient-to-r from-rose-500 to-red-600 text-white border-rose-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
+                      }`}
+                    >
+                      Eliminar todo (0,00 €)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteMode('partial');
+                        setDeleteError(null);
+                      }}
+                      className={`custom-bg py-2.5 px-3 rounded-xl text-xs font-black border transition cursor-pointer ${
+                        deleteMode === 'partial'
+                          ? 'bg-gradient-to-r from-rose-500 to-red-600 text-white border-rose-600 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300'
+                      }`}
+                    >
+                      Importe específico
+                    </button>
+                  </div>
+
+                  {deleteMode === 'partial' && (
+                    <div className="space-y-2">
+                      <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 block">
+                        Importe a eliminar (€) *
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max={Math.min(deleteTargetBalance, 10_000_000)}
+                          required
+                          value={deletePartialAmount}
+                          onChange={(e) => {
+                            setDeletePartialAmount(e.target.value);
+                            setDeleteError(null);
+                          }}
+                          placeholder={`Máx. ${deleteTargetBalance.toFixed(2)}`}
+                          className="w-full px-4 py-2.5 pr-10 rounded-xl bg-[#FFF9FB] border border-rose-200 text-sm font-black font-mono text-slate-900 focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-100"
+                        />
+                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm font-black text-rose-600 pointer-events-none">
+                          €
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[0.25, 0.5, 0.75, 1].map((pct) => {
+                          const val = Math.round(deleteTargetBalance * pct * 100) / 100;
+                          if (val <= 0) return null;
+                          return (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => setDeletePartialAmount(String(val))}
+                              className="custom-bg px-2.5 py-1 rounded-lg text-[11px] font-black font-mono bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition cursor-pointer"
+                            >
+                              {Math.round(pct * 100)}% ({formatEuro(val)})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Reason */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 block">
+                      Motivo de la eliminación (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={240}
+                      value={deleteReason}
+                      onChange={(e) => setDeleteReason(e.target.value)}
+                      placeholder="Ej. Corrección de abono, reembolso o regularización de saldo"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFF9FB] border border-pink-200 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-400"
+                    />
+                  </div>
+
+                  {/* Preview */}
+                  <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200/80 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-500 font-mono block">
+                        Saldo Actual
+                      </span>
+                      <strong className="text-sm font-black font-mono text-slate-800">
+                        {formatEuro(deleteTargetBalance)}
+                      </strong>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-rose-500 shrink-0" />
+                    <div className="text-right">
+                      <span className="text-[10px] font-bold uppercase text-rose-600 font-mono block">
+                        Saldo Restante
+                      </span>
+                      <strong className="text-base font-black font-mono text-rose-700">
+                        {deletePreviewAfter !== null && deletePreviewAfter >= 0
+                          ? formatEuro(deletePreviewAfter)
+                          : '---'}
+                      </strong>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {deleteError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={isDeletingBalance}
+                  onClick={() => setDeleteModalOpen(false)}
+                  className="custom-bg px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-black transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={!isDeleteModalValid || isDeletingBalance}
+                  className={`custom-bg inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition shadow-sm ${
+                    isDeleteModalValid && !isDeletingBalance
+                      ? 'bg-gradient-to-r from-rose-500 to-red-600 hover:brightness-105 text-white cursor-pointer'
+                      : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>
+                    {isDeletingBalance
+                      ? 'Eliminando...'
+                      : deleteMode === 'all'
+                        ? `Eliminar ${formatEuro(deleteTargetBalance)}`
+                        : `Eliminar ${Number.isFinite(parsedDeletePartial) ? formatEuro(parsedDeletePartial) : 'saldo'}`}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

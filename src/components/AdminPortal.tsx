@@ -991,8 +991,19 @@ export default function AdminPortal({
         );
       }
 
-      if (json.adjustment) {
+      if (Array.isArray(json.adjustments)) {
+        setManualBalanceHistory(json.adjustments);
+      } else if (json.adjustment) {
         setManualBalanceHistory((prev) => [json.adjustment, ...prev]);
+      }
+
+      if (json.stats && typeof json.stats === 'object') {
+        setManualBalanceStats({
+          totalAdjustments: Number(json.stats.totalAdjustments || 0),
+          totalCredited: Number(json.stats.totalCredited || 0),
+          totalDebited: Number(json.stats.totalDebited || 0)
+        });
+      } else if (json.adjustment) {
         setManualBalanceStats((prev) => ({
           totalAdjustments: prev.totalAdjustments + 1,
           totalCredited:
@@ -2162,7 +2173,7 @@ export default function AdminPortal({
             >
               <div className="flex items-center gap-3 min-w-0">
                 <Wallet className="w-4 h-4 shrink-0" />
-                <span className="whitespace-nowrap truncate">Añadir Saldo Manual</span>
+                <span className="whitespace-nowrap truncate">Añadir y Eliminar Saldo</span>
               </div>
               <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1 ${
                 activeModule === 'manual_balance' ? 'bg-white/20 text-white' : 'bg-emerald-50 text-emerald-700'

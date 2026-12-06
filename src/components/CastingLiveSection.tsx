@@ -12839,80 +12839,152 @@ export default function CastingLiveSection({
     }
   }, [selectedCategoryFilter]);
 
-  const handleOpenUserChannel = (username: string, fullName: string) => {
-    const formattedUsername = username.replace('@', '').toLowerCase().trim();
-    
+  const handleOpenUserChannel = (username: string, fullName: string, fallbackAvatar?: string) => {
+    const formattedUsername = (username || '').replace(/^@/, '').toLowerCase().trim();
+    const baseUsername = formattedUsername.replace(/_[wm]\d+$/i, '');
+    const lowerFullName = (fullName || '').toLowerCase().trim();
+    const normalizeText = (v: string) =>
+      v
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]/g, '');
+    const normTargetUser = normalizeText(baseUsername || formattedUsername);
+    const normTargetName = normalizeText(lowerFullName);
+
     setShowTikTokShop(false);
     setSelectedInvestorStore(null);
     setShowLiveToolsModal(false);
     setShowEffectsModal(false);
     setShowCreatorStudio(false);
+    setViewingTikTokProfileUsername(null);
 
-    // FIRST PRIORITY: If user belongs to accountsQueSigues (all accounts followed from sidebar z.png),
-    // always open the exact TikTok creator profile (renderTikTokProfile) just like victorgraciaweb (image.png)
-    const cleanTarget = formattedUsername.replace(/^@/, '').replace(/_w\d+|_m\d+$/, '');
-    const followedAccount = accountsQueSigues.find(a => {
-      const aUser = a.username.toLowerCase();
-      const aName = a.name.toLowerCase();
-      const aCleanUser = aUser.replace(/_w\d+|_m\d+$/, '');
-      const targetUser = formattedUsername;
-      const targetName = fullName.toLowerCase();
-      
-      return aUser === targetUser ||
-             aName === targetName ||
-             aCleanUser === cleanTarget ||
-             aUser.includes(targetUser) ||
-             targetUser.includes(aUser) ||
-             aName.includes(targetName) ||
-             targetName.includes(aName) ||
-             (cleanTarget && aCleanUser.includes(cleanTarget));
-    });
+    const parseMetricCount = (raw?: string | number, defaultVal = 15000): number => {
+      if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+      const text = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
+      if (!text) return defaultVal;
+      const num = parseFloat(text.replace(',', '.'));
+      if (!Number.isFinite(num)) return defaultVal;
+      if (text.includes('M')) return Math.round(num * 1000000);
+      if (text.includes('K') || text.includes('MIL')) return Math.round(num * 1000);
+      return Math.round(num);
+    };
 
-    if (followedAccount) {
-      setProfileActiveTab('videos');
-      setProfileSelectedChannel('Todos');
-      setFilterOption('recientes');
-      setViewingTikTokProfileUsername(followedAccount.username);
-      return;
-    }
+    if (onGoToModelProfile) {
+      // 1. Match against official models list (by id, username, base username, or full name)
+      const matchedModel = (models || []).find((m) => {
+        const mId = (m.id || '').toLowerCase().trim();
+        const mUser = (m.username || '').replace(/^@/, '').toLowerCase().trim();
+        const mBaseUser = mUser.replace(/_[wm]\d+$/i, '');
+        const mName = (m.name || '').toLowerCase().trim();
+        const normMName = normalizeText(mName);
+        const normMUser = normalizeText(mBaseUser || mUser);
 
-    // Check if user is Victoria's Secret Spain store
-    if (
-      formattedUsername.includes('victoriassecret') || 
-      formattedUsername.includes('uae.properties') || 
-      formattedUsername.includes('victoria') || 
-      fullName.toLowerCase().includes("victoria")
-    ) {
-      setProfileActiveTab('videos');
-      setProfileSelectedChannel('Todos');
-      setFilterOption('recientes');
-      setViewingTikTokProfileUsername(formattedUsername);
-      return;
-    }
-
-    // If an external model not in accountsQueSigues is clicked, navigate to model profile
-    if (onGoToModelProfile && models?.length) {
-      const lowerFullName = fullName.toLowerCase().trim();
-      let matchedModel = models.find(m => 
-        m.id.toLowerCase() === formattedUsername || 
-        m.name.toLowerCase().trim() === formattedUsername || 
-        (lowerFullName && m.name.toLowerCase().trim() === lowerFullName) ||
-        (m.username && m.username.toLowerCase().trim() === formattedUsername)
-      );
+        return (
+          (formattedUsername && (mId === formattedUsername || mUser === formattedUsername)) ||
+          (baseUsername && (mBaseUser === baseUsername || mUser === baseUsername)) ||
+          (lowerFullName && mName === lowerFullName) ||
+          (normTargetName.length >= 4 && normMName === normTargetName) ||
+          (normTargetUser.length >= 4 && (normMUser === normTargetUser || normMName === normTargetUser))
+        );
+      });
 
       if (matchedModel) {
-        onGoToModelProfile(matchedModel.id);
+        onGoToModelProfile(matchedModel.id, matchedModel);
         return;
       }
-    }
 
-    // Redirect if in accounts que sigues
-    const foundInList = accountsQueSigues.some(a => a.username === formattedUsername);
-    if (foundInList) {
-      setProfileActiveTab('videos');
-      setProfileSelectedChannel('Todos');
-      setFilterOption('recientes');
-      setViewingTikTokProfileUsername(formattedUsername);
+      // 2. Match against locally registered accounts (models or investors)
+      try {
+        const regRaw = localStorage.getItem('coll_registered_users');
+        if (regRaw) {
+          const regUsers = JSON.parse(regRaw);
+          if (Array.isArray(regUsers)) {
+            const matchedReg = regUsers.find((u: any) => {
+              if (!u) return false;
+              const uId = String(u.id || '').toLowerCase().trim();
+              const uUser = String(u.username || '').replace(/^@/, '').toLowerCase().trim();
+              const uFull = `${u.name || ''} ${u.lastName || ''}`.trim().toLowerCase();
+              return (
+                (formattedUsername && (uId === formattedUsername || uUser === formattedUsername)) ||
+                (lowerFullName && (uFull === lowerFullName || String(u.name || '').toLowerCase().trim() === lowerFullName))
+              );
+            });
+            if (matchedReg) {
+              const displayName = matchedReg.lastName
+                ? `${matchedReg.name} ${matchedReg.lastName}`.trim()
+                : matchedReg.name || fullName || formattedUsername;
+              const regProfile: ModelProfile = {
+                id: matchedReg.id || formattedUsername,
+                name: displayName,
+                username: matchedReg.username || formattedUsername,
+                avatar: matchedReg.avatar || fallbackAvatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
+                banner: matchedReg.banner,
+                bio: matchedReg.bio || 'Miembro oficial de Fashion Finances.',
+                role: matchedReg.role === 'investor' ? 'investor' : 'model',
+                rating: 5.0,
+                followersCount: 1200,
+                totalLikes: 350,
+                verified: true,
+                gender: matchedReg.gender || 'female',
+              };
+              onGoToModelProfile(regProfile.id, regProfile);
+              return;
+            }
+          }
+        }
+      } catch {}
+
+      // 3. Match against followed accounts (accountsQueSigues / sidebarExtraFollowed) and open their real profile
+      const followedAccount = accountsQueSigues.find((a) => {
+        const aUser = a.username.toLowerCase().trim();
+        const aName = a.name.toLowerCase().trim();
+        const aBaseUser = aUser.replace(/_[wm]\d+$/i, '');
+        return (
+          aUser === formattedUsername ||
+          aName === lowerFullName ||
+          (baseUsername && aBaseUser === baseUsername)
+        );
+      });
+
+      const extraFollowed = sidebarExtraFollowed.find((e) => {
+        const eUser = (e.username || '').replace(/^@/, '').toLowerCase().trim();
+        const eName = (e.name || '').toLowerCase().trim();
+        return eUser === formattedUsername || eName === lowerFullName;
+      });
+
+      const resolvedName = followedAccount?.name || extraFollowed?.name || fullName || formattedUsername || 'Usuario';
+      const resolvedUsername = followedAccount?.username || extraFollowed?.username || formattedUsername || normalizeText(resolvedName);
+      const resolvedAvatar =
+        resolvedUsername === 'victorgraciaweb'
+          ? 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=600'
+          : followedAccount?.avatar ||
+            extraFollowed?.avatar ||
+            fallbackAvatar ||
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+
+      const followedPhotos = Array.isArray((followedAccount as any)?.videos)
+        ? (followedAccount as any).videos.map((v: any) => v?.img).filter(Boolean).slice(0, 6)
+        : [];
+
+      const profileFromFollowed: ModelProfile = {
+        id: `profile-${resolvedUsername}`,
+        name: resolvedName,
+        username: resolvedUsername,
+        avatar: resolvedAvatar,
+        bio:
+          (followedAccount as any)?.bio ||
+          'Creador oficial en Fashion Finances. Descubre mi perfil, proyectos y publicaciones.',
+        role: 'model',
+        rating: 5.0,
+        followersCount: parseMetricCount((followedAccount as any)?.seguidores, 25400),
+        totalLikes: parseMetricCount((followedAccount as any)?.meGusta, 14800),
+        referidosCount: 18,
+        verified: true,
+        photos: followedPhotos.length > 0 ? followedPhotos : [resolvedAvatar],
+      };
+
+      onGoToModelProfile(profileFromFollowed.id, profileFromFollowed);
       return;
     }
 
@@ -27724,882 +27796,7 @@ try {
     );
   };
 
-  const renderTikTokProfile = (profileUsername: string) => {
-    const target = (profileUsername || '').toLowerCase().trim();
-    const targetClean = target.replace(/^@/, '').replace(/_w\d+|_m\d+$/, '');
-    const profile = accountsQueSigues.find(p => {
-      const pUser = p.username.toLowerCase();
-      const pName = p.name.toLowerCase();
-      const pCleanUser = pUser.replace(/_w\d+|_m\d+$/, '');
-      return pUser === target ||
-             pName === target ||
-             pCleanUser === targetClean ||
-             pUser.includes(target) ||
-             target.includes(pUser) ||
-             pName.includes(target) ||
-             target.includes(pName) ||
-             (targetClean && pCleanUser.includes(targetClean));
-    }) || accountsQueSigues[0];
-    const isFollowing = !!isProfileFollowing[profile.username];
-    const isFavorite = !!isProfileFavorite[profile.username];
-    const isBlocked = !!isProfileBlocked[profile.username];
-    const isMuted = !!isProfileMuted[profile.username];
-
-    const triggerToast = (msg: string) => {
-      setProfileToastMessage(msg);
-      setTimeout(() => {
-        setProfileToastMessage(prev => (prev === msg ? null : prev));
-      }, 3500);
-    };
-
-    const handleToggleFollowProfile = () => {
-      const willFollow = !isFollowing;
-      setIsProfileFollowing(prev => ({
-        ...prev,
-        [profile.username]: willFollow
-      }));
-      triggerToast(willFollow ? `¡Ahora sigues a ${profile.name}! (@${profile.username})` : `Has dejado de seguir a ${profile.name}`);
-    };
-
-    // Follower count dynamic calculation
-    const baseFollowers = parseInt(profile.seguidores.replace(/[^0-9]/g, ''), 10) || 150;
-    const isK = profile.seguidores.toUpperCase().includes('K');
-    const isM = profile.seguidores.toUpperCase().includes('M');
-    
-    let followersDisplay = profile.seguidores;
-    if (isFollowing) {
-      if (isK) {
-        followersDisplay = `${baseFollowers + 0.1}K`;
-      } else if (isM) {
-        followersDisplay = `${baseFollowers}M`;
-      } else {
-        followersDisplay = `${baseFollowers + 1}`;
-      }
-    }
-
-    // Available upload channels (matching z.png, strictly excluding Finanzas)
-    const PUBLIC_UPLOAD_CHANNELS = [
-      { id: 'Todos', label: 'Todos 🌍' },
-      { id: 'Fashion', label: 'Fashion ✨' },
-      { id: 'Runway', label: 'Runway 👑' },
-      { id: 'BackStage', label: 'BackStage 🎬' },
-      { id: 'Jewellery', label: 'Jewellery 💎' },
-      { id: 'Casting', label: 'Casting 👠' },
-      { id: 'Fitnes', label: 'Fitnes 💪' },
-      { id: 'Beauty', label: 'Beauty 💄' },
-      { id: 'Influencer', label: 'Influencer 📱' },
-      { id: 'Luxury', label: 'Luxury 🍸' },
-      { id: 'Interview', label: 'Interview 🎙️' },
-    ];
-    const NON_FINANCE_CHANNEL_IDS = [
-      'Fashion', 'Runway', 'BackStage', 'Jewellery', 'Casting', 'Fitnes', 'Beauty', 'Influencer', 'Luxury', 'Interview'
-    ];
-    const normalizeChannelName = (rawCat?: string): string => {
-      if (!rawCat) return 'Fashion';
-      const lower = rawCat.toLowerCase().trim();
-      const map: Record<string, string> = {
-        todos: 'Todos',
-        fashion: 'Fashion',
-        'para-ti': 'Fashion',
-        explorar: 'Fashion',
-        siguiendo: 'Fashion',
-        finanzas: 'Finanzas',
-        runway: 'Runway',
-        modelos: 'Runway',
-        models: 'Runway',
-        backstage: 'BackStage',
-        jewellery: 'Jewellery',
-        investors: 'Jewellery',
-        casting: 'Casting',
-        catwalk: 'Casting',
-        fitnes: 'Fitnes',
-        fitness: 'Fitnes',
-        beauty: 'Beauty',
-        influencer: 'Influencer',
-        luxury: 'Luxury',
-        interview: 'Interview',
-      };
-      return map[lower] || rawCat;
-    };
-
-    const pCleanUser = profile.username.toLowerCase().replace(/^@/, '').replace(/_w\d+|_m\d+$/, '');
-    const pLowerName = profile.name.toLowerCase();
-
-    // Uploaded videos from global videosList belonging to this creator (all public view, excluding Finanzas)
-    const uploadedFeedVideosForUser = videosList
-      .filter((v) => {
-        const vUser = (v.username || '').toLowerCase().replace(/^@/, '').replace(/_w\d+|_m\d+$/, '');
-        const vName = (v.name || '').toLowerCase();
-        const matchesUser =
-          vUser === pCleanUser ||
-          v.username?.toLowerCase() === profile.username.toLowerCase() ||
-          vName === pLowerName ||
-          (pCleanUser && vUser.includes(pCleanUser)) ||
-          (v.uploaderId && v.uploaderId.toLowerCase() === profile.username.toLowerCase());
-        const ch = normalizeChannelName(v.videoCategory || v.category);
-        return matchesUser && ch !== 'Finanzas';
-      })
-      .map((v, idx) => {
-        const ch = normalizeChannelName(v.videoCategory || v.category);
-        const safeCh = ch === 'Todos' ? NON_FINANCE_CHANNEL_IDS[idx % NON_FINANCE_CHANNEL_IDS.length] : ch;
-        return {
-          id: v.id,
-          title: v.description || `Vídeo en ${safeCh}`,
-          views: `${Math.max(120, (v.likes || 40) * 14)}`,
-          img: v.coverUrl || v.poster || v.thumbnailUrl || profile.avatar,
-          videoUrl: v.videoUrl,
-          isPinned: idx === 0,
-          normalizedChannel: safeCh,
-          isPublic: true,
-        };
-      });
-
-    // Combine with creator's profile videos, each assigned a non-Finanzas channel and marked public view
-    const profileMappedVideos = (profile.videos || [])
-      .filter((v: any) => normalizeChannelName(v.videoCategory || v.channel) !== 'Finanzas')
-      .map((v: any, idx: number) => {
-        const rawCat = normalizeChannelName(v.videoCategory || v.channel);
-        const safeCh = rawCat && rawCat !== 'Todos' && NON_FINANCE_CHANNEL_IDS.includes(rawCat)
-          ? rawCat
-          : NON_FINANCE_CHANNEL_IDS[idx % NON_FINANCE_CHANNEL_IDS.length];
-        return {
-          ...v,
-          normalizedChannel: safeCh,
-          isPublic: true,
-        };
-      });
-
-    const sortVideoCollection = (list: any[]) =>
-      [...list].sort((a: any, b: any) => {
-        if (filterOption === 'populares') {
-          const parseV = (v: string) => {
-            if (!v) return 0;
-            const clean = String(v).toLowerCase().replace(/\s+/g, '');
-            if (clean.includes('m') || clean.includes('mill')) return (parseFloat(clean) || 0) * 1000000;
-            if (clean.includes('mil') || clean.includes('k')) return (parseFloat(clean) || 0) * 1000;
-            return parseFloat(clean) || 0;
-          };
-          return parseV(b.views) - parseV(a.views);
-        }
-        if (filterOption === 'antiguos') {
-          return -1;
-        }
-        if (a.isPinned && !b.isPinned) return -1;
-        if (!a.isPinned && b.isPinned) return 1;
-        return 0;
-      });
-
-    // Deduplicate combined non-Finance videos for this user
-    const seenVideoIds = new Set<string>();
-    const combinedUserVideos: any[] = [];
-    for (const item of [...uploadedFeedVideosForUser, ...profileMappedVideos]) {
-      if (!item || !item.id || seenVideoIds.has(item.id)) continue;
-      if (item.normalizedChannel === 'Finanzas') continue;
-      seenVideoIds.add(item.id);
-      combinedUserVideos.push(item);
-    }
-
-    // Sort videos according to filterOption (preserving oldest reverse order for profile videos)
-    const sortedVideos = [...combinedUserVideos].sort((a: any, b: any) => {
-      if (filterOption === 'populares') {
-        const parseV = (v: string) => {
-          if (!v) return 0;
-          const clean = String(v).toLowerCase().replace(/\s+/g, '');
-          if (clean.includes('m') || clean.includes('mill')) return (parseFloat(clean) || 0) * 1000000;
-          if (clean.includes('mil') || clean.includes('k')) return (parseFloat(clean) || 0) * 1000;
-          return parseFloat(clean) || 0;
-        };
-        return parseV(b.views) - parseV(a.views);
-      }
-      if (filterOption === 'antiguos') {
-        const idxA = combinedUserVideos.indexOf(a);
-        const idxB = combinedUserVideos.indexOf(b);
-        return idxB - idxA;
-      }
-      if (a.isPinned && !b.isPinned) return -1;
-      if (!a.isPinned && b.isPinned) return 1;
-      return 0;
-    });
-
-    const userChannelVideos = sortVideoCollection(combinedUserVideos);
-    const filteredUserChannelVideos =
-      profileSelectedChannel === 'Todos'
-        ? userChannelVideos
-        : userChannelVideos.filter((v) => v.normalizedChannel === profileSelectedChannel);
-
-    const handleCopyLink = () => {
-      const url = `https://castinglive.app/@${profile.username}`;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(url).catch(() => {});
-      }
-      setCopiedLinkSuccess(true);
-      triggerToast(`📋 Enlace copiado al portapapeles: ${url}`);
-      setTimeout(() => setCopiedLinkSuccess(false), 2500);
-    };
-
-    const handleOpenMessage = () => {
-      const targetUsername = profile.username;
-      const matchedModel = models.find(m => m.username.toLowerCase() === targetUsername.toLowerCase()) ||
-                           accountsQueSigues.find(p => p.username.toLowerCase() === targetUsername.toLowerCase());
-      const targetId = matchedModel ? ('id' in matchedModel ? matchedModel.id : matchedModel.username) : targetUsername;
-      triggerToast(`💬 Abriendo conversación directa con ${profile.name}...`);
-      if (onOpenChatWithModel) {
-        onOpenChatWithModel(targetId);
-      } else if (onNavigateToTab) {
-        onNavigateToTab('chat');
-      }
-      setViewingTikTokProfileUsername(null);
-    };
-
-    return (
-      <div className="w-full bg-white text-slate-900 select-none animate-fade-in font-sans p-3 sm:p-5 min-h-[750px] pb-36 overflow-y-auto overflow-x-hidden scrollbar-thin scrollbar-thumb-rose-200/50 scrollbar-track-transparent rounded-2xl max-w-full relative" id={`tiktok-profile-${profile.username}`}>
-        
-        {/* Floating Feedback Toast Notification */}
-        {profileToastMessage && (
-          <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 text-white px-5 py-2.5 rounded-full shadow-2xl backdrop-blur-md flex items-center gap-2.5 text-xs font-bold border border-white/20 animate-fade-in">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>{profileToastMessage}</span>
-          </div>
-        )}
-
-        {/* Back Button and Navigation Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-rose-50/60 select-none max-w-full">
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setViewingTikTokProfileUsername(null)}
-              className="flex items-center gap-2 text-xs font-extrabold text-white bg-slate-900 hover:bg-[#fe2c55] px-4.5 py-2.5 rounded-full shadow-md transition-all border-0 cursor-pointer active:scale-95"
-              id="back-to-feed-btn"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0 text-white" />
-              <span>Volver atrás</span>
-            </button>
-
-
-          </div>
-          
-          <div className="flex items-center gap-2">
-            {isBlocked && (
-              <span className="text-[10px] text-red-600 font-extrabold uppercase tracking-widest bg-red-50 border border-red-200 rounded-full px-3 py-1 select-none">
-                CUENTA BLOQUEADA
-              </span>
-            )}
-            {isFavorite && (
-              <span className="text-[10px] text-amber-700 font-extrabold uppercase tracking-widest bg-amber-50 border border-amber-200 rounded-full px-3 py-1 select-none flex items-center gap-1">
-                ⭐ CREADOR FAVORITO
-              </span>
-            )}
-            <span
-              className="text-[10px] text-slate-500 font-extrabold uppercase tracking-widest bg-slate-100 border border-slate-200 rounded-full px-3.5 py-1 select-none"
-              id="perfil-creador-badge-btn"
-            >
-              PERFIL DE CREADOR
-            </span>
-          </div>
-        </div>
-
-        {/* Profile Header Details (Matching image.png) */}
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 md:gap-7 pb-6 border-b border-slate-100 max-w-full">
-          <div className="relative shrink-0">
-            <img 
-              src={profile.avatar} 
-              alt={profile.name} 
-              className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover border-4 border-slate-50 shadow-md bg-neutral-100 cursor-pointer hover:opacity-95 transition"
-              referrerPolicy="no-referrer"
-              onClick={() => openImageLightbox({ src: profile.avatar, alt: profile.name, title: profile.name })}
-              title="Clic para ver foto en grande"
-            />
-            {isFavorite && (
-              <span className="absolute bottom-0 right-0 bg-amber-400 text-slate-900 rounded-full p-1 shadow-md text-xs" title="En lista de favoritos">
-                ⭐
-              </span>
-            )}
-          </div>
-          
-          <div className="flex-1 text-center sm:text-left space-y-3.5 max-w-full min-w-0">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-wrap max-w-full">
-              {/* Username and Name with Badges */}
-              <h1 className="text-lg sm:text-2xl font-black text-slate-800 tracking-tight leading-none flex flex-wrap items-center justify-center sm:justify-start gap-1.5 max-w-full">
-                <span className="truncate">{profile.username}</span>
-                {((profile as any).isVerified || profile.username === 'kyliejenner' || profile.username === 'mariathattil' || profile.username === 'badabun' || profile.username === 'kendalljenner' || profile.username === 'gigihadid' || profile.username === 'bellahadid' || profile.username === 'haileybieber') && (
-                  <span className="text-sky-500 font-extrabold text-xs sm:text-sm select-none" title="Cuenta verificada">✓</span>
-                )}
-                {profile.hasHeart && (
-                  <span className="text-rose-550 text-xs sm:text-sm select-none animate-pulse" title="Creadora destacada">💖</span>
-                )}
-                <span className="font-semibold text-slate-400 text-xs sm:text-sm ml-1.5 whitespace-nowrap truncate max-w-[130px] sm:max-w-xs" title={profile.name}>
-                  | {profile.name}
-                </span>
-              </h1>
-              
-              {/* Primary Profile Action Buttons */}
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1.5 sm:pt-0 max-w-full relative">
-                {/* 1. SEGUIR / SIGUIENDO BUTTON */}
-                {isFollowing ? (
-                  <button 
-                    onClick={handleToggleFollowProfile}
-                    className="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs px-5 py-1.5 rounded-md border border-slate-200 transition active:scale-95 cursor-pointer flex items-center gap-1.5 shrink-0 shadow-xs"
-                    id="btn-following-profile"
-                    title="Clic para dejar de seguir"
-                  >
-                    <span>Siguiendo</span>
-                    <Check className="w-3.5 h-3.5 text-emerald-600 stroke-[3]" />
-                  </button>
-                ) : (
-                  <button 
-                    onClick={handleToggleFollowProfile}
-                    className="bg-[#fe2c55] hover:bg-rose-600 text-white font-black text-xs px-6 py-1.5 rounded-md transition active:scale-95 cursor-pointer shrink-0 shadow-sm"
-                    id="btn-follow-profile"
-                    title="Seguir a esta creadora"
-                  >
-                    Seguir
-                  </button>
-                )}
-
-                {/* 2. MENSAJE BUTTON */}
-                <button 
-                  onClick={handleOpenMessage}
-                  className="bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-xs px-5 py-1.5 rounded-md border border-slate-200 transition active:scale-95 cursor-pointer shrink-0 uppercase tracking-wider flex items-center gap-1.5 shadow-xs"
-                  id="btn-mensaje-creator-profile"
-                  title="Enviar mensaje directo"
-                >
-                  <MessageCircle className="w-3.5 h-3.5 text-slate-600" />
-                  <span>MENSAJE</span>
-                </button>
-              </div>
-            </div>
-            
-            {/* 6. STATS ROW (0 Seguir, 150K Seguidores, 890K Me gusta) */}
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 sm:gap-5 text-sm select-none max-w-full">
-              {/* Seguir / Siguiendo Stat */}
-              <button 
-                onClick={() => setShowStatsInfoModal('following')}
-                className="text-slate-500 font-medium whitespace-nowrap hover:bg-slate-100 px-2 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border-0 bg-transparent"
-                title="Ver cuentas que sigue"
-              >
-                <strong className="text-slate-800 font-extrabold pr-0.5">0</strong> Seguir
-              </button>
-
-              {/* Seguidores Stat */}
-              <button 
-                onClick={() => setShowStatsInfoModal('followers')}
-                className="text-slate-500 font-medium whitespace-nowrap hover:bg-slate-100 px-2 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border-0 bg-transparent"
-                title="Ver seguidores"
-              >
-                <strong className="text-slate-800 font-extrabold pr-0.5">
-                  {followersDisplay}
-                </strong> Seguidores
-              </button>
-
-              {/* Me Gusta Stat */}
-              <button 
-                onClick={() => setShowStatsInfoModal('likes')}
-                className="text-slate-500 font-medium whitespace-nowrap hover:bg-slate-100 px-2 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border-0 bg-transparent"
-                title="Ver detalle de 'Me gusta'"
-              >
-                <strong className="text-slate-800 font-extrabold pr-0.5">{profile.meGusta}</strong> Me gusta
-              </button>
-            </div>
-
-            {/* 7. CUSTOM BIO & OFFICIAL BIO LINK - Sincronizado con ModelFacebookProfile */}
-            {(() => {
-              const syncData = getSynchronizedBioAndWebsite(profile.username, (profile as any).id, profile.bio, (profile as any).website);
-              return (
-                <div className="space-y-1 text-xs text-slate-700 font-medium leading-relaxed max-w-lg">
-                  {syncData.bio.split('\n').map((line: string, idx: number) => (
-                    <p key={idx}>{line}</p>
-                  ))}
-                  <button 
-                    onClick={() => setShowBioLinkModal(true)}
-                    className="text-[#fe2c55] hover:underline font-bold flex items-center gap-1 pt-0.5 cursor-pointer max-w-max border-0 bg-transparent p-0"
-                    id="btn-bio-link"
-                    title="Abrir enlace de la biografía"
-                  >
-                    <Link className="w-3.5 h-3.5 text-[#fe2c55]" />
-                    <span>{syncData.website}</span>
-                  </button>
-                </div>
-              );
-            })()}
-
-          </div>
-        </div>
-
-        {/* 8. TABS ROW: VÍDEOS / SUBIDOS EN CANALES / ME GUSTA & FILTERS: MÁS RECIENTES | MÁS POPULARES | MÁS ANTIGUOS */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 select-none mt-4 pb-0.5 font-sans max-w-full overflow-x-hidden">
-          {/* Main Category Tabs */}
-          <div className="flex flex-wrap items-center gap-5 sm:gap-7 text-sm pt-1.5">
-            <button 
-              onClick={() => setProfileActiveTab('videos')}
-              className={`pb-3 font-extrabold flex items-center gap-1.5 transition text-xs sm:text-sm uppercase tracking-wider relative cursor-pointer border-0 bg-transparent whitespace-nowrap shrink-0 ${
-                profileActiveTab === 'videos' ? 'text-slate-950 font-black' : 'text-slate-400 font-semibold hover:text-slate-600'
-              }`}
-              id="tab-videos-btn"
-            >
-              <Globe className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>Vídeos</span>
-              {profileActiveTab === 'videos' && (
-                <div className="absolute bottom-0 inset-x-0 h-[2px] bg-slate-900 rounded-full" />
-              )}
-            </button>
-
-            <button 
-              onClick={() => setProfileActiveTab('channels')}
-              className={`pb-3 font-extrabold flex items-center gap-1.5 transition text-xs sm:text-sm uppercase tracking-wider relative cursor-pointer border-0 bg-transparent whitespace-nowrap shrink-0 ${
-                profileActiveTab === 'channels' ? 'text-[#fe2c55] font-black' : 'text-slate-500 font-semibold hover:text-[#fe2c55]'
-              }`}
-              id="tab-channels-btn"
-              title="Ver vídeos subidos por este usuario en los canales disponibles (excepto Finanzas)"
-            >
-              <Tv className="w-3.5 h-3.5 text-[#fe2c55] shrink-0" />
-              <span>Subidos en Canales</span>
-              <span className="text-[10px] font-black text-rose-600">({userChannelVideos.length})</span>
-              {profileActiveTab === 'channels' && (
-                <div className="absolute bottom-0 inset-x-0 h-[2px] bg-[#fe2c55] rounded-full" />
-              )}
-            </button>
-            
-            <button 
-              onClick={() => setProfileActiveTab('likes')}
-              className={`pb-3 font-extrabold flex items-center gap-1.5 transition text-xs sm:text-sm uppercase tracking-wider relative cursor-pointer border-0 bg-transparent whitespace-nowrap shrink-0 ${
-                profileActiveTab === 'likes' ? 'text-slate-950 font-black' : 'text-slate-400 font-semibold hover:text-slate-600'
-              }`}
-              id="tab-likes-btn"
-            >
-              <Globe className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-              <span>Me gusta</span>
-              {profileActiveTab === 'likes' && (
-                <div className="absolute bottom-0 inset-x-0 h-[2px] bg-slate-900 rounded-full" />
-              )}
-            </button>
-          </div>
-
-          {/* Video Sorting Filter Selectors (Matching screenshot) */}
-          <div className="flex items-center gap-2 sm:gap-4 text-xs select-none">
-            <button 
-              onClick={() => {
-                setFilterOption('recientes');
-                triggerToast('Mostrando vídeos más recientes');
-              }}
-              className={`transition cursor-pointer border-0 bg-transparent py-1 ${
-                filterOption === 'recientes' 
-                  ? 'text-slate-950 font-black underline underline-offset-4 decoration-2' 
-                  : 'text-slate-400 font-bold hover:text-slate-700'
-              }`}
-              id="filter-recientes-btn"
-            >
-              MÁS RECIENTES
-            </button>
-            <span className="text-slate-300">|</span>
-            <button 
-              onClick={() => {
-                setFilterOption('populares');
-                triggerToast('Ordenando por mayor número de reproducciones');
-              }}
-              className={`transition cursor-pointer border-0 bg-transparent py-1 ${
-                filterOption === 'populares' 
-                  ? 'text-slate-950 font-black underline underline-offset-4 decoration-2' 
-                  : 'text-slate-400 font-bold hover:text-slate-700'
-              }`}
-              id="filter-populares-btn"
-            >
-              MÁS POPULARES
-            </button>
-            <span className="text-slate-300">|</span>
-            <button 
-              onClick={() => {
-                setFilterOption('antiguos');
-                triggerToast('Mostrando vídeos más antiguos primero');
-              }}
-              className={`transition cursor-pointer border-0 bg-transparent py-1 ${
-                filterOption === 'antiguos' 
-                  ? 'text-slate-950 font-black underline underline-offset-4 decoration-2' 
-                  : 'text-slate-400 font-bold hover:text-slate-700'
-              }`}
-              id="filter-antiguos-btn"
-            >
-              MÁS ANTIGUOS
-            </button>
-          </div>
-        </div>
-
-        {/* 9. MAIN CONTENT: VIDEOS GRID, CHANNELS VIEW (NO FINANZAS), OR PUBLIC LIKES PANEL */}
-        {profileActiveTab === 'channels' ? (
-          <div className="pt-5 space-y-5 animate-fade-in">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-pink-100">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-black text-slate-900">
-                  Canales disponibles de @{profile.username}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Vídeos públicos subidos por este usuario en todos los canales (excepto Finanzas) · 🌍 Vista Pública
-                </p>
-              </div>
-              <span className="text-xs font-bold text-rose-600 tabular-nums">
-                {filteredUserChannelVideos.length} {filteredUserChannelVideos.length === 1 ? 'vídeo público' : 'vídeos públicos'}
-              </span>
-            </div>
-
-            {/* 2-Column Channel Buttons Grid matching z.png (excluding Finanzas) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-              {PUBLIC_UPLOAD_CHANNELS.map((ch) => {
-                const count =
-                  ch.id === 'Todos'
-                    ? userChannelVideos.length
-                    : userChannelVideos.filter((v) => v.normalizedChannel === ch.id).length;
-                const isActive = profileSelectedChannel === ch.id;
-                return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    onClick={() => setProfileSelectedChannel(ch.id)}
-                    className={`px-3.5 py-2.5 rounded-2xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-between gap-2 shadow-xs border whitespace-nowrap ${
-                      isActive
-                        ? 'custom-bg bg-[#ff2d85] text-white border-[#ff2d85] shadow-md scale-[1.01]'
-                        : 'custom-bg bg-pink-50/70 hover:bg-pink-100/80 text-slate-800 border-pink-200/80'
-                    }`}
-                    id={`profile-channel-btn-${ch.id.toLowerCase()}`}
-                  >
-                    <span className="truncate">{ch.label}</span>
-                    <span className={`text-[10px] font-black tabular-nums ${isActive ? 'text-white/90' : 'text-rose-600'}`}>
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Filtered Public Channel Videos Grid */}
-            {filteredUserChannelVideos.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 pt-2 animate-fade-in">
-                {filteredUserChannelVideos.map((vid: any) => {
-                  const chMeta = PUBLIC_UPLOAD_CHANNELS.find((c) => c.id === vid.normalizedChannel);
-                  return (
-                    <div
-                      key={`ch-${vid.id}`}
-                      onClick={() => setSelectedProfileVideo({ ...vid, uploader: profile })}
-                      className="group relative aspect-[3/4.5] bg-black rounded-lg overflow-hidden shadow-sm hover:scale-[1.02] transition-all duration-200 cursor-pointer border border-pink-100"
-                      id={`channel-video-card-${vid.id}`}
-                      title="Clic para reproducir vídeo público"
-                    >
-                      {vid.videoUrl && !vid.img ? (
-                        <video
-                          src={vid.videoUrl}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300 pointer-events-none"
-                          muted
-                          playsInline
-                        />
-                      ) : (
-                        <img
-                          src={vid.img || profile.avatar}
-                          alt={vid.title}
-                          className="w-full h-full object-cover group-hover:scale-110 transition-all duration-300 pointer-events-none"
-                          referrerPolicy="no-referrer"
-                        />
-                      )}
-
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-
-                      <div className="absolute top-2 left-2 bg-[#ff2d85] text-white font-black text-[9px] px-2 py-0.5 rounded shadow-xs tracking-wide">
-                        {chMeta ? chMeta.label : vid.normalizedChannel}
-                      </div>
-
-                      <div className="absolute top-2 right-2 bg-emerald-600/90 text-white font-bold text-[9px] px-1.5 py-0.5 rounded shadow-xs">
-                        🌍 Público
-                      </div>
-
-                      <div className="absolute bottom-10 left-2.5 flex items-center gap-1 text-[10px] text-white font-black font-mono">
-                        <span className="text-xs">▷</span>
-                        <span>{vid.views}</span>
-                      </div>
-
-                      <div className="absolute inset-x-2 bottom-3.5 text-center pointer-events-none select-none">
-                        <span className="block text-white font-bold leading-tight font-sans text-[11px] sm:text-xs uppercase drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] whitespace-normal tracking-wide line-clamp-2">
-                          {vid.title}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="py-12 text-center bg-pink-50/40 rounded-2xl border border-pink-100 space-y-2">
-                <p className="text-sm font-bold text-slate-700">
-                  No hay vídeos publicados aún en {PUBLIC_UPLOAD_CHANNELS.find((c) => c.id === profileSelectedChannel)?.label || profileSelectedChannel}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setProfileSelectedChannel('Todos')}
-                  className="custom-bg bg-[#ff2d85] text-white text-xs font-extrabold px-4 py-2 rounded-xl cursor-pointer border-0"
-                >
-                  Ver todos los canales de @{profile.username}
-                </button>
-              </div>
-            )}
-          </div>
-        ) : profileActiveTab === 'likes' ? (
-          <div className="pt-5 space-y-4 animate-fade-in">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-600">
-                <span className="text-emerald-600 font-extrabold">🌍 Vista Pública</span>
-                <span aria-hidden="true">·</span>
-                <span>Vídeos con "Me gusta" de @{profile.username} visibles para todos</span>
-              </div>
-              <span className="text-xs font-bold text-rose-600 tabular-nums">
-                {sortedVideos.length} vídeos públicos
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 text-left">
-              {sortedVideos.map((vid: any) => (
-                <div
-                  key={`liked-${vid.id}`}
-                  onClick={() => setSelectedProfileVideo({ ...vid, uploader: profile })}
-                  className="group relative aspect-[3/4.5] bg-black rounded-lg overflow-hidden shadow-sm hover:scale-[1.02] transition-all cursor-pointer border border-slate-100"
-                  title="Clic para reproducir vídeo público"
-                >
-                  {vid.videoUrl && !vid.img ? (
-                    <video
-                      src={vid.videoUrl}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300 pointer-events-none"
-                      muted
-                      playsInline
-                    />
-                  ) : (
-                    <img src={vid.img || profile.avatar} alt={vid.title} className="w-full h-full object-cover group-hover:scale-110 transition-all duration-300" referrerPolicy="no-referrer" />
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
-                  <div className="absolute top-2 left-2 bg-emerald-600/90 text-white font-bold text-[9px] px-1.5 py-0.5 rounded shadow-xs">
-                    🌍 Público
-                  </div>
-                  <div className="absolute top-2 right-2 bg-rose-600 text-white rounded-full p-1 shadow-sm">
-                    <Heart className="w-3 h-3 fill-white" />
-                  </div>
-                  <div className="absolute bottom-9 left-2.5 flex items-center gap-1 text-[10px] text-white font-black font-mono">
-                    <span className="text-xs">▷</span>
-                    <span>{vid.views}</span>
-                  </div>
-                  <div className="absolute bottom-3 inset-x-2 text-white text-[11px] font-bold truncate">
-                    {vid.title}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5 pt-6 animate-fade-in">
-            {sortedVideos.map((vid: any) => {
-              return (
-                <div 
-                  key={vid.id}
-                  onClick={() => setSelectedProfileVideo({ ...vid, uploader: profile })}
-                  className="group relative aspect-[3/4.5] bg-black rounded-lg overflow-hidden shadow-sm hover:scale-[1.02] transition-all duration-200 cursor-pointer border border-slate-100"
-                  id={`video-card-${vid.id}`}
-                  title="Clic para reproducir vídeo público"
-                >
-                  {vid.videoUrl && !vid.img ? (
-                    <video
-                      src={vid.videoUrl}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-all duration-300 pointer-events-none"
-                      muted
-                      playsInline
-                    />
-                  ) : (
-                    <img 
-                      src={vid.img || profile.avatar} 
-                      alt={vid.title} 
-                      className="w-full h-full object-cover group-hover:scale-110 transition-all duration-300 pointer-events-none"
-                      referrerPolicy="no-referrer"
-                    />
-                  )}
-                  
-                  {/* Bottom dark gradient overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent" />
-                  
-                  {/* Red Pinned tag for Pinned videos */}
-                  {vid.isPinned && (
-                    <div className="absolute top-2 left-2 bg-[#fe2c55] text-white font-black text-[9px] px-1.5 py-0.5 rounded shadow-xs uppercase tracking-wider scale-95 origin-left">
-                      Anclado
-                    </div>
-                  )}
-
-                  {/* Public View badge */}
-                  <div className="absolute top-2 right-2 bg-emerald-600/90 text-white font-bold text-[9px] px-1.5 py-0.5 rounded shadow-xs">
-                    🌍 Público
-                  </div>
-
-                  {/* Play count at bottom left corner */}
-                  <div className="absolute bottom-10 left-2.5 flex items-center gap-1 text-[10px] text-white font-black font-mono">
-                    <span className="text-xs">▷</span>
-                    <span>{vid.views}</span>
-                  </div>
-
-                  {/* Highlight text subtitles */}
-                  <div className="absolute inset-x-2 bottom-3.5 text-center pointer-events-none select-none">
-                    <span className="block text-white font-bold leading-tight font-sans text-[11px] sm:text-xs uppercase drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] whitespace-normal tracking-wide line-clamp-2">
-                      {vid.title}
-                    </span>
-                  </div>
-
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* 10. STATS MODAL (Following, Followers, Likes info) */}
-        {showStatsInfoModal && (
-          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-            <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-200 relative text-left">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-sm font-black text-slate-800">
-                  {showStatsInfoModal === 'following' && `Siguiendo (0)`}
-                  {showStatsInfoModal === 'followers' && `Seguidores (${followersDisplay})`}
-                  {showStatsInfoModal === 'likes' && `Total de Me gusta (${profile.meGusta})`}
-                </h3>
-                <button 
-                  onClick={() => setShowStatsInfoModal(null)}
-                  className="text-slate-400 hover:text-slate-600 p-1 rounded-full cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="py-4">
-                {showStatsInfoModal === 'following' && (
-                  <div className="space-y-3 text-center py-4">
-                    <div className="text-3xl">👥</div>
-                    <p className="text-xs text-slate-600 font-medium">
-                      @{profile.username} aún no sigue a otros usuarios públicamente en la plataforma.
-                    </p>
-                  </div>
-                )}
-
-                {showStatsInfoModal === 'followers' && (
-                  <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                    <p className="text-xs text-slate-500 font-medium mb-3">
-                      Comunidad de seguidores activos de {profile.name}:
-                    </p>
-                    {[
-                      { name: 'Elena Rostova', user: 'elenarostova', img: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150' },
-                      { name: 'Marcus Vance', user: 'marcus_v', img: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150' },
-                      { name: 'Paris Haute Studio', user: 'parisfashion', img: 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?auto=format&fit=crop&q=80&w=150' },
-                      { name: 'Carlos Morales', user: 'carlos_realty', img: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=150' },
-                    ].map(foll => (
-                      <div key={foll.user} className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 border border-slate-100">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <img src={foll.img} alt={foll.name} className="w-8 h-8 rounded-full object-cover shrink-0" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-800 truncate">{foll.name}</p>
-                            <p className="text-[10px] text-slate-400 truncate">@{foll.user}</p>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => triggerToast(`Conectado con @${foll.user}`)}
-                          className="text-xs font-bold px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md transition"
-                        >
-                          Seguir
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {showStatsInfoModal === 'likes' && (
-                  <div className="space-y-3 py-2 text-center">
-                    <div className="text-4xl text-rose-500">❤️</div>
-                    <h4 className="text-base font-black text-slate-800">{profile.meGusta} Me gusta acumulados</h4>
-                    <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">
-                      Esta cifra refleja el impacto global y los "Me gusta" recibidos por {profile.name} a través de todos sus contenidos, pases de moda y directos emitidos.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 flex justify-end">
-                <button
-                  onClick={() => setShowStatsInfoModal(null)}
-                  className="px-4 py-1.5 text-xs font-bold bg-slate-900 text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Entendido
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* 11. BIO LINK PREVIEW MODAL */}
-        {showBioLinkModal && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-            <div className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-slate-200 relative text-left">
-              {/* Browser-like Mock Header */}
-              <div className="bg-slate-100 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-mono text-slate-600 bg-white px-3 py-1 rounded-full border border-slate-200 truncate max-w-[280px]">
-                  <Lock className="w-3 h-3 text-emerald-600 shrink-0" />
-                  <span className="truncate">https://{(profile as any).website || `${profile.username}.paris/collection`}</span>
-                </div>
-                <button 
-                  onClick={() => setShowBioLinkModal(false)}
-                  className="text-slate-400 hover:text-slate-700 p-1 rounded-full cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="p-5 space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-rose-50 text-[#fe2c55] flex items-center justify-center font-black text-xl shadow-xs shrink-0">
-                    SL
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-800">
-                      Colección Oficial de {profile.name}
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Tienda oficial de moda, desfiles y colecciones cápsula en París.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="bg-rose-50/50 p-3 rounded-xl border border-rose-100 space-y-1.5 text-xs text-slate-700">
-                  <p className="font-bold text-[#fe2c55]">✨ Contenido exclusivo en este enlace:</p>
-                  <p>• Catálogo completo de Streetwear París 2026</p>
-                  <p>• Acceso preferente a pasarelas privadas</p>
-                  <p>• Contacto directo para colaboraciones de marcas</p>
-                </div>
-
-                <div className="flex items-center gap-2 pt-2">
-                  <button
-                    onClick={() => {
-                      const url = `https://${(profile as any).website || `${profile.username}.paris/collection`}`;
-                      window.open(url, '_blank');
-                      setShowBioLinkModal(false);
-                    }}
-                    className="flex-1 bg-[#fe2c55] hover:bg-rose-600 text-white font-extrabold text-xs py-2.5 px-4 rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Visitar sitio oficial</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      const url = `https://${(profile as any).website || `${profile.username}.paris/collection`}`;
-                      if (navigator.clipboard) navigator.clipboard.writeText(url);
-                      triggerToast('Enlace web copiado');
-                      setShowBioLinkModal(false);
-                    }}
-                    className="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 px-3.5 rounded-xl transition flex items-center justify-center cursor-pointer"
-                    title="Copiar enlace"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-      </div>
-    );
-  };  const renderProfileVideoLightbox = () => {
+  const renderProfileVideoLightbox = () => {
     if (!selectedProfileVideo) return null;
     const vid = selectedProfileVideo;
     const profile = vid.uploader;
@@ -33199,7 +32396,7 @@ try {
                 <button
                   key={acc.key}
                   type="button"
-                  onClick={() => handleOpenUserChannel(acc.username, acc.name)}
+                  onClick={() => handleOpenUserChannel(acc.username, acc.name, acc.avatar)}
                   className="custom-bg flex items-center gap-3 p-3 rounded-2xl bg-slate-50/90 hover:bg-rose-50/60 border border-slate-200/80 hover:border-rose-200 text-left transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-sm group"
                 >
                   <img
@@ -33477,15 +32674,6 @@ try {
     );
   }
 
-  if (viewingTikTokProfileUsername) {
-    return (
-      <div className="relative w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-6 min-h-[750px] overflow-hidden animate-fade-in" id="casting_live-creator-profile-fullscreen">
-        {renderTikTokProfile(viewingTikTokProfileUsername)}
-        {showUploadModal && renderUploadModal()}
-      </div>
-    );
-  }
-
   if (activeSubTab === 'explorar') {
     return (
       <div className="relative w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-6 min-h-[750px] overflow-hidden animate-fade-in" id="casting_live-explore-fullscreen">
@@ -33741,7 +32929,7 @@ try {
                       return (
                         <div 
                           key={acc.username}
-                          onClick={() => handleOpenUserChannel(acc.username, acc.name)}
+                          onClick={() => handleOpenUserChannel(acc.username, acc.name, acc.avatar)}
                           className="flex items-center gap-2.5 p-1.5 rounded-xl hover:bg-rose-50/70 cursor-pointer active:scale-98 transition group/follow"
                           title={`Abrir perfil de ${acc.name}`}
                         >
@@ -33819,15 +33007,13 @@ try {
       <main 
         ref={feedContainerRef}
         className={`flex-1 bg-white flex flex-col items-center justify-start p-0 relative w-full max-w-full min-w-0 overflow-x-hidden mobile-snap-container pb-0 max-md:pb-0 min-h-0 max-md:h-full max-md:overflow-hidden ${
-          !viewingTikTokProfileUsername && activeSubTab !== 'explorar'
+          activeSubTab !== 'explorar'
             ? 'xl:pr-[160px] min-[1440px]:pr-[260px] 2xl:pr-[340px] min-[1720px]:pr-[420px] min-[1840px]:pr-[500px]'
             : ''
         }`}
       >
 
-        {viewingTikTokProfileUsername ? (
-          renderTikTokProfile(viewingTikTokProfileUsername)
-        ) : activeSubTab === 'explorar' ? (
+        {activeSubTab === 'explorar' ? (
           renderExploreGrid()
         ) : (
           /* Main vertically centered container holding Stories at the top and Smartphone Video + Sidebar at the bottom */

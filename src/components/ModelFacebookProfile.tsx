@@ -475,7 +475,7 @@ export function ProfileIntroAndSponsors({
   onSelectModel,
   friendsCount = 5,
   hideIntro = false,
-  hideRanking = false,
+  hideRanking = true,
   isFriendSuggestions = false,
   hideFriendSuggestions = false,
   hideDirectoAndRegalosBanners = false,
@@ -1540,10 +1540,15 @@ export default function ModelFacebookProfile({
   // Find current model's profile info
   const currentModel = models.find(m => m.id === userProfile.id);
 
-  // Detect whether the currently displayed profile belongs to a model (including seeded model accounts)
+  // Detect whether the currently displayed profile belongs to a registered model (including newly registered, Top 100, and seeded model accounts)
   const isModelProfile = useMemo(() => {
-    if (userProfile.role === 'model') return true;
+    if (!userProfile) return false;
+    const rawRole = (userProfile.role || '').toLowerCase().trim();
+    if (rawRole === 'visitor') return false;
+    if (rawRole === 'model' || rawRole.includes('model')) return true;
     if (currentModel) return true;
+    if (isAdrianaLimaIdentity(userProfile)) return true;
+
     const cleanHandle = (v?: string) =>
       (v || '')
         .toLowerCase()
@@ -1560,17 +1565,49 @@ export default function ModelFacebookProfile({
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/\s+/g, ' ')
         .trim();
+    const targetId = (userProfile.id || '').toLowerCase().trim();
     const targetHandle = cleanHandle(userProfile.username);
     const targetName = cleanName(userProfile.name);
-    return models.some((m) => {
+
+    const matchesModelsList = models.some((m) => {
+      const mId = (m.id || '').toLowerCase().trim();
       const mHandle = cleanHandle(m.username);
       const mName = cleanName(m.name);
       return (
-        (targetHandle.length >= 4 && mHandle === targetHandle) ||
-        (targetName.length >= 4 && mName === targetName)
+        (targetId.length > 0 && mId === targetId) ||
+        (targetHandle.length >= 3 && mHandle === targetHandle) ||
+        (targetName.length >= 3 && mName === targetName)
       );
     });
-  }, [userProfile.role, userProfile.username, userProfile.name, currentModel, models]);
+    if (matchesModelsList) return true;
+
+    // Also check explicitly registered accounts stored in coll_registered_users
+    try {
+      const rawReg = localStorage.getItem('coll_registered_users');
+      if (rawReg) {
+        const parsedReg = JSON.parse(rawReg);
+        if (Array.isArray(parsedReg)) {
+          const isRegisteredAsModel = parsedReg.some((u: any) => {
+            if (!u) return false;
+            const uRole = String(u.role || '').toLowerCase().trim();
+            if (uRole !== 'model' && !uRole.includes('model')) return false;
+            const uId = String(u.id || '').toLowerCase().trim();
+            const uHandle = cleanHandle(u.username);
+            const uFullName = cleanName([u.name, u.lastName].filter(Boolean).join(' '));
+            const uFirstName = cleanName(u.name);
+            return (
+              (targetId.length > 0 && uId === targetId) ||
+              (targetHandle.length >= 3 && uHandle === targetHandle) ||
+              (targetName.length >= 3 && (uFullName === targetName || uFirstName === targetName))
+            );
+          });
+          if (isRegisteredAsModel) return true;
+        }
+      }
+    } catch {}
+
+    return false;
+  }, [userProfile, currentModel, models]);
 
   // Synchronized likes accumulated across Para Ti (Fashion Feed), Canales en Vivo (LIVE), and Profile videos
   const castingLikesSummary = useSyncedAccumulatedLikes({
@@ -2128,14 +2165,22 @@ export default function ModelFacebookProfile({
     [profileReceivedOffers]
   );
 
+  const isStrictAccountOwner = useMemo(() => {
+    if (!realLoggedInUser || !userProfile) return false;
+    if (realLoggedInUser.role === 'visitor') return false;
+    const loggedId = (realLoggedInUser.id || '').trim().toLowerCase();
+    const profileId = (userProfile.id || '').trim().toLowerCase();
+    if (loggedId && profileId && loggedId === profileId) return true;
+    const loggedUser = (realLoggedInUser.username || '').trim().toLowerCase().replace(/^@/, '');
+    const profileUser = (userProfile.username || '').trim().toLowerCase().replace(/^@/, '');
+    if (loggedUser && profileUser && loggedUser === profileUser) return true;
+    return false;
+  }, [realLoggedInUser, userProfile]);
+
   const canViewAndRespondHiringOffers = useMemo(() => {
-    if (!userProfile) return false;
-    const role = (userProfile.role || '').toLowerCase();
-    if (role !== 'model') return false;
-    const gender = (userProfile.gender || '').toLowerCase();
-    if (gender && gender !== 'female' && gender !== 'male') return false;
-    return true;
-  }, [userProfile]);
+    if (!userProfile || !realLoggedInUser) return false;
+    return isModelProfile && isStrictAccountOwner;
+  }, [userProfile, realLoggedInUser, isModelProfile, isStrictAccountOwner]);
 
   const [tempProfEmail, setTempProfEmail] = useState(profEmail);
   const [tempProfCity, setTempProfCity] = useState(profCity);
@@ -5179,7 +5224,7 @@ export default function ModelFacebookProfile({
         }}
         className={
           matchImageSize
-            ? "bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-4 w-full max-w-[540px] max-h-full flex flex-col text-left animate-fade-in select-none"
+            ? "bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-2.5 sm:p-3.5 w-full max-w-[540px] max-h-full flex flex-col text-left animate-fade-in select-none"
             : isCentered
             ? "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-3.5 z-[250] w-[330px] sm:w-[400px] max-w-[94%] max-h-[92%] flex flex-col text-left animate-fade-in select-none"
             : "absolute bottom-full left-1 sm:left-2 mb-11 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)] rounded-2xl p-3 sm:p-3.5 z-[300] w-[330px] sm:w-[400px] max-w-[calc(100vw-2rem)] flex flex-col text-left animate-fade-in select-none after:content-[''] after:absolute after:inset-x-0 after:top-full after:h-12"
@@ -5231,8 +5276,8 @@ export default function ModelFacebookProfile({
           ))}
         </div>
         
-        {/* Well-proportioned responsive grid of large, readable stickers */}
-        <div className={matchImageSize ? "grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 sm:gap-2.5 flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-2 max-h-[260px] sm:max-h-[300px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start"}>
+        {/* 3-column grid of readable stickers */}
+        <div className={matchImageSize ? "grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-2 max-h-[260px] sm:max-h-[300px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-pink-500/50 scrollbar-track-zinc-850 content-start"}>
           {filteredStickers.map((sticker, sIdx) => {
             const fullEmojiStr = sticker.emojis.join('');
             return (
@@ -5251,27 +5296,27 @@ export default function ModelFacebookProfile({
                   pinnedStickersIdRef.current = null;
                   setHoveredStickersPostId(null);
                 }}
-                className={`custom-bg flex flex-col items-center justify-center px-2 py-2.5 rounded-xl bg-white hover:bg-rose-50 hover:border-pink-400 hover:-translate-y-0.5 active:scale-95 transition-all border border-zinc-200/90 cursor-pointer w-full shadow-2xs group min-w-0 ${
-                  matchImageSize ? 'min-h-[94px] sm:min-h-[106px]' : 'min-h-[84px] sm:min-h-[92px]'
+                className={`custom-bg flex flex-col items-center justify-center px-1.5 py-2 sm:px-2 sm:py-2.5 rounded-xl bg-white hover:bg-rose-50 hover:border-pink-400 hover:-translate-y-0.5 active:scale-95 transition-all border border-zinc-200/90 cursor-pointer w-full shadow-2xs group min-w-0 ${
+                  matchImageSize ? 'min-h-[76px] sm:min-h-[88px]' : 'min-h-[84px] sm:min-h-[92px]'
                 }`}
               >
-                <div className={`relative flex items-center justify-center w-full ${matchImageSize ? 'h-11 sm:h-12' : 'h-9 sm:h-10'}`}>
+                <div className={`relative flex items-center justify-center w-full ${matchImageSize ? 'h-8 sm:h-10' : 'h-9 sm:h-10'}`}>
                   {sticker.emojis.length > 1 ? (
-                    <div className={`relative flex items-center justify-center ${matchImageSize ? 'h-10 w-13 sm:h-11 sm:w-14' : 'h-9 w-11 sm:h-10 sm:w-12'}`}>
-                      <span className={`${matchImageSize ? 'text-[28px] sm:text-[32px]' : 'text-[24px] sm:text-[26px]'} absolute -top-0.5 -left-0.5 transform -rotate-12 select-none z-10 leading-none group-hover:scale-110 transition-transform`}>
+                    <div className={`relative flex items-center justify-center ${matchImageSize ? 'h-8 w-10 sm:h-9 sm:w-12' : 'h-9 w-11 sm:h-10 sm:w-12'}`}>
+                      <span className={`${matchImageSize ? 'text-[20px] sm:text-[24px]' : 'text-[24px] sm:text-[26px]'} absolute -top-0.5 -left-0.5 transform -rotate-12 select-none z-10 leading-none group-hover:scale-110 transition-transform`}>
                         {sticker.emojis[0]}
                       </span>
-                      <span className={`${matchImageSize ? 'text-[28px] sm:text-[32px]' : 'text-[24px] sm:text-[26px]'} absolute -bottom-0.5 -right-0.5 transform rotate-12 select-none z-20 leading-none group-hover:scale-110 transition-transform`}>
+                      <span className={`${matchImageSize ? 'text-[20px] sm:text-[24px]' : 'text-[24px] sm:text-[26px]'} absolute -bottom-0.5 -right-0.5 transform rotate-12 select-none z-20 leading-none group-hover:scale-110 transition-transform`}>
                         {sticker.emojis[1]}
                       </span>
                     </div>
                   ) : (
-                    <span className={`${matchImageSize ? 'text-[38px] sm:text-[44px]' : 'text-[32px] sm:text-[36px]'} select-none leading-none group-hover:scale-110 transition-transform`}>
+                    <span className={`${matchImageSize ? 'text-[28px] sm:text-[34px]' : 'text-[32px] sm:text-[36px]'} select-none leading-none group-hover:scale-110 transition-transform`}>
                       {sticker.emojis[0]}
                     </span>
                   )}
                 </div>
-                <span className={`${matchImageSize ? 'text-[10px] sm:text-[11px] mt-2' : 'text-[9.5px] sm:text-[10.5px] mt-1.5'} font-extrabold text-zinc-800 tracking-tight leading-tight line-clamp-1 max-w-full text-center uppercase block w-full`}>
+                <span className={`${matchImageSize ? 'text-[8.5px] sm:text-[10px] mt-1.5' : 'text-[9.5px] sm:text-[10.5px] mt-1.5'} font-extrabold text-zinc-800 tracking-tight leading-tight line-clamp-1 max-w-full text-center uppercase block w-full`}>
                   {sticker.label}
                 </span>
               </button>
@@ -5325,7 +5370,7 @@ export default function ModelFacebookProfile({
         }}
         className={
           matchImageSize
-            ? "bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-4 w-full max-w-[540px] max-h-full flex flex-col text-left animate-fade-in select-none"
+            ? "bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-2.5 sm:p-3.5 w-full max-w-[540px] max-h-full flex flex-col text-left animate-fade-in select-none"
             : isCentered
             ? "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-[#12151e]/98 backdrop-blur-md border border-zinc-700/80 shadow-2xl rounded-2xl p-3 sm:p-3.5 z-[250] w-[330px] sm:w-[400px] max-w-[94%] max-h-[92%] flex flex-col text-left animate-fade-in select-none"
             : "absolute bottom-full left-1 sm:left-2 mb-11 bg-[#12151e]/96 backdrop-blur-md border border-zinc-700/80 shadow-[0_14px_34px_-8px_rgba(0,0,0,0.55)] rounded-2xl p-3 sm:p-3.5 z-[300] w-[330px] sm:w-[400px] max-w-[calc(100vw-2rem)] flex flex-col text-left animate-fade-in select-none after:content-[''] after:absolute after:inset-x-0 after:top-full after:h-12"
@@ -5369,8 +5414,8 @@ export default function ModelFacebookProfile({
           </div>
         )}
 
-        {/* Responsive grid with large gifts and comfortable readable labels */}
-        <div className={matchImageSize ? "grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2.5 sm:gap-3 flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-amber-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-2 flex-1 min-h-0 max-h-[260px] sm:max-h-[300px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-amber-500/50 scrollbar-track-zinc-850 content-start"}>
+        {/* 3-column grid of extra gifts */}
+        <div className={matchImageSize ? "grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-0 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-amber-500/50 scrollbar-track-zinc-850 content-start" : "grid grid-cols-3 gap-2 flex-1 min-h-0 max-h-[260px] sm:max-h-[300px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-amber-500/50 scrollbar-track-zinc-850 content-start"}>
           {EXTRA_GIFTS.map((gift, gIdx) => {
             const canAfford = backofficeBalance >= gift.cost;
             return (
@@ -5387,8 +5432,8 @@ export default function ModelFacebookProfile({
                     setActiveGiftingPhotoUrl(null);
                   }
                 }}
-                className={`custom-bg group/gift relative flex flex-col items-center justify-center border px-2 py-3 sm:px-3 sm:py-3.5 rounded-2xl w-full transition duration-150 text-center select-none shadow-2xs ${
-                  matchImageSize ? 'min-h-[132px] sm:min-h-[146px]' : 'min-h-[112px] sm:min-h-[124px]'
+                className={`custom-bg group/gift relative flex flex-col items-center justify-center border px-1.5 py-2 sm:px-2 sm:py-2.5 rounded-xl w-full min-w-0 transition duration-150 text-center select-none shadow-2xs ${
+                  matchImageSize ? 'min-h-[92px] sm:min-h-[104px]' : 'min-h-[112px] sm:min-h-[124px]'
                 } ${
                   canAfford
                     ? 'bg-white hover:bg-rose-50/70 border-slate-200 hover:border-pink-400 cursor-pointer hover:-translate-y-0.5 active:scale-95'
@@ -5396,19 +5441,19 @@ export default function ModelFacebookProfile({
                 }`}
                 title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
               >
-                <span className={`${matchImageSize ? 'text-[52px] sm:text-[60px]' : 'text-[42px] sm:text-[48px]'} filter drop-shadow ${canAfford ? 'group-hover/gift:scale-110' : 'grayscale-[40%]'} transition transform duration-150 leading-none`}>
+                <span className={`${matchImageSize ? 'text-[28px] sm:text-[34px]' : 'text-[42px] sm:text-[48px]'} filter drop-shadow ${canAfford ? 'group-hover/gift:scale-110' : 'grayscale-[40%]'} transition transform duration-150 leading-none`}>
                   {gift.icon}
                 </span>
-                <span className={`${matchImageSize ? 'text-[11px] sm:text-xs mt-2' : 'text-[10px] sm:text-[11px] mt-1.5'} font-black text-slate-800 w-full px-0.5 leading-snug select-none uppercase line-clamp-2`}>
+                <span className={`${matchImageSize ? 'text-[8.5px] sm:text-[10px] mt-1.5' : 'text-[10px] sm:text-[11px] mt-1.5'} font-black text-slate-800 w-full px-0.5 leading-tight select-none uppercase line-clamp-2 break-words`}>
                   {gift.name}
                 </span>
                 <div className="flex items-center gap-0.5 mt-1 select-none shrink-0 leading-none">
-                  <span className={`${matchImageSize ? 'text-xs sm:text-[13px]' : 'text-[11px] sm:text-xs'} font-extrabold font-mono ${canAfford ? 'text-amber-600' : 'text-rose-600'}`}>
+                  <span className={`${matchImageSize ? 'text-[9.5px] sm:text-[11px]' : 'text-[11px] sm:text-xs'} font-extrabold font-mono whitespace-nowrap ${canAfford ? 'text-amber-600' : 'text-rose-600'}`}>
                     🪙 {gift.cost}€
                   </span>
                 </div>
                 {!canAfford && (
-                  <span className="text-[9px] font-black uppercase text-rose-600 leading-none mt-1">
+                  <span className="text-[8px] font-black uppercase text-rose-600 leading-none mt-0.5">
                     Sin saldo
                   </span>
                 )}
@@ -7455,7 +7500,7 @@ export default function ModelFacebookProfile({
   };
 
   return (
-    <div ref={profileContainerRef} className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 max-w-full lg:max-w-[780px] xl:max-w-[820px] 2xl:max-w-[860px] mx-auto overflow-x-hidden" id="facebook-profile-view">
+    <div ref={profileContainerRef} className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 max-w-full lg:max-w-[900px] xl:max-w-[960px] 2xl:max-w-[1020px] mx-auto overflow-x-hidden" id="facebook-profile-view">
       {/* 🚀 FACEBOOK PROFILE HEADER CARD */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         {/* Cover Photo */}
@@ -7880,7 +7925,7 @@ export default function ModelFacebookProfile({
                       }}
                       className={`px-4 py-2.5 rounded-2xl border text-xs font-black uppercase tracking-wider flex items-center gap-2 transition select-none shadow-xs ${
                         friendshipStatus === 'friends'
-                          ? 'bg-emerald-600 text-white border-emerald-700 cursor-default'
+                          ? 'pearl-pink-btn cursor-default'
                           : friendshipStatus === 'pending'
                           ? 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200 cursor-pointer hover:shadow-sm active:scale-[0.98]'
                           : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200 cursor-pointer hover:shadow-sm active:scale-[0.98]'
@@ -7895,7 +7940,7 @@ export default function ModelFacebookProfile({
                     >
                       {friendshipStatus === 'friends' ? (
                         <>
-                          <UserCheck className="w-3.5 h-3.5 text-white" />
+                          <UserCheck className="w-3.5 h-3.5 text-[#831843]" />
                           <span>Ya son amigos</span>
                         </>
                       ) : friendshipStatus === 'pending' ? (
@@ -8018,67 +8063,70 @@ export default function ModelFacebookProfile({
                   id="profile-social-counters-cards"
                 >
                   <button
+                    type="button"
                     onClick={() => handleSetSocialModal('friends')}
-                    className="flex items-center justify-between gap-2 px-3 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
+                    className="custom-bg flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
                     id="btn-social-friends-counter"
                     title="Ver todos los amigos sincronizados"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <UserPlus className="w-5 h-5 text-slate-700 shrink-0 stroke-[2.2]" />
+                      <UserPlus className="w-4 h-4 text-slate-700 shrink-0 stroke-[2]" />
                       <div className="min-w-0">
-                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-wider font-mono block leading-tight truncate">
+                        <span className="text-[10px] uppercase font-bold text-[#ff2d85] font-sans tracking-normal block leading-tight truncate">
                           AMIGOS
                         </span>
-                        <span className="text-xl font-black text-slate-800 font-mono leading-none block mt-0.5">
+                        <strong className="text-sm font-bold text-slate-800 font-mono tabular-nums leading-tight block mt-0.5">
                           {socialFriendsList.length}
-                        </span>
+                        </strong>
                       </div>
                     </div>
-                    <span className="text-[11px] font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wide font-sans hover:underline whitespace-nowrap">
+                    <span className="text-[10px] font-bold text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-normal font-sans hover:underline whitespace-nowrap">
                       VER TODOS →
                     </span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => handleSetSocialModal('followers')}
-                    className="flex items-center justify-between gap-2 px-3 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
+                    className="custom-bg flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
                     id="btn-social-followers-counter"
                     title="Ver todos los seguidores"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Users className="w-5 h-5 text-slate-700 shrink-0 stroke-[2.2]" />
+                      <Users className="w-4 h-4 text-slate-700 shrink-0 stroke-[2]" />
                       <div className="min-w-0">
-                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-wider font-mono block leading-tight truncate">
+                        <span className="text-[10px] uppercase font-bold text-[#ff2d85] font-sans tracking-normal block leading-tight truncate">
                           SEGUIDORES
                         </span>
-                        <span className="text-xl font-black text-slate-800 font-mono leading-none block mt-0.5">
+                        <strong className="text-sm font-bold text-slate-800 font-mono tabular-nums leading-tight block mt-0.5">
                           {socialFollowersList.length}
-                        </span>
+                        </strong>
                       </div>
                     </div>
-                    <span className="text-[11px] font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wide font-sans hover:underline whitespace-nowrap">
+                    <span className="text-[10px] font-bold text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-normal font-sans hover:underline whitespace-nowrap">
                       VER TODOS →
                     </span>
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => handleSetSocialModal('following')}
-                    className="flex items-center justify-between gap-2 px-3 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
+                    className="custom-bg flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl border border-slate-200/90 bg-white hover:bg-pink-50/40 hover:border-pink-300 transition duration-150 cursor-pointer text-left select-none text-slate-800 shadow-xs"
                     id="btn-social-following-counter"
                     title="Ver todos los usuarios que sigo"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <UserCheck className="w-5 h-5 text-slate-700 shrink-0 stroke-[2.2]" />
+                      <UserCheck className="w-4 h-4 text-slate-700 shrink-0 stroke-[2]" />
                       <div className="min-w-0">
-                        <span className="text-[10px] uppercase font-black text-[#ff2d85] tracking-wider font-mono block leading-tight whitespace-nowrap">
-                          Siguiendo
+                        <span className="text-[10px] uppercase font-bold text-[#ff2d85] font-sans tracking-normal block leading-tight whitespace-nowrap">
+                          SIGUIENDO
                         </span>
-                        <span className="text-xl font-black text-slate-800 font-mono leading-none block mt-0.5">
+                        <strong className="text-sm font-bold text-slate-800 font-mono tabular-nums leading-tight block mt-0.5">
                           {socialFollowingList.length}
-                        </span>
+                        </strong>
                       </div>
                     </div>
-                    <span className="text-[11px] font-black text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-wide font-sans hover:underline whitespace-nowrap">
+                    <span className="text-[10px] font-bold text-[#ff2d85] flex items-center gap-1 shrink-0 uppercase tracking-normal font-sans hover:underline whitespace-nowrap">
                       VER TODOS →
                     </span>
                   </button>
@@ -8422,6 +8470,7 @@ export default function ModelFacebookProfile({
                   models={models}
                   onSelectModel={(m) => onGoToModelProfile && onGoToModelProfile(m.id, m)}
                   friendsCount={socialFriendsList.length}
+                  hideRanking={true}
                 />
               </div>
 
@@ -8543,8 +8592,8 @@ export default function ModelFacebookProfile({
                 </div>
               </div>
 
-              {/* 💼 SECCIÓN DE CONTRATACIÓN (Visible para perfiles de usuarios y modelos) */}
-              {userProfile.role !== 'visitor' && (
+              {/* 💼 SECCIÓN DE CONTRATACIÓN (Visible solo para perfiles de modelos, no inversores) */}
+              {userProfile.role === 'model' && (
                 <div className="bg-gradient-to-b from-[#FFF5F8] via-[#FFF9FA] to-white border border-[#FBCFE8] text-[#171717] rounded-3xl p-5 sm:p-7 space-y-5 shadow-[0_4px_24px_rgba(244,114,182,0.10)] relative overflow-hidden select-none">
               
               <div className="flex items-center justify-between border-b border-[#FCE7F3] pb-3.5">
@@ -13612,8 +13661,8 @@ export default function ModelFacebookProfile({
 
               </div>
 
-              {/* RIGHT DETAIL CONTENT VIEW: Full width on mobile, right panel matching main content column on desktop */}
-              <div id="settings-tab-content" className="w-full flex-1 min-w-0 bg-white rounded-2xl border border-slate-100 shadow-xs md:overflow-y-auto p-4 sm:p-7 text-left space-y-6">
+              {/* RIGHT DETAIL CONTENT VIEW: Narrower centered right panel without touching the left sidebar */}
+              <div id="settings-tab-content" className="w-full flex-1 min-w-0 max-w-[800px] mx-auto bg-white rounded-2xl border border-slate-100 shadow-xs md:overflow-y-auto p-4 sm:p-7 text-left space-y-6">
                 
                 {/* Mobile helper indicator to quickly jump back to top buttons if desired */}
                 <div className="md:hidden flex items-center justify-between pb-2.5 border-b border-slate-100 mb-2">
@@ -13636,13 +13685,13 @@ export default function ModelFacebookProfile({
                 </div>
                 
                 {activeSettingsTab === 'profile' && (
-                  <div className="space-y-5 animate-fade-in">
-                    {/* Cabecera Elegante en Rosa */}
-                    <div className="border-b-[1.5px] border-[#ec176f]/75 pb-4">
-                      <div className="w-full flex items-center justify-center gap-3.5 sm:gap-4 pt-1 mb-6 sm:mb-8">
-                        <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-[#ec176f] shrink-0 stroke-[1.8]" />
-                        <span className="h-10 sm:h-12 w-[1.5px] bg-[#ec176f]/65 shrink-0" aria-hidden="true" />
-                        <h3 className="text-lg sm:text-2xl font-extrabold text-[#ec176f] tracking-tight leading-snug text-center max-w-lg text-balance">
+                  <div className="w-full max-w-[640px] mx-auto space-y-5 animate-fade-in">
+                    {/* Cabecera Elegante en Rosa Perla y Rosa Pink */}
+                    <div className="border-b-[1.5px] border-[#f9a8d4]/80 pb-4">
+                      <div className="w-full flex items-center justify-center gap-3.5 sm:gap-4 px-5 py-4 rounded-2xl bg-gradient-to-r from-[#fff0f6] via-[#fdf2f8] to-[#fce7f3] border border-[#f9a8d4]/80 shadow-[0_6px_22px_rgba(244,114,182,0.16)] mb-12 sm:mb-16">
+                        <Sparkles className="w-7 h-7 sm:w-8 sm:h-8 text-[#ec4899] shrink-0 stroke-[1.8]" />
+                        <span className="h-10 sm:h-12 w-[1.5px] bg-gradient-to-b from-[#fbcfe8] via-[#f472b6] to-[#fbcfe8] shrink-0" aria-hidden="true" />
+                        <h3 className="text-lg sm:text-2xl font-extrabold bg-gradient-to-r from-[#db2777] via-[#ec4899] to-[#f472b6] bg-clip-text text-transparent tracking-tight leading-snug text-center max-w-lg text-balance">
                           Completa todo tu perfil para activar tu cuenta de modelo.
                         </h3>
                       </div>

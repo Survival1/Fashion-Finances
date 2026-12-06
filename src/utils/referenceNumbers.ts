@@ -153,9 +153,112 @@ export function getOrAssignReferenceNumber(
 }
 
 export function buildFashionFinancesReferralUrl(referenceNumber?: string | null): string {
-  const cleanRef = (referenceNumber || '').trim();
-  if (!cleanRef) {
-    return 'https://fashion.finances/ref?sponsor=100101';
+  const cleanRef = (referenceNumber || '').trim().replace(/^#/, '') || '100101';
+  const fallbackOrigin = 'https://ais-pre-x62af7ndz2aywlyjvvhrem-887743090431.europe-west2.run.app';
+  let origin = fallbackOrigin;
+  if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+    origin = window.location.origin.replace(/\/+$/, '');
   }
-  return `https://fashion.finances/ref?sponsor=${encodeURIComponent(cleanRef)}`;
+  return `${origin}/?sponsor=${encodeURIComponent(cleanRef)}&register=1`;
+}
+
+export function findReferenceOwnerMatch(
+  rawQuery: string,
+  models: Array<{ id: string; name: string; username?: string; avatar?: string; referenceNumber?: string }>
+): { id: string; name: string; username: string; avatar?: string; referenceNumber: string } | null {
+  const normalized = (rawQuery || '').trim().toLowerCase().replace(/^#/, '').replace(/^@/, '');
+  if (!normalized) return null;
+
+  for (const m of models) {
+    const assignedRef = getOrAssignReferenceNumber(m.id, m.username, m.referenceNumber).toLowerCase();
+    if (
+      m.id.toLowerCase() === normalized ||
+      assignedRef === normalized ||
+      (m.referenceNumber && m.referenceNumber.toLowerCase() === normalized) ||
+      (m.username && m.username.toLowerCase().replace(/^@/, '') === normalized)
+    ) {
+      return {
+        id: m.id,
+        name: m.name,
+        username: m.username || m.id,
+        avatar: m.avatar,
+        referenceNumber: getOrAssignReferenceNumber(m.id, m.username, m.referenceNumber)
+      };
+    }
+  }
+
+  // Also check locally registered users (investors or models)
+  if (typeof window !== 'undefined') {
+    try {
+      const rawUsers = localStorage.getItem('coll_registered_users');
+      if (rawUsers) {
+        const users = JSON.parse(rawUsers);
+        if (Array.isArray(users)) {
+          for (const u of users) {
+            if (!u || typeof u !== 'object') continue;
+            const assignedRef = getOrAssignReferenceNumber(u.id, u.username, u.referenceNumber).toLowerCase();
+            if (
+              (u.id && String(u.id).toLowerCase() === normalized) ||
+              assignedRef === normalized ||
+              (u.referenceNumber && String(u.referenceNumber).toLowerCase() === normalized) ||
+              (u.username && String(u.username).toLowerCase().replace(/^@/, '') === normalized)
+            ) {
+              return {
+                id: u.id,
+                name: u.lastName ? `${u.name} ${u.lastName}`.trim() : u.name,
+                username: u.username || u.id,
+                avatar: u.avatar,
+                referenceNumber: getOrAssignReferenceNumber(u.id, u.username, u.referenceNumber)
+              };
+            }
+          }
+        }
+      }
+      const rawProfile = localStorage.getItem('coll_userProfile');
+      if (rawProfile) {
+        const u = JSON.parse(rawProfile);
+        if (u && typeof u === 'object') {
+          const assignedRef = getOrAssignReferenceNumber(u.id, u.username, u.referenceNumber).toLowerCase();
+          if (
+            (u.id && String(u.id).toLowerCase() === normalized) ||
+            assignedRef === normalized ||
+            (u.referenceNumber && String(u.referenceNumber).toLowerCase() === normalized) ||
+            (u.username && String(u.username).toLowerCase().replace(/^@/, '') === normalized)
+          ) {
+            return {
+              id: u.id,
+              name: u.lastName ? `${u.name} ${u.lastName}`.trim() : u.name,
+              username: u.username || u.id,
+              avatar: u.avatar,
+              referenceNumber: getOrAssignReferenceNumber(u.id, u.username, u.referenceNumber)
+            };
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // Fallback for seeded investor accounts on fresh devices
+  if (normalized === '100101' || normalized === 'user-investor' || normalized === 'adrianalima') {
+    const adrianaModel = models.find(
+      (m) => m.id === 'topf-1' || (m.username || '').toLowerCase() === 'adrianalima'
+    );
+    return {
+      id: adrianaModel?.id || 'user-investor',
+      name: adrianaModel?.name || 'Adriana Lima',
+      username: adrianaModel?.username || 'adrianalima',
+      avatar: adrianaModel?.avatar,
+      referenceNumber: '100101',
+    };
+  }
+  if (normalized === '100102' || normalized === 'ernesto' || normalized === 'ernestovs') {
+    return {
+      id: 'ernesto',
+      name: 'Ernesto',
+      username: 'ernesto',
+      referenceNumber: '100102',
+    };
+  }
+
+  return null;
 }

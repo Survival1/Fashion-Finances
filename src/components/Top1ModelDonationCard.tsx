@@ -2,6 +2,13 @@ import React, { useState, useEffect } from 'react';
 import RoyalMaleCrown from './RoyalMaleCrown';
 import RoyalFemaleCrown from './RoyalFemaleCrown';
 import { pushAppNotification } from './NotificationCenterModal';
+import {
+  RECEIVED_GIFTS_STORAGE_KEY,
+  SENT_GIFTS_STORAGE_KEY,
+  INITIAL_RECEIVED_GIFTS,
+  INITIAL_SENT_GIFTS
+} from './VictoriaSecretRanking';
+import { notifyUserGiftsVaultUpdated } from '../utils/userGiftsVaultSync';
 import { 
   Crown, 
   Sparkles, 
@@ -104,6 +111,15 @@ export default function Top1ModelDonationCard({
   });
 
   useEffect(() => {
+    if (userProfile) {
+      setCurrentInvestorProfile((prev: any) => ({
+        ...(prev || {}),
+        ...userProfile
+      }));
+    }
+  }, [userProfile]);
+
+  useEffect(() => {
     const handleProfileSync = () => {
       try {
         const rawUser = localStorage.getItem('coll_userProfile');
@@ -185,6 +201,7 @@ export default function Top1ModelDonationCard({
     title: string;
     message: string;
     icon: string;
+    isError?: boolean;
   } | null>(null);
 
   // Function to detect and resolve the true #1 model in the ranking
@@ -254,100 +271,207 @@ export default function Top1ModelDonationCard({
     return g.category === giftCategory;
   });
 
+  const DEFAULT_SENDER_AVATAR = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150';
+  const DEFAULT_MODEL_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+
+  const sanitizeAvatarForStorage = (avatarUrl: string | undefined, fallback: string) => {
+    if (!avatarUrl || typeof avatarUrl !== 'string') return fallback;
+    // Prevent huge base64 data URLs from causing QuotaExceededError in localStorage gift arrays
+    if (avatarUrl.startsWith('data:') && avatarUrl.length > 35000) return fallback;
+    return avatarUrl;
+  };
+
+  const readLatestUserProfile = () => {
+    try {
+      const rawUser = localStorage.getItem('coll_userProfile');
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (_) {}
+    return (
+      currentInvestorProfile ||
+      userProfile || { id: 'user-investor', name: 'Ernesto vs', username: 'ernestovs', balance: 1500, totalInvested: 0 }
+    );
+  };
+
+  const persistGiftItemToStorage = (
+    storageKey: string,
+    initialFallback: any[],
+    newItem: any
+  ): any[] => {
+    let list: any[] = [];
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          list = parsed;
+        }
+      }
+    } catch (_) {}
+
+    if (list.length === 0) {
+      list = [...initialFallback];
+    }
+
+    const updated = [newItem, ...list];
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(updated));
+      return updated;
+    } catch (_) {
+      // Quota fallback: strip oversized inline base64 avatars on older items and retry so the new gift is never lost
+      const compacted = updated.slice(0, 120).map((item, idx) =>
+        idx === 0
+          ? item
+          : {
+              ...item,
+              senderAvatar: sanitizeAvatarForStorage(item.senderAvatar, DEFAULT_SENDER_AVATAR),
+              receiverAvatar: sanitizeAvatarForStorage(item.receiverAvatar, DEFAULT_MODEL_AVATAR)
+            }
+      );
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(compacted));
+        return compacted;
+      } catch (err) {
+        console.error(`Failed saving ${storageKey}:`, err);
+        return updated;
+      }
+    }
+  };
+
+  const showToastFeedback = (title: string, message: string, icon: string, isError = false) => {
+    setFeedbackToast({ show: true, title, message, icon, isError });
+    setTimeout(() => {
+      setFeedbackToast(prev => (prev && prev.title === title ? null : prev));
+    }, 5500);
+  };
+
   // Handle Economic Donation (€)
   const handleSendEconomicDonation = () => {
     const amount = typeof customEuroAmount === 'string' ? parseFloat(customEuroAmount) : customEuroAmount;
     if (isNaN(amount) || amount <= 0) {
-      alert('Por favor, introduce un importe de donación válido.');
+      showToastFeedback('Importe no válido', 'Por favor, introduce un importe de donación mayor que 0€.', '⚠️', true);
       return;
     }
 
-    // Check user balance if profile exists
-    const currentBalance = currentInvestorProfile?.balance ?? (userProfile?.balance || 1500);
+    const latestUser = readLatestUserProfile();
+    const currentBalance = typeof latestUser?.balance === 'number'
+      ? latestUser.balance
+      : (currentInvestorProfile?.balance ?? userProfile?.balance ?? 1500);
+
     if (currentBalance < amount) {
-      alert(`⚠️ Saldo insuficiente (${currentBalance.toFixed(2)}€). Por favor recarga fondos para completar la donación de ${amount.toFixed(2)}€.`);
+      showToastFeedback(
+        'Saldo insuficiente',
+        `Tu saldo actual es de ${currentBalance.toFixed(2)}€. Recarga fondos para completar la donación de ${amount.toFixed(2)}€.`,
+        '⚠️',
+        true
+      );
       return;
     }
 
+    const nowTs = Date.now();
+    const uniqueSuffix = `${nowTs}-${Math.random().toString(36).slice(2, 6)}`;
     let updatedUser: any = null;
     let updatedMovements: any[] = [];
     let updatedSentGifts: any[] = [];
     let updatedReceivedGifts: any[] = [];
 
+    const user = { ...latestUser };
+    const senderName = user?.name || 'Ernesto vs';
+    const senderUsername = (user?.username || 'ernestovs').replace(/^@+/, '');
+    const senderAvatar = sanitizeAvatarForStorage(user?.avatar, DEFAULT_SENDER_AVATAR);
+    const receiverUsername = (top1Model.username || 'adrianalima_w1').replace(/^@+/, '');
+    const modelAvatar = sanitizeAvatarForStorage(
+      top1Model.avatar || (top1Model as any).photo,
+      DEFAULT_MODEL_AVATAR
+    );
+    const trimmedDedication = donationMessage.trim();
+
     // 1. Deduct from balance
     try {
-      const rawUser = localStorage.getItem('coll_userProfile');
-      const user = rawUser ? JSON.parse(rawUser) : (userProfile || { id: 'user-investor', name: 'Ernesto vs', username: 'ernestovs', balance: 1500, totalInvested: 0 });
-      user.balance = Math.max(0, Number(((user.balance || 0) - amount).toFixed(2)));
-      user.totalInvested = Number(((user.totalInvested || 0) + amount).toFixed(2));
+      user.balance = Math.max(0, Number(((Number(user.balance) || 0) - amount).toFixed(2)));
+      user.totalInvested = Number(((Number(user.totalInvested) || 0) + amount).toFixed(2));
       localStorage.setItem('coll_userProfile', JSON.stringify(user));
       updatedUser = user;
       setCurrentInvestorProfile(user);
+    } catch (e) {
+      console.error('Error updating balance for donation:', e);
+    }
 
-      // 2. Register in movements
+    // 2. Register in received gifts vault (Bóveda de Regalos Custodiados) FIRST so it is always stored
+    const receivedItem = {
+      id: `rec-don-${uniqueSuffix}`,
+      senderName,
+      senderUsername,
+      senderAvatar,
+      receiverName: modelFullName,
+      receiverUsername,
+      receiverAvatar: modelAvatar,
+      giftName: `Donación de ${amount.toFixed(2)}€`,
+      giftIcon: '💶',
+      price: amount,
+      euroCost: amount,
+      message: trimmedDedication || `¡Donación recibida para impulsar tu carrera! ✨`,
+      dateFormatted: 'Ahora mismo',
+      timestamp: nowTs,
+      status: 'delivered' as const,
+      isExclusive: amount >= 1000,
+      category: amount >= 1000 ? 'lujo' : (amount >= 100 ? 'intermedio' : 'basico')
+    };
+    updatedReceivedGifts = persistGiftItemToStorage(
+      RECEIVED_GIFTS_STORAGE_KEY,
+      INITIAL_RECEIVED_GIFTS,
+      receivedItem
+    );
+
+    // 3. Register in sent gifts history
+    const sentItem = {
+      id: `don-${uniqueSuffix}`,
+      senderName,
+      senderUsername,
+      senderAvatar,
+      receiverName: modelFullName,
+      receiverUsername,
+      receiverAvatar: modelAvatar,
+      giftName: `Donación de ${amount.toFixed(2)}€`,
+      giftIcon: '💶',
+      price: amount,
+      euroCost: amount,
+      message: trimmedDedication || `¡Gran pasarela! Te envío mi donación para impulsar tu posición como número 1 en el ranking ✨`,
+      dateFormatted: 'Ahora mismo',
+      timestamp: nowTs,
+      status: 'confirmed' as const,
+      isExclusive: amount >= 1000,
+      category: amount >= 1000 ? 'lujo' : (amount >= 100 ? 'intermedio' : 'basico')
+    };
+    updatedSentGifts = persistGiftItemToStorage(
+      SENT_GIFTS_STORAGE_KEY,
+      INITIAL_SENT_GIFTS,
+      sentItem
+    );
+
+    // 4. Register in financial movements
+    try {
       const rawMovements = localStorage.getItem('coll_movements');
       const movements = rawMovements ? JSON.parse(rawMovements) : [];
-      movements.unshift({
-        id: `mov-don-${Date.now()}`,
+      const movList = Array.isArray(movements) ? movements : [];
+      movList.unshift({
+        id: `mov-don-${uniqueSuffix}`,
         userId: user?.id || 'user-investor',
         type: 'investment',
         amount: -amount,
-        date: new Date().toISOString(),
+        date: new Date(nowTs).toISOString(),
         description: `Donación directa de apoyo a ${modelFullName} (Ranking #1 - Modelo Diamante)`
       });
-      localStorage.setItem('coll_movements', JSON.stringify(movements));
-      updatedMovements = movements;
+      localStorage.setItem('coll_movements', JSON.stringify(movList));
+      updatedMovements = movList;
+    } catch (e) {
+      console.error('Error saving donation movement:', e);
+    }
 
-      // 3. Register in sent gifts / donations storage
-      const rawSentGifts = localStorage.getItem('ff_sent_gifts_v3');
-      const sentGifts = rawSentGifts ? JSON.parse(rawSentGifts) : [];
-      const sentItem = {
-        id: `don-${Date.now()}`,
-        senderName: user?.name || 'Ernesto vs',
-        senderUsername: user?.username || 'ernestovs',
-        senderAvatar: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
-        receiverName: modelFullName,
-        receiverUsername: top1Model.username || 'adrianalima_w1',
-        giftName: `Donación de ${amount.toFixed(2)}€`,
-        giftIcon: '💶',
-        price: amount,
-        euroCost: amount,
-        message: donationMessage.trim() || `¡Gran pasarela! Te envío mi donación para impulsar tu posición como número 1 en el ranking ✨`,
-        dateFormatted: 'Ahora mismo',
-        timestamp: Date.now(),
-        status: 'confirmed',
-        category: 'intermedio'
-      };
-      sentGifts.unshift(sentItem);
-      localStorage.setItem('ff_sent_gifts_v3', JSON.stringify(sentGifts));
-      updatedSentGifts = sentGifts;
-
-      // 4. Register in received gifts for the recipient model
-      const rawReceivedGifts = localStorage.getItem('ff_received_gifts_v3');
-      const receivedGifts = rawReceivedGifts ? JSON.parse(rawReceivedGifts) : [];
-      const receivedItem = {
-        id: `rec-don-${Date.now()}`,
-        senderName: user?.name || 'Ernesto vs',
-        senderUsername: user?.username || 'ernestovs',
-        senderAvatar: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
-        receiverName: modelFullName,
-        receiverUsername: top1Model.username || 'adrianalima_w1',
-        receiverAvatar: top1Model.avatar || (top1Model as any).photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
-        giftName: `Donación de ${amount.toFixed(2)}€`,
-        giftIcon: '💶',
-        price: amount,
-        euroCost: amount,
-        message: donationMessage.trim() || `¡Donación recibida para impulsar tu carrera! ✨`,
-        dateFormatted: 'Ahora mismo',
-        timestamp: Date.now(),
-        status: 'delivered',
-        category: 'intermedio'
-      };
-      receivedGifts.unshift(receivedItem);
-      localStorage.setItem('ff_received_gifts_v3', JSON.stringify(receivedGifts));
-      updatedReceivedGifts = receivedGifts;
-
-      // 5. Update recipient model earnings in coll_models and coll_top_100_ranking
+    // 5. Update recipient model earnings in coll_models and coll_top_100_ranking
+    try {
       const rawModels = localStorage.getItem('coll_models');
       if (rawModels) {
         const modelsList = JSON.parse(rawModels);
@@ -361,6 +485,9 @@ export default function Top1ModelDonationCard({
           }
         }
       }
+    } catch (_) {}
+
+    try {
       const rawRanking = localStorage.getItem('coll_top_100_ranking');
       if (rawRanking) {
         const ranking = JSON.parse(rawRanking);
@@ -373,10 +500,10 @@ export default function Top1ModelDonationCard({
           }
         }
       }
+    } catch (_) {}
 
-      // 6. Add notification & balance credit for the recipient model (only if sender is not the recipient themselves)
-      const senderName = user?.name || 'Ernesto vs';
-      const senderUsername = user?.username || 'ernestovs';
+    // 6. Add notification & balance credit for the recipient model
+    try {
       const normalizeStr = (v?: string) =>
         (v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@+/, '').trim();
       const senderUserBase = normalizeStr(senderUsername).replace(/_[wm]\d+$/i, '');
@@ -387,14 +514,8 @@ export default function Top1ModelDonationCard({
         (senderUserBase.length >= 5 && senderUserBase === modelUserBase) ||
         (!!user?.id && !!top1Model?.id && user.id === top1Model.id);
 
-      const trimmedDedication = donationMessage.trim();
-      const creditId = `don-${Date.now()}`;
-      const modelAvatar =
-        top1Model.avatar ||
-        (top1Model as any).photo ||
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+      const creditId = `don-${uniqueSuffix}`;
 
-      // Always register a donation notification for the user making the donation so it appears immediately in the bell
       pushAppNotification({
         id: `notif-sent-${creditId}`,
         category: 'regalos',
@@ -406,11 +527,11 @@ export default function Top1ModelDonationCard({
           ? `Has donado ${amount.toFixed(2)}€ a ${modelFullName} con la dedicatoria: "${trimmedDedication}".`
           : `Has donado ${amount.toFixed(2)}€ a ${modelFullName} para impulsar su posición en el ranking.`,
         avatar: modelAvatar,
-        timestamp: Date.now(),
+        timestamp: nowTs,
         read: false,
         icon: '💶',
         amount,
-        actionLabel: 'Ver Ranking',
+        actionLabel: 'Abrir Bóveda',
         actionRanking: true,
         data: {
           type: 'donation_sent',
@@ -436,8 +557,8 @@ export default function Top1ModelDonationCard({
           message: trimmedDedication
             ? `${senderName} te ha donado ${amount.toFixed(2)}€ con la dedicatoria: "${trimmedDedication}".`
             : `${senderName} te ha donado ${amount.toFixed(2)}€ en el ranking de resultados finales.`,
-          avatar: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
-          timestamp: Date.now(),
+          avatar: senderAvatar,
+          timestamp: nowTs,
           read: false,
           icon: '💶',
           amount,
@@ -468,15 +589,13 @@ export default function Top1ModelDonationCard({
               senderName,
               amount,
               description: `Donación directa recibida de ${senderName} (${amount.toFixed(2)}€)${trimmedDedication ? ` · "${trimmedDedication}"` : ''}`,
-              timestamp: Date.now()
+              timestamp: nowTs
             });
             localStorage.setItem('coll_pending_recipient_credits', JSON.stringify(pendingCredits));
           }
         } catch (_) {}
       }
-    } catch (e) {
-      console.error(e);
-    }
+    } catch (_) {}
 
     // 7. Dispatch events across entire application
     if (updatedUser) {
@@ -486,6 +605,7 @@ export default function Top1ModelDonationCard({
     window.dispatchEvent(new CustomEvent('movements-updated', { detail: updatedMovements }));
     window.dispatchEvent(new CustomEvent('ff-sent-gifts-updated', { detail: updatedSentGifts }));
     window.dispatchEvent(new CustomEvent('ff-received-gifts-updated', { detail: updatedReceivedGifts }));
+    notifyUserGiftsVaultUpdated();
     window.dispatchEvent(new CustomEvent('models-updated'));
     window.dispatchEvent(new CustomEvent('ranking_videos_updated'));
     window.dispatchEvent(new Event('storage'));
@@ -497,23 +617,19 @@ export default function Top1ModelDonationCard({
         name: `Donación de ${amount.toFixed(2)}€`,
         cost: amount,
         recipientName: modelFullName,
-        senderName: currentInvestorProfile?.name || 'Ernesto vs',
+        senderName,
         channelSelector: '#top-1-ranking-model-container'
       }
     }));
 
     // 9. Show toast
-    setFeedbackToast({
-      show: true,
-      title: '¡Donación Enviada con Éxito!',
-      message: `Has donado ${amount.toFixed(2)}€ a ${modelFullName}. Deducido de tu saldo y acreditado en la cuenta de ${modelFullName}.`,
-      icon: '💶'
-    });
-
+    showToastFeedback(
+      '¡Donación Guardada en Bóveda!',
+      `Has donado ${amount.toFixed(2)}€ a ${modelFullName}. Ya aparece registrada en la Bóveda de Regalos Custodiados.`,
+      '💶',
+      false
+    );
     setDonationMessage('');
-    setTimeout(() => {
-      setFeedbackToast(null);
-    }, 4500);
   };
 
   // Handle Channel Extra Gift Send
@@ -521,93 +637,123 @@ export default function Top1ModelDonationCard({
     if (!selectedGift) return;
     const cost = selectedGift.price;
 
-    const currentBalance = currentInvestorProfile?.balance ?? (userProfile?.balance || 1500);
+    const latestUser = readLatestUserProfile();
+    const currentBalance = typeof latestUser?.balance === 'number'
+      ? latestUser.balance
+      : (currentInvestorProfile?.balance ?? userProfile?.balance ?? 1500);
+
     if (currentBalance < cost) {
-      alert(`⚠️ Saldo insuficiente (${currentBalance.toFixed(2)}€) para enviar "${selectedGift.name}" (${cost}€).`);
+      showToastFeedback(
+        'Saldo insuficiente',
+        `Tu saldo actual es de ${currentBalance.toFixed(2)}€ y necesitas ${cost}€ para enviar "${selectedGift.name}".`,
+        '⚠️',
+        true
+      );
       return;
     }
 
+    const nowTs = Date.now();
+    const uniqueSuffix = `${nowTs}-${Math.random().toString(36).slice(2, 6)}`;
     let updatedUser: any = null;
     let updatedMovements: any[] = [];
     let updatedSentGifts: any[] = [];
     let updatedReceivedGifts: any[] = [];
 
+    const user = { ...latestUser };
+    const senderName = user?.name || 'Ernesto vs';
+    const senderUsername = (user?.username || 'ernestovs').replace(/^@+/, '');
+    const senderAvatar = sanitizeAvatarForStorage(user?.avatar, DEFAULT_SENDER_AVATAR);
+    const receiverUsername = (top1Model.username || 'adrianalima_w1').replace(/^@+/, '');
+    const modelAvatar = sanitizeAvatarForStorage(
+      top1Model.avatar || (top1Model as any).photo,
+      DEFAULT_MODEL_AVATAR
+    );
+    const trimmedGiftMsg = giftMessage.trim();
+
+    // 1. Deduct balance from back office
     try {
-      // 1. Deduct balance from back office
-      const rawUser = localStorage.getItem('coll_userProfile');
-      const user = rawUser ? JSON.parse(rawUser) : (userProfile || { id: 'user-investor', name: 'Ernesto vs', username: 'ernestovs', balance: 1500, totalInvested: 0 });
-      user.balance = Math.max(0, Number(((user.balance || 0) - cost).toFixed(2)));
-      user.totalInvested = Number(((user.totalInvested || 0) + cost).toFixed(2));
+      user.balance = Math.max(0, Number(((Number(user.balance) || 0) - cost).toFixed(2)));
+      user.totalInvested = Number(((Number(user.totalInvested) || 0) + cost).toFixed(2));
       localStorage.setItem('coll_userProfile', JSON.stringify(user));
       updatedUser = user;
       setCurrentInvestorProfile(user);
+    } catch (e) {
+      console.error('Error updating balance for gift:', e);
+    }
 
-      // 2. Register movement
+    // 2. Register in received gifts vault (Bóveda de Regalos Custodiados) FIRST so it ALWAYS appears in z.png
+    const receivedItem = {
+      id: `rec-gift-${uniqueSuffix}`,
+      senderName,
+      senderUsername,
+      senderAvatar,
+      receiverName: modelFullName,
+      receiverUsername,
+      receiverAvatar: modelAvatar,
+      giftName: selectedGift.name,
+      giftIcon: selectedGift.icon,
+      price: selectedGift.price,
+      euroCost: selectedGift.price,
+      message: trimmedGiftMsg || `¡Regalo especial "${selectedGift.name}" recibido! 🎉💖`,
+      dateFormatted: 'Ahora mismo',
+      timestamp: nowTs,
+      status: 'delivered' as const,
+      category: selectedGift.category,
+      isExclusive: Boolean(selectedGift.isExclusive)
+    };
+    updatedReceivedGifts = persistGiftItemToStorage(
+      RECEIVED_GIFTS_STORAGE_KEY,
+      INITIAL_RECEIVED_GIFTS,
+      receivedItem
+    );
+
+    // 3. Register sent gift
+    const sentItem = {
+      id: `gift-${uniqueSuffix}`,
+      senderName,
+      senderUsername,
+      senderAvatar,
+      receiverName: modelFullName,
+      receiverUsername,
+      receiverAvatar: modelAvatar,
+      giftName: selectedGift.name,
+      giftIcon: selectedGift.icon,
+      price: selectedGift.price,
+      euroCost: selectedGift.price,
+      message: trimmedGiftMsg || `Regalo de canal especial entregado a ${modelFullName} por su liderazgo en el ranking 👑`,
+      dateFormatted: 'Ahora mismo',
+      timestamp: nowTs,
+      status: 'confirmed' as const,
+      category: selectedGift.category,
+      isExclusive: Boolean(selectedGift.isExclusive)
+    };
+    updatedSentGifts = persistGiftItemToStorage(
+      SENT_GIFTS_STORAGE_KEY,
+      INITIAL_SENT_GIFTS,
+      sentItem
+    );
+
+    // 4. Register movement
+    try {
       const rawMovements = localStorage.getItem('coll_movements');
       const movements = rawMovements ? JSON.parse(rawMovements) : [];
-      movements.unshift({
-        id: `mov-gift-${Date.now()}`,
+      const movList = Array.isArray(movements) ? movements : [];
+      movList.unshift({
+        id: `mov-gift-${uniqueSuffix}`,
         userId: user?.id || 'user-investor',
         type: 'investment',
         amount: -cost,
-        date: new Date().toISOString(),
+        date: new Date(nowTs).toISOString(),
         description: `Regalo de canal "${selectedGift.name}" enviado a ${modelFullName}`
       });
-      localStorage.setItem('coll_movements', JSON.stringify(movements));
-      updatedMovements = movements;
+      localStorage.setItem('coll_movements', JSON.stringify(movList));
+      updatedMovements = movList;
+    } catch (e) {
+      console.error('Error saving gift movement:', e);
+    }
 
-      // 3. Register sent gift
-      const rawSentGifts = localStorage.getItem('ff_sent_gifts_v3');
-      const sentGifts = rawSentGifts ? JSON.parse(rawSentGifts) : [];
-      const sentItem = {
-        id: `gift-${Date.now()}`,
-        senderName: user?.name || 'Ernesto vs',
-        senderUsername: user?.username || 'ernestovs',
-        senderAvatar: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
-        receiverName: modelFullName,
-        receiverUsername: top1Model.username || 'adrianalima_w1',
-        giftName: selectedGift.name,
-        giftIcon: selectedGift.icon,
-        price: selectedGift.price,
-        euroCost: selectedGift.price,
-        message: giftMessage.trim() || `Regalo de canal especial entregado a ${modelFullName} por su liderazgo en el ranking 👑`,
-        dateFormatted: 'Ahora mismo',
-        timestamp: Date.now(),
-        status: 'confirmed',
-        category: selectedGift.category,
-        isExclusive: selectedGift.isExclusive
-      };
-      sentGifts.unshift(sentItem);
-      localStorage.setItem('ff_sent_gifts_v3', JSON.stringify(sentGifts));
-      updatedSentGifts = sentGifts;
-
-      // 4. Register in received gifts for the recipient model
-      const rawReceivedGifts = localStorage.getItem('ff_received_gifts_v3');
-      const receivedGifts = rawReceivedGifts ? JSON.parse(rawReceivedGifts) : [];
-      const receivedItem = {
-        id: `rec-gift-${Date.now()}`,
-        senderName: user?.name || 'Ernesto vs',
-        senderUsername: user?.username || 'ernestovs',
-        senderAvatar: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
-        receiverName: modelFullName,
-        receiverUsername: top1Model.username || 'adrianalima_w1',
-        receiverAvatar: top1Model.avatar || (top1Model as any).photo || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
-        giftName: selectedGift.name,
-        giftIcon: selectedGift.icon,
-        price: selectedGift.price,
-        euroCost: selectedGift.price,
-        message: giftMessage.trim() || `¡Regalo especial "${selectedGift.name}" recibido! 🎉💖`,
-        dateFormatted: 'Ahora mismo',
-        timestamp: Date.now(),
-        status: 'delivered',
-        category: selectedGift.category,
-        isExclusive: selectedGift.isExclusive
-      };
-      receivedGifts.unshift(receivedItem);
-      localStorage.setItem('ff_received_gifts_v3', JSON.stringify(receivedGifts));
-      updatedReceivedGifts = receivedGifts;
-
-      // 5. Update recipient model earnings in coll_models and coll_top_100_ranking
+    // 5. Update recipient model earnings in coll_models and coll_top_100_ranking
+    try {
       const rawModels = localStorage.getItem('coll_models');
       if (rawModels) {
         const modelsList = JSON.parse(rawModels);
@@ -621,6 +767,9 @@ export default function Top1ModelDonationCard({
           }
         }
       }
+    } catch (_) {}
+
+    try {
       const rawRanking = localStorage.getItem('coll_top_100_ranking');
       if (rawRanking) {
         const ranking = JSON.parse(rawRanking);
@@ -633,10 +782,10 @@ export default function Top1ModelDonationCard({
           }
         }
       }
+    } catch (_) {}
 
-      // 6. Add notification & balance credit for the recipient model (only if sender is not the recipient themselves)
-      const senderName = user?.name || 'Ernesto vs';
-      const senderUsername = user?.username || 'ernestovs';
+    // 6. Add notification & balance credit for the recipient model
+    try {
       const normalizeStr = (v?: string) =>
         (v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^@+/, '').trim();
       const senderUserBase = normalizeStr(senderUsername).replace(/_[wm]\d+$/i, '');
@@ -647,14 +796,8 @@ export default function Top1ModelDonationCard({
         (senderUserBase.length >= 5 && senderUserBase === modelUserBase) ||
         (!!user?.id && !!top1Model?.id && user.id === top1Model.id);
 
-      const trimmedGiftMsg = giftMessage.trim();
-      const creditId = `gift-${Date.now()}`;
-      const modelAvatar =
-        top1Model.avatar ||
-        (top1Model as any).photo ||
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+      const creditId = `gift-${uniqueSuffix}`;
 
-      // Always register a gift donation notification for the user sending the gift so it appears immediately in the bell
       pushAppNotification({
         id: `notif-sent-${creditId}`,
         category: 'regalos',
@@ -666,11 +809,11 @@ export default function Top1ModelDonationCard({
           ? `Has enviado "${selectedGift.name}" (${cost}€) a ${modelFullName} con la dedicatoria: "${trimmedGiftMsg}".`
           : `Has enviado "${selectedGift.name}" (${cost}€) a ${modelFullName} en el ranking de alta costura.`,
         avatar: modelAvatar,
-        timestamp: Date.now(),
+        timestamp: nowTs,
         read: false,
         icon: selectedGift.icon || '🎁',
         amount: cost,
-        actionLabel: 'Ver Ranking',
+        actionLabel: 'Abrir Bóveda',
         actionRanking: true,
         data: {
           type: 'gift_sent',
@@ -697,8 +840,8 @@ export default function Top1ModelDonationCard({
           message: trimmedGiftMsg
             ? `${senderName} te ha enviado "${selectedGift.name}" (${cost}€) con la dedicatoria: "${trimmedGiftMsg}". Guardado en tu bóveda.`
             : `${senderName} te ha enviado "${selectedGift.name}" (${cost}€). Guardado en tu bóveda.`,
-          avatar: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
-          timestamp: Date.now(),
+          avatar: senderAvatar,
+          timestamp: nowTs,
           read: false,
           icon: selectedGift.icon || '🎁',
           amount: cost,
@@ -730,15 +873,13 @@ export default function Top1ModelDonationCard({
               senderName,
               amount: cost,
               description: `Regalo "${selectedGift.name}" (${cost}€) recibido de ${senderName}${trimmedGiftMsg ? ` · "${trimmedGiftMsg}"` : ''}`,
-              timestamp: Date.now()
+              timestamp: nowTs
             });
             localStorage.setItem('coll_pending_recipient_credits', JSON.stringify(pendingCredits));
           }
         } catch (_) {}
       }
-    } catch (e) {
-      console.error(e);
-    }
+    } catch (_) {}
 
     // 7. Dispatch events across entire application
     if (updatedUser) {
@@ -748,6 +889,7 @@ export default function Top1ModelDonationCard({
     window.dispatchEvent(new CustomEvent('movements-updated', { detail: updatedMovements }));
     window.dispatchEvent(new CustomEvent('ff-sent-gifts-updated', { detail: updatedSentGifts }));
     window.dispatchEvent(new CustomEvent('ff-received-gifts-updated', { detail: updatedReceivedGifts }));
+    notifyUserGiftsVaultUpdated();
     window.dispatchEvent(new CustomEvent('models-updated'));
     window.dispatchEvent(new CustomEvent('ranking_videos_updated'));
     window.dispatchEvent(new Event('storage'));
@@ -759,23 +901,19 @@ export default function Top1ModelDonationCard({
         name: selectedGift.name,
         cost: selectedGift.price,
         recipientName: modelFullName,
-        senderName: currentInvestorProfile?.name || 'Ernesto vs',
+        senderName,
         channelSelector: '#top-1-ranking-model-container'
       }
     }));
 
-    // 9. Show toast
-    setFeedbackToast({
-      show: true,
-      title: `¡Regalo "${selectedGift.name}" Enviado!`,
-      message: `Has enviado ${selectedGift.icon} ${selectedGift.name} (${cost}€) a ${modelFullName}. Deducido de tu saldo y recibido por ${modelFullName}.`,
-      icon: selectedGift.icon
-    });
-
+    // 9. Show toast confirming vault custody
+    showToastFeedback(
+      `¡Regalo "${selectedGift.name}" Guardado en Bóveda!`,
+      `Has enviado ${selectedGift.icon} ${selectedGift.name} (${cost}€) a ${modelFullName}. Ya está custodiado en la Bóveda de Regalos.`,
+      selectedGift.icon,
+      false
+    );
     setGiftMessage('');
-    setTimeout(() => {
-      setFeedbackToast(null);
-    }, 4500);
   };
 
   return (
@@ -1151,17 +1289,46 @@ export default function Top1ModelDonationCard({
 
       {/* Floating Feedback Toast Notification */}
       {feedbackToast?.show && (
-        <div className="mt-4 bg-emerald-950 text-white border-2 border-emerald-400 rounded-2xl p-3.5 shadow-xl flex items-center gap-3 animate-scale-in">
+        <div
+          className={`mt-4 text-white border-2 rounded-2xl p-3.5 shadow-xl flex flex-wrap sm:flex-nowrap items-center gap-3 animate-scale-in ${
+            feedbackToast.isError
+              ? 'bg-rose-950 border-rose-400'
+              : 'bg-emerald-950 border-emerald-400'
+          }`}
+        >
           <span className="text-2xl shrink-0">{feedbackToast.icon}</span>
           <div className="flex-1 min-w-0">
-            <h6 className="text-xs font-black text-emerald-300 uppercase tracking-wide m-0">
+            <h6
+              className={`text-xs font-black uppercase tracking-wide m-0 ${
+                feedbackToast.isError ? 'text-rose-300' : 'text-emerald-300'
+              }`}
+            >
               {feedbackToast.title}
             </h6>
-            <p className="text-[11px] text-emerald-100 font-medium m-0 leading-tight">
+            <p
+              className={`text-[11px] font-medium m-0 leading-tight ${
+                feedbackToast.isError ? 'text-rose-100' : 'text-emerald-100'
+              }`}
+            >
               {feedbackToast.message}
             </p>
           </div>
-          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+          {!feedbackToast.isError && (
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(
+                  new CustomEvent('open-ranking-tab', {
+                    detail: { tab: 'regalos', subTab: 'received' }
+                  })
+                );
+              }}
+              className="custom-bg px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] uppercase tracking-wider shrink-0 cursor-pointer transition shadow-sm"
+            >
+              Ver en Bóveda
+            </button>
+          )}
+          {!feedbackToast.isError && <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />}
         </div>
       )}
     </div>

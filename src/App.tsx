@@ -9,7 +9,12 @@ import { ModelProfile, UserSessionProfile, InvestmentSession, ProjectData, ChatM
 import { seedInitialData, generateTop100Ranking, RankingModel } from './utils/seedData';
 import { clearAllContestParticipationStorage, isCurrentUserParticipant } from './utils/roundsDatabase';
 import { compressAndResizeImage } from './utils/imageCompressor';
-import { getOrAssignReferenceNumber, generateNextReferenceNumber } from './utils/referenceNumbers';
+import {
+  getOrAssignReferenceNumber,
+  generateNextReferenceNumber,
+  buildFashionFinancesReferralUrl,
+  findReferenceOwnerMatch,
+} from './utils/referenceNumbers';
 import { syncAllAppUsersToServer } from './utils/registeredUsersSync';
 import {
   checkClientLoginThrottle,
@@ -870,6 +875,18 @@ export default function App() {
   const [addFundsAmount, setAddFundsAmount] = useState('50');
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [showLandingView, setShowLandingView] = useState(false);
+  const prevLandingUserIdRef = useRef<string | null>(userProfile?.id || null);
+
+  useEffect(() => {
+    const nextId = userProfile?.id || null;
+    if (nextId !== prevLandingUserIdRef.current) {
+      prevLandingUserIdRef.current = nextId;
+      if (nextId) {
+        setShowLandingView(false);
+      }
+    }
+  }, [userProfile?.id]);
 
   const [appLanguage, setAppLanguage] = useState<SupportedLanguage>(() => getStoredLanguage());
   const appLanguageRef = useRef<SupportedLanguage>(appLanguage);
@@ -929,6 +946,8 @@ export default function App() {
   const [regPais, setRegPais] = useState('');
   const [regTelefono, setRegTelefono] = useState('');
   const [regEmail, setRegEmail] = useState('');
+  const [regError, setRegError] = useState<string | null>(null);
+  const [isReferralInvite, setIsReferralInvite] = useState<boolean>(false);
 
   // Welcome Email simulation and Password recovery states
   const [showWelcomeEmailModal, setShowWelcomeEmailModal] = useState(false);
@@ -1426,9 +1445,32 @@ export default function App() {
 
     try {
       const params = new URLSearchParams(window.location.search);
-      const sponsorParam = params.get('sponsor') || params.get('Sponsor') || params.get('ref');
-      if (sponsorParam && sponsorParam.trim() && sponsorParam.trim().toLowerCase() !== 'user') {
-        setRegSponsorId(sponsorParam.trim());
+      const rawSponsor = params.get('sponsor') || params.get('Sponsor') || params.get('ref');
+      const wantsRegister =
+        params.get('register') === '1' ||
+        params.get('register') === 'true' ||
+        window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/ref';
+
+      if (rawSponsor && rawSponsor.trim() && rawSponsor.trim().toLowerCase() !== 'user') {
+        const cleanSponsor = rawSponsor.trim().replace(/^#/, '');
+        setRegSponsorId(cleanSponsor);
+        setIsReferralInvite(true);
+        setRegError(null);
+        setShowRegisterModal(true);
+        try {
+          sessionStorage.setItem('ff_pending_referral_sponsor', cleanSponsor);
+        } catch {}
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('register');
+          if (cleanUrl.pathname.replace(/\/+$/, '').toLowerCase() === '/ref') {
+            cleanUrl.pathname = '/';
+          }
+          window.history.replaceState({}, '', `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+        } catch {}
+      } else if (wantsRegister) {
+        setRegError(null);
+        setShowRegisterModal(true);
       }
     } catch (e) {}
   }, []);
@@ -2021,6 +2063,7 @@ export default function App() {
     localStorage.removeItem('coll_userProfile');
     setSelectedModelForExpandedView(null);
     setSelectedModelForView(null);
+    setShowLandingView(false);
     setActiveTabTab('home');
     alert('🔒 Has cerrado sesión y has sido redirigido a la página de inicio.');
   };
@@ -2115,6 +2158,7 @@ export default function App() {
 
     userProfileRef.current = profile;
     setUserProfile(profile);
+    setShowLandingView(false);
     setEditAvatar(profile.avatar || '');
     setEditBio(profile.bio || '');
     setEditDireccion(profile.direccion || '');
@@ -2160,7 +2204,6 @@ export default function App() {
     setPendingWelcomeProjects(null);
     
     setActiveTabTab('profile');
-    alert(`🔑 ¡Acceso concedido! Bienvenido/a a Fashion Finances como ${profile.role === 'model' ? 'Modelo' : 'Inversor Estratégico'}.`);
   };
 
   const handleRequestPasswordByEmail = (e: React.FormEvent) => {
@@ -3144,6 +3187,7 @@ export default function App() {
     resetFinanzasExpositionsOnLogin();
     setSelectedModelForExpandedView(null);
     setSelectedModelForView(null);
+    setShowLandingView(false);
     if (role === 'investor') {
       const ernestoProfile: UserSessionProfile = {
         id: 'user-ernesto',
@@ -3284,8 +3328,9 @@ export default function App() {
   // Submition register account trigger
   const handleRegisterNewAccount = (e: React.FormEvent) => {
     e.preventDefault();
+    setRegError(null);
     if (!regName || !regLastName || !regUsername || !regInstagram || !regTikTok || !regDireccion || !regCiudad || !regPassword || !regCodigoPostal || !regPais || !regTelefono || !regEmail) {
-      alert("Por favor, rellene todos los campos. Todos son obligatorios (incluyendo Ciudad, Contraseña, Código Postal y País).");
+      setRegError("Por favor, rellene todos los campos obligatorios (incluyendo Ciudad, Contraseña, Código Postal y País).");
       return;
     }
 
@@ -3302,25 +3347,18 @@ export default function App() {
     const isGmailUserValid = /^[a-z0-9.+]+$/.test(emailUser);
 
     if (!endsWithGmail) {
-      alert("Error de seguridad: Solamente se permiten correos electrónicos con la extensión oficial de @gmail (ej. usuario@gmail.com o usuario@gmail).");
+      setRegError("Solamente se permiten correos electrónicos con extensión @gmail (ej. usuario@gmail.com).");
       return;
     }
 
     if (!isGmailUserValid) {
-      alert("Error de seguridad: El nombre del correo electrónico contiene caracteres no válidos para la arquitectura de Gmail. Solo se permiten letras (a-z), números (0-9), puntos (.) y signos más (+).");
+      setRegError("El nombre del correo electrónico contiene caracteres no válidos para Gmail. Solo se permiten letras (a-z), números (0-9), puntos (.) y signos más (+).");
       return;
     }
 
-    const normSponsor = regSponsorId.trim().toLowerCase().replace(/^#/, '').replace(/^@/, '');
-    const matchedSponsor = normSponsor
-      ? models.find(
-          (m) =>
-            m.id.toLowerCase() === normSponsor ||
-            (m.referenceNumber && m.referenceNumber.toLowerCase() === normSponsor) ||
-            (m.username && m.username.toLowerCase() === normSponsor)
-        )
-      : undefined;
-    const chosenSponsorId = matchedSponsor?.id || regSponsorId || models[0]?.id || 'model-1';
+    const matchedSponsor = findReferenceOwnerMatch(regSponsorId, models);
+    const cleanedRegSponsor = regSponsorId.trim().replace(/^#/, '');
+    const chosenSponsorId = matchedSponsor?.id || cleanedRegSponsor || models[0]?.id || 'model-1';
 
     const newId = generateNextUserId();
     const cleanRegUsername = regUsername.toLowerCase().replace(/[^a-z0-9_]/g, '') || regUsername.toLowerCase().replace(/[^a-z]/g, '');
@@ -3379,6 +3417,7 @@ export default function App() {
         id: newId,
         name: `${regName} ${regLastName}`,
         username: cleanRegUsername,
+        role: 'model',
         referenceNumber: newReferenceNumber,
         avatar: regGender === 'male' 
           ? 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=600'
@@ -3417,13 +3456,99 @@ export default function App() {
       }
     }
 
-    // Update old sponsor's referidosCount state
+    // Update sponsor's referidosCount state
     nextModels = nextModels.map(m => {
-      if (m.id === chosenSponsorId) {
+      const mRef = getOrAssignReferenceNumber(m.id, m.username, m.referenceNumber);
+      if (m.id === chosenSponsorId || (matchedSponsor && mRef === matchedSponsor.referenceNumber)) {
         return { ...m, referidosCount: m.referidosCount + 1 };
       }
       return m;
     });
+
+    // Record the referred signup into sponsor's patrocinados & persistent referral log
+    const newPatrocinadoEntry: Patrocinado = {
+      id: newId,
+      name: `${regName.trim()} ${regLastName.trim()}`.trim(),
+      username: cleanRegUsername,
+      referenceNumber: newReferenceNumber,
+      avatar: newProfile.avatar,
+      role: regRole,
+      registeredAt: new Date().toLocaleDateString('es-ES', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      }),
+      earningsGenerated: 0,
+      status: 'active',
+      address: regDireccion,
+      phone: regTelefono,
+      email: regEmail,
+      sponsorId: chosenSponsorId,
+    };
+
+    try {
+      const logRaw = localStorage.getItem('ff_referred_signups_v1');
+      const logParsed = logRaw ? JSON.parse(logRaw) : [];
+      const nextLog = Array.isArray(logParsed)
+        ? [
+            {
+              ...newPatrocinadoEntry,
+              sponsorRef: matchedSponsor?.referenceNumber || cleanedRegSponsor,
+              createdAt: Date.now(),
+            },
+            ...logParsed.filter((item: any) => item?.username !== cleanRegUsername),
+          ]
+        : [
+            {
+              ...newPatrocinadoEntry,
+              sponsorRef: matchedSponsor?.referenceNumber || cleanedRegSponsor,
+              createdAt: Date.now(),
+            },
+          ];
+      localStorage.setItem('ff_referred_signups_v1', JSON.stringify(nextLog));
+    } catch {}
+
+    // If current session matches the sponsor (or adding to local patrocinados list), sync immediately
+    try {
+      const activeProf = userProfileRef.current;
+      const activeRef = activeProf
+        ? getOrAssignReferenceNumber(activeProf.id, activeProf.username, activeProf.referenceNumber)
+        : null;
+      const isCurrentUserSponsor =
+        !activeProf ||
+        activeProf.id === chosenSponsorId ||
+        (activeProf.username && matchedSponsor?.username && activeProf.username.toLowerCase() === matchedSponsor.username.toLowerCase()) ||
+        (activeRef && (activeRef === matchedSponsor?.referenceNumber || activeRef === cleanedRegSponsor));
+
+      if (isCurrentUserSponsor) {
+        const storedPat = readStoredPatrocinados();
+        const nextPatList = [
+          newPatrocinadoEntry,
+          ...storedPat.filter((p) => p.id !== newId && p.username !== cleanRegUsername),
+        ];
+        localStorage.setItem('coll_patrocinados', JSON.stringify(nextPatList));
+        setPatrocinadosList(nextPatList);
+        window.dispatchEvent(new CustomEvent(PATROCINADOS_UPDATED_EVENT, { detail: { patrocinados: nextPatList } }));
+      }
+    } catch {}
+
+    // Notify sponsor about their newly registered referral
+    if (matchedSponsor || cleanedRegSponsor) {
+      pushAppNotification({
+        id: `notif-ref-signup-${Date.now()}`,
+        category: 'comisiones',
+        title: '🎉 ¡Nuevo referido registrado con tu enlace!',
+        message: `${newPatrocinadoEntry.name} (@${cleanRegUsername}, Ref #${newReferenceNumber}) se ha registrado usando tu invitación de patrocinador.`,
+        avatar: newProfile.avatar,
+        timestamp: Date.now(),
+        read: false,
+        icon: '🤝',
+        actionLabel: 'Ver Patrocinados',
+        targetTab: 'patrocinados',
+        recipientId: chosenSponsorId,
+        recipientUsername: matchedSponsor?.username,
+      });
+    }
 
     const nextProjects: ProjectData[] = [];
 
@@ -3447,11 +3572,14 @@ export default function App() {
     setRegPais('');
     setRegTelefono('');
     setRegEmail('');
+    setRegError(null);
+    setIsReferralInvite(false);
+    try {
+      sessionStorage.removeItem('ff_pending_referral_sponsor');
+    } catch {}
 
     setShowRegisterModal(false);
     setShowWelcomeEmailModal(true);
-    
-    alert(`📥 ¡Enhorabuena! Tu cuenta ha sido gestionada con tu Nº de Referencia único #${newReferenceNumber}. Acabas de recibir tu correo electrónico de bienvenida en la plataforma con el enlace de acceso.`);
   };
 
   // Login handler submitting username search or simulation login profile builder
@@ -3632,7 +3760,8 @@ export default function App() {
         verified: true,
         bankInfoProvided: true,
         registeredAt: '2026-05-20',
-        bio: foundModel.bio || ''
+        bio: foundModel.bio || '',
+        gender: (foundModel as any).gender || 'female'
       };
       
       setUserProfile(modelUser);
@@ -3900,8 +4029,8 @@ export default function App() {
     );
   }
 
-  // If fully loaded but session is empty/cleared (Logged out)
-  if (!userProfile) {
+  // If fully loaded and session is empty/cleared OR user explicitly navigated to Inicio (LandingPage)
+  if (!userProfile || showLandingView) {
     const combinedRankedModels = [
       ...top100Rankings.females,
       ...top100Rankings.males
@@ -3922,12 +4051,21 @@ export default function App() {
           onLoginClick={() => setShowLoginModal(true)}
           onRegisterClick={() => setShowRegisterModal(true)}
           onModelClick={(model) => setSelectedModelForExpandedView(model)}
+          isLoggedIn={Boolean(userProfile)}
+          onReturnToProfile={() => {
+            setShowLandingView(false);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
         />
 
         {/* Render register modal if requested inside landing page */}
         <RegisterModal
           show={showRegisterModal}
-          onClose={() => setShowRegisterModal(false)}
+          onClose={() => {
+            setShowRegisterModal(false);
+            setRegError(null);
+            setIsReferralInvite(false);
+          }}
           onOpenLogin={() => setShowLoginModal(true)}
           onSubmit={handleRegisterNewAccount}
           models={models}
@@ -3963,6 +4101,8 @@ export default function App() {
           setRegSponsorId={setRegSponsorId}
           sponsorSearchQuery={sponsorSearchQuery}
           setSponsorSearchQuery={setSponsorSearchQuery}
+          regError={regError}
+          isReferralInvite={isReferralInvite}
         />
 
         {/* 🔑 Choose / Search Simulation Username Login Modal for Guest Users */}
@@ -4175,7 +4315,7 @@ export default function App() {
                   #{pendingWelcomeProfile.referenceNumber}
                 </p>
                 <p className="text-[11px] font-mono font-semibold text-rose-700 break-all">
-                  https://fashion.finances/ref?sponsor={pendingWelcomeProfile.referenceNumber}
+                  {buildFashionFinancesReferralUrl(pendingWelcomeProfile.referenceNumber)}
                 </p>
               </div>
               <button
@@ -4487,16 +4627,6 @@ export default function App() {
                     {`${(Number(userProfile.balance) || 0).toFixed(2)}€`}
                   </strong>
                 </div>
-                {isAdrianaLimaAccount && (
-                  <button
-                    onClick={() => setShowAddFundsModal(true)}
-                    style={{ backgroundColor: '#FF48FE' }}
-                    className="hover:opacity-90 text-white rounded-lg p-1.5 sm:p-2 transition-all cursor-pointer flex items-center justify-center shrink-0 shadow-2xs active:scale-95"
-                    title="Añadir fondos simulados"
-                  >
-                    <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                  </button>
-                )}
               </div>
 
               {/* 🛡️ Botón Panel de Administración (solo sale en el perfil de Adriana Lima) */}
@@ -4576,6 +4706,19 @@ export default function App() {
 
            {/* Navigation Menu */}
           <nav className="bg-white rounded-2xl border border-slate-100 p-2 shadow-xs space-y-1" id="nav-menu">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedModelForView(null);
+                setShowLandingView(true);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-semibold tracking-wide transition-all text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            >
+              <Home className="w-4 h-4" />
+              <span>Inicio</span>
+            </button>
+
             {userProfile.role !== 'model' ? (
               <>
                 <button
@@ -4843,6 +4986,10 @@ export default function App() {
                   setModelViewSourceTab(null);
                 }
                 setActiveTabTab(tab as any);
+              }}
+              onOpenHome={() => {
+                setSelectedModelForView(null);
+                setShowLandingView(true);
               }}
               onLogout={handleLogout}
               selectedModelForView={selectedModelForView}
@@ -5919,7 +6066,17 @@ export default function App() {
                 onAddPatrocinado={handleAddPatrocinado}
                 onDeletePatrocinado={handleDeletePatrocinado}
                 onRecordCommission={handleRecordPatrocinadoCommission}
-                onOpenRegisterForm={() => setShowRegisterModal(true)}
+                onOpenRegisterForm={() => {
+                  const myRef = getOrAssignReferenceNumber(
+                    userProfile.id,
+                    userProfile.username,
+                    userProfile.referenceNumber
+                  );
+                  setRegSponsorId(myRef);
+                  setRegError(null);
+                  setIsReferralInvite(true);
+                  setShowRegisterModal(true);
+                }}
                 onSelectModel={(model) => {
                   setSelectedModelForView(model);
                   setModelViewSourceTab('patrocinados');
@@ -6055,6 +6212,8 @@ export default function App() {
                 if (modelObj) {
                   setSelectedModelForView(modelObj);
                   setActiveTabTab('home');
+                  setProfileScrollNonce(n => n + 1);
+                  scrollAppToTop();
                   return;
                 }
                 let target = models.find(m => m.id === modelId);
@@ -6071,6 +6230,8 @@ export default function App() {
                 if (target) {
                   setSelectedModelForView(target);
                   setActiveTabTab('home');
+                  setProfileScrollNonce(n => n + 1);
+                  scrollAppToTop();
                 } else if (modelId) {
                   const isAdriana = modelId.toLowerCase().includes('adriana');
                   const isAlessandra = modelId.toLowerCase().includes('alessandra');
@@ -6097,6 +6258,8 @@ export default function App() {
                   };
                   setSelectedModelForView(fallbackModel);
                   setActiveTabTab('home');
+                  setProfileScrollNonce(n => n + 1);
+                  scrollAppToTop();
                 }
               }}
               onNavigateToTab={(tab, targetStoreId) => {
@@ -6333,7 +6496,11 @@ export default function App() {
       {/* 2. Registration account Modal */}
       <RegisterModal
         show={showRegisterModal}
-        onClose={() => setShowRegisterModal(false)}
+        onClose={() => {
+          setShowRegisterModal(false);
+          setRegError(null);
+          setIsReferralInvite(false);
+        }}
         onOpenLogin={() => setShowLoginModal(true)}
         onSubmit={handleRegisterNewAccount}
         models={models}
@@ -6369,6 +6536,8 @@ export default function App() {
         setRegSponsorId={setRegSponsorId}
         sponsorSearchQuery={sponsorSearchQuery}
         setSponsorSearchQuery={setSponsorSearchQuery}
+        regError={regError}
+        isReferralInvite={isReferralInvite}
       />
 
       {/* ✉️ Modal de Bienvenida con Nº de Referencia Único tras Registrarse */}
@@ -6392,7 +6561,7 @@ export default function App() {
                 #{pendingWelcomeProfile.referenceNumber}
               </p>
               <p className="text-[11px] font-mono font-semibold text-rose-700 break-all">
-                https://fashion.finances/ref?sponsor={pendingWelcomeProfile.referenceNumber}
+                {buildFashionFinancesReferralUrl(pendingWelcomeProfile.referenceNumber)}
               </p>
             </div>
             <button

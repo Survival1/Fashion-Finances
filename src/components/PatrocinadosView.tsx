@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { ModelProfile, UserSessionProfile } from '../types';
 import { motion, AnimatePresence } from 'motion/react';
+import QRCode from 'qrcode';
 import {
   getOrAssignReferenceNumber,
   generateNextReferenceNumber,
@@ -98,6 +99,9 @@ export default function PatrocinadosView({
   const [visibleCount, setVisibleCount] = useState(5);
   const [activeTab, setActiveTab] = useState<'all' | 'investor' | 'model' | 'pending'>('all');
   const [showQrModal, setShowQrModal] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrCopied, setQrCopied] = useState(false);
+  const [qrDownloaded, setQrDownloaded] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showInstagramKit, setShowInstagramKit] = useState(true);
   const [copiedInstagramMsg, setCopiedInstagramMsg] = useState(false);
@@ -112,15 +116,66 @@ export default function PatrocinadosView({
   };
 
   const sponsorModel = models.find(m => m.id === patrocinadorId) || models.find(m => m.id === 'topf-1' || m.id === 'model-1') || models[0];
-  const syncedSponsorLikes = useSyncedAccumulatedLikes({
-    username: sponsorModel?.username,
-    name: sponsorModel?.name
-  });
+  const syncedUserLikes = useSyncedAccumulatedLikes(
+    {
+      username: currentUser?.username,
+      name: currentUser?.name
+    },
+    currentUser?.role === 'visitor'
+  );
   const userReferenceNumber =
     currentUser && currentUser.role !== 'visitor'
       ? getOrAssignReferenceNumber(currentUser.id, currentUser.username, currentUser.referenceNumber)
       : getOrAssignReferenceNumber('user-investor', 'adrianalima');
   const referralLink = buildFashionFinancesReferralUrl(userReferenceNumber);
+
+  // Generate real scannable high-error-correction QR code encoding the live referral link
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(referralLink, {
+      width: 512,
+      margin: 2,
+      errorCorrectionLevel: 'H',
+      color: {
+        dark: '#4c0519',
+        light: '#ffffff',
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch((err) => {
+        console.error('Error generating QR code:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [referralLink]);
+
+  const copyTextReliable = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.top = '-9999px';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      textarea.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  };
 
   // Simulated / synced transaction states for top animations
   const [simulatedEarnings, setSimulatedEarnings] = useState(0);
@@ -325,7 +380,7 @@ export default function PatrocinadosView({
   const instagramInvitationText = `✨ ¡Te invito a unirte a Fashion Finances! La primera plataforma que une la elegancia de la Alta Costura con inversiones inteligentes de patrocinio. 💎 Regístrate gratis con mi enlace preferente, descubre el portafolio de modelos top y gana comisiones reales: ${referralLink} #FashionFinances #ModayFinanzas #HauteCouture`;
 
   const handleCopyInstagramInvitation = () => {
-    navigator.clipboard.writeText(instagramInvitationText).catch(() => {});
+    void copyTextReliable(instagramInvitationText);
     setCopiedInstagramMsg(true);
     setTimeout(() => setCopiedInstagramMsg(false), 2500);
   };
@@ -474,7 +529,7 @@ export default function PatrocinadosView({
                     <Heart className="w-4 h-4 fill-white text-white shrink-0" />
                     <span className="font-semibold tracking-tight">Total Likes:</span>
                     <strong className="font-extrabold tabular-nums">
-                      {syncedSponsorLikes.totalLikes.toLocaleString('es-ES')}
+                      {syncedUserLikes.totalLikes.toLocaleString('es-ES')}
                     </strong>
                   </div>
                 </div>
@@ -651,7 +706,7 @@ export default function PatrocinadosView({
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard.writeText(referralLink).catch(() => {});
+                    void copyTextReliable(referralLink);
                     setCopied(true);
                     setTimeout(() => setCopied(false), 2500);
                   }}
@@ -1398,116 +1453,141 @@ export default function PatrocinadosView({
     </div>
   );
 
+  function handleDownloadQrPng() {
+    if (!qrDataUrl) return;
+    const filename = `fashion-finances-qr-${userReferenceNumber}.png`;
+
+    const triggerDownload = (href: string) => {
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setQrDownloaded(true);
+      setTimeout(() => setQrDownloaded(false), 2500);
+    };
+
+    try {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 720;
+        canvas.height = 860;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          triggerDownload(qrDataUrl);
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#d91463';
+        ctx.fillRect(0, 0, canvas.width, 96);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 28px serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('FASHION FINANCES', canvas.width / 2, 50);
+        ctx.font = 'bold 16px monospace';
+        ctx.fillText('INVITACIÓN OFICIAL DE REGISTRO PREFERENTE', canvas.width / 2, 78);
+
+        ctx.drawImage(img, 104, 132, 512, 512);
+
+        ctx.fillStyle = '#881337';
+        ctx.font = 'bold 26px monospace';
+        ctx.fillText(`SPONSOR REF: #${userReferenceNumber}`, canvas.width / 2, 704);
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '18px sans-serif';
+        ctx.fillText('Escanea este código QR para crear tu cuenta', canvas.width / 2, 748);
+        ctx.fillText('y vincularte automáticamente con tu patrocinador', canvas.width / 2, 778);
+
+        triggerDownload(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => triggerDownload(qrDataUrl);
+      img.src = qrDataUrl;
+    } catch (_) {
+      triggerDownload(qrDataUrl);
+    }
+  }
+
   function QrCodeModal() {
     return (
-      <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in" id="qr_code-modal-overlay">
-        <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-pink-200 shadow-2xl relative text-center space-y-6">
-          <button 
-            type="button" 
+      <div
+        className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in"
+        id="qr_code-modal-overlay"
+        onClick={() => setShowQrModal(false)}
+      >
+        <div
+          className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-pink-200 shadow-2xl relative text-center space-y-5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
             onClick={() => setShowQrModal(false)}
             className="absolute top-4 right-4 p-1.5 rounded-full hover:bg-pink-50 text-slate-400 hover:text-slate-600 cursor-pointer transition border-0 bg-transparent"
+            aria-label="Cerrar código QR"
           >
             <X className="w-5 h-5" />
           </button>
-          
+
           <div className="space-y-1 text-center">
             <span className="text-[10px] font-black text-rose-500 uppercase tracking-widest block font-mono">👑 COUTURES OFICIAL CLUB</span>
             <h3 className="text-lg font-serif font-black text-rose-950 uppercase">Tu Invitación Runway QR</h3>
-            <p className="text-xs text-slate-500 font-medium">Escanea este código de alta definición para referir directamente a tus patrocinados.</p>
+            <p className="text-xs text-slate-500 font-medium">Escanea este código QR con cualquier cámara para abrir el registro con tu código de patrocinador.</p>
           </div>
-          
-          {/* Visual QR Code Card */}
+
+          {/* Real Scannable QR Code Card */}
           <div className="bg-gradient-to-b from-rose-50/60 to-white p-5 rounded-2xl border border-pink-100 flex flex-col items-center justify-center relative shadow-inner">
-            <div className="absolute top-2 right-2 flex items-center gap-1">
+            <div className="absolute top-2 right-2.5 flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-[8px] font-mono font-black text-emerald-600 block uppercase">Link Activo</span>
+              <span className="text-[8px] font-mono font-black text-emerald-600 block uppercase">QR Activo</span>
             </div>
-            
-            {/* Crisp vector SVG QR Code */}
-            <div className="w-44 h-44 bg-white p-2.5 rounded-xl shadow-xs border border-pink-100/70 flex items-center justify-center relative">
-              <svg className="w-full h-full text-rose-950" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                {/* Outer border markers */}
-                <rect x="5" y="5" width="25" height="25" rx="3" fill="currentColor" />
-                <rect x="9" y="9" width="17" height="17" rx="1" fill="white" />
-                <rect x="13" y="13" width="9" height="9" fill="currentColor" />
-                
-                <rect x="70" y="5" width="25" height="25" rx="3" fill="currentColor" />
-                <rect x="74" y="9" width="17" height="17" rx="1" fill="white" />
-                <rect x="78" y="13" width="9" height="9" fill="currentColor" />
-                
-                <rect x="5" y="70" width="25" height="25" rx="3" fill="currentColor" />
-                <rect x="9" y="74" width="17" height="17" rx="1" fill="white" />
-                <rect x="13" y="78" width="9" height="9" fill="currentColor" />
-                
-                {/* Custom vector block configurations mimicking a professional code */}
-                <rect x="35" y="5" width="6" height="6" fill="currentColor" />
-                <rect x="45" y="5" width="12" height="6" fill="currentColor" />
-                <rect x="62" y="5" width="5" height="6" fill="currentColor" />
-                
-                <rect x="35" y="15" width="12" height="6" fill="currentColor" />
-                <rect x="50" y="15" width="6" height="6" fill="currentColor" />
-                <rect x="60" y="15" width="7" height="8" fill="currentColor" />
-                
-                <rect x="35" y="25" width="6" height="12" fill="currentColor" />
-                <rect x="45" y="25" width="12" height="6" fill="currentColor" />
-                <rect x="60" y="25" width="6" height="6" fill="currentColor" />
-                <rect x="70" y="33" width="12" height="6" fill="currentColor" />
-                
-                <rect x="5" y="35" width="12" height="6" fill="currentColor" />
-                <rect x="22" y="35" width="6" height="12" fill="currentColor" />
-                <rect x="32" y="40" width="18" height="6" fill="currentColor" />
-                <rect x="54" y="35" width="12" height="6" fill="currentColor" />
-                <rect x="70" y="42" width="6" height="18" fill="currentColor" />
-                <rect x="80" y="42" width="14" height="6" fill="currentColor" />
-                
-                <rect x="5" y="50" width="18" height="6" fill="currentColor" />
-                <rect x="28" y="50" width="6" height="12" fill="currentColor" />
-                <rect x="38" y="50" width="14" height="6" fill="currentColor" />
-                <rect x="55" y="45" width="10" height="10" fill="currentColor" />
-                <rect x="80" y="52" width="6" height="12" fill="currentColor" />
-                
-                <rect x="35" y="65" width="12" height="6" fill="currentColor" />
-                <rect x="50" y="60" width="6" height="12" fill="currentColor" />
-                <rect x="60" y="65" width="12" height="6" fill="currentColor" />
-                <rect x="75" y="68" width="18" height="6" fill="currentColor" />
-                
-                <rect x="35" y="75" width="6" height="18" fill="currentColor" />
-                <rect x="45" y="75" width="18" height="6" fill="currentColor" />
-                <rect x="68" y="78" width="12" height="12" fill="currentColor" />
-                <rect x="84" y="78" width="10" height="6" fill="currentColor" />
-                
-                <rect x="45" y="85" width="12" height="8" fill="currentColor" />
-                <rect x="62" y="92" width="18" height="4" fill="currentColor" />
-                <rect x="84" y="88" width="10" height="8" fill="currentColor" />
-                
-                {/* Soft pink heart center */}
-                <rect x="45" y="45" width="10" height="10" rx="2" fill="white" />
-                <path d="M47.5 49 C46.5 48, 45 49, 45 50.5 C45 52, 47 54, 50 55 C53 54, 55 52, 55 50.5 C55 49, 53.5 48, 52.5 49 C51.5 50, 48.5 50, 47.5 49 Z" fill="#e11d48" />
-              </svg>
+
+            <div className="w-52 h-52 bg-white p-2.5 rounded-2xl shadow-xs border border-pink-100/80 flex items-center justify-center relative mt-2">
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt={`Código QR de registro preferente #${userReferenceNumber}`}
+                  className="w-full h-full object-contain rounded-lg select-none"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs font-mono text-rose-400">
+                  Generando QR...
+                </div>
+              )}
             </div>
-            
-            <span className="text-[9.5px] text-pink-700 font-mono font-black mt-3 block">SPONSOR REF: #{userReferenceNumber}</span>
+
+            <span className="text-[10px] text-pink-700 font-mono font-black mt-3 block">
+              SPONSOR REF: #{userReferenceNumber}
+            </span>
+            <span className="text-[10px] text-slate-500 font-mono mt-1 break-all line-clamp-2 px-1">
+              {referralLink}
+            </span>
           </div>
-          
+
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => {
-                navigator.clipboard.writeText(referralLink);
-                alert("📋 ¡Enlace copiado!");
+                void copyTextReliable(referralLink);
+                setQrCopied(true);
+                setTimeout(() => setQrCopied(false), 2500);
               }}
-              className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs uppercase tracking-wide rounded-xl transition shadow-3xs cursor-pointer border-0"
+              className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs uppercase tracking-wide rounded-xl transition shadow-3xs cursor-pointer border-0 flex items-center justify-center gap-1.5"
             >
-              Copiar Link
+              {qrCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{qrCopied ? '¡Copiado!' : 'Copiar Link'}</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                alert("📥 Descargando credenciales QR en alta resolución...");
-              }}
-              className="px-4 py-2.5 bg-slate-905 bg-slate-900 text-white font-bold text-xs rounded-xl transition cursor-pointer border-0"
+              onClick={handleDownloadQrPng}
+              disabled={!qrDataUrl}
+              className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl transition cursor-pointer border-0 flex items-center justify-center gap-1.5"
             >
-              Descargar
+              {qrDownloaded ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Download className="w-3.5 h-3.5" />}
+              <span>{qrDownloaded ? 'Guardado' : 'Descargar'}</span>
             </button>
           </div>
         </div>

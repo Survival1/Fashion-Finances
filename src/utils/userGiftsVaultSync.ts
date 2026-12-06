@@ -18,6 +18,8 @@ const GIFT_MOVEMENT_KEYWORDS = [
   'gift',
   'donación recibida',
   'donacion recibida',
+  'donación directa',
+  'donacion directa',
   'reloj de oro',
   'collar diamantes',
   'certificado prof',

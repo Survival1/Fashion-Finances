@@ -1,6 +1,7 @@
 import React from 'react';
-import { Sparkles, UserPlus2, X, Check, Search, ShieldCheck } from 'lucide-react';
+import { Sparkles, UserPlus2, X, Check, CheckCircle2, Search, ShieldCheck } from 'lucide-react';
 import { ModelProfile } from '../types';
+import { getOrAssignReferenceNumber, findReferenceOwnerMatch } from '../utils/referenceNumbers';
 
 interface RegisterModalProps {
   show: boolean;
@@ -40,6 +41,8 @@ interface RegisterModalProps {
   setRegSponsorId: (v: string) => void;
   sponsorSearchQuery: string;
   setSponsorSearchQuery: (v: string) => void;
+  regError?: string | null;
+  isReferralInvite?: boolean;
 }
 
 export default function RegisterModal({
@@ -79,19 +82,14 @@ export default function RegisterModal({
   regSponsorId,
   setRegSponsorId,
   sponsorSearchQuery,
-  setSponsorSearchQuery
+  setSponsorSearchQuery,
+  regError,
+  isReferralInvite
 }: RegisterModalProps) {
   if (!show) return null;
 
-  const normalizedSponsorQuery = regSponsorId.toLowerCase().trim().replace(/^#/, '').replace(/^@/, '');
-  const matchedModel = regSponsorId
-    ? models.find(
-        (m) =>
-          m.id.toLowerCase() === normalizedSponsorQuery ||
-          (m.referenceNumber && m.referenceNumber.toLowerCase() === normalizedSponsorQuery) ||
-          (m.username && m.username.toLowerCase() === normalizedSponsorQuery)
-      )
-    : null;
+  const matchedModel = regSponsorId ? findReferenceOwnerMatch(regSponsorId, models) : null;
+  const selectSponsorValue = matchedModel ? matchedModel.referenceNumber : regSponsorId;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-3 sm:p-4 overflow-y-auto animate-fade-in">
@@ -126,6 +124,25 @@ export default function RegisterModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Invitation Banner when opened from a referral link or QR code */}
+        {isReferralInvite && regSponsorId && (
+          <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs shadow-2xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="text-left leading-snug">
+              <strong className="font-extrabold">Invitación Preferente Activa:</strong>{' '}
+              {matchedModel ? (
+                <span>
+                  Te estás registrando con el patrocinio de <strong>{matchedModel.name}</strong> (Ref: #{matchedModel.referenceNumber}).
+                </span>
+              ) : (
+                <span>
+                  Código de patrocinador preasignado: <strong className="font-mono">#{regSponsorId.replace(/^#/, '')}</strong>.
+                </span>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Form Body */}
         <form onSubmit={onSubmit} className="space-y-5 text-xs">
@@ -470,7 +487,7 @@ export default function RegisterModal({
                 </div>
 
                 <select
-                  value={regSponsorId}
+                  value={selectSponsorValue}
                   onChange={(e) => setRegSponsorId(e.target.value)}
                   className="w-full bg-white border border-pink-200 rounded-xl p-2.5 text-slate-800 text-xs focus:outline-none focus:border-[#ec4899] focus:ring-2 focus:ring-pink-200 cursor-pointer shadow-2xs font-medium"
                 >
@@ -479,18 +496,22 @@ export default function RegisterModal({
                     .filter((model) => {
                       const query = sponsorSearchQuery.trim().toLowerCase().replace(/^#/, '');
                       if (!query) return true;
+                      const refNum = getOrAssignReferenceNumber(model.id, model.username, model.referenceNumber).toLowerCase();
                       return (
                         model.name.toLowerCase().includes(query) ||
                         model.id.toLowerCase().includes(query) ||
-                        (model.referenceNumber && model.referenceNumber.toLowerCase().includes(query)) ||
+                        refNum.includes(query) ||
                         (model.username && model.username.toLowerCase().includes(query))
                       );
                     })
-                    .map((model) => (
-                      <option key={model.id} value={model.referenceNumber || model.id}>
-                        {model.name} (Ref: #{model.referenceNumber || model.id} - {model.totalLikes} Likes)
-                      </option>
-                    ))}
+                    .map((model) => {
+                      const refNum = getOrAssignReferenceNumber(model.id, model.username, model.referenceNumber);
+                      return (
+                        <option key={model.id} value={refNum}>
+                          {model.name} (Ref: #{refNum} - {model.totalLikes} Likes)
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
 
@@ -546,6 +567,12 @@ export default function RegisterModal({
               ✨ En Fashion Finances todos los nuevos inversores y modelos se registran bajo un referidor calificado.
             </p>
           </div>
+
+          {regError && (
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold text-left">
+              ⚠️ {regError}
+            </div>
+          )}
 
           {/* SECTION 7: Botones de Acción */}
           <div className="flex flex-col sm:flex-row items-center gap-3 pt-3">

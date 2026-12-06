@@ -342,7 +342,9 @@ export default function CorporateHiringPortalModal({
   const canManageOffers =
     typeof canManageOffersProp === 'boolean'
       ? canManageOffersProp
-      : isOwnProfile && isAdrianaLimaIdentity(currentUser);
+      : isOwnProfile &&
+        (((currentUser?.role || '').toLowerCase().includes('model')) ||
+          isAdrianaLimaIdentity(currentUser));
   const [activeView, setActiveView] = useState<'catalog' | 'send' | 'inbox'>(
     initialTab === 'inbox' && !canManageOffers ? 'catalog' : initialTab
   );

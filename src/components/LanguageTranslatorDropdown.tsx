@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Globe, ChevronDown, Check } from 'lucide-react';
+import { ChevronDown, Check } from 'lucide-react';
 import {
   SupportedLanguage,
   LANGUAGE_OPTIONS,
@@ -10,6 +10,75 @@ import {
 
 interface LanguageTranslatorDropdownProps {
   compact?: boolean;
+}
+
+function LanguageFlagIcon({ code, className = 'w-5 h-3.5' }: { code: SupportedLanguage; className?: string }) {
+  if (code === 'es') {
+    return (
+      <svg
+        viewBox="0 0 24 16"
+        className={`${className} rounded-[3px] shadow-[0_0_0_1px_rgba(15,23,42,0.12)] shrink-0`}
+        aria-hidden="true"
+      >
+        <rect width="24" height="16" fill="#AA151B" />
+        <rect y="4" width="24" height="8" fill="#F1BF00" />
+        {/* Stylized Spanish coat of arms */}
+        <g transform="translate(5.2, 5.4)">
+          <rect x="0.8" y="1.1" width="2.8" height="3.2" rx="0.9" fill="#AA151B" />
+          <rect x="0.8" y="1.1" width="1.4" height="1.6" fill="#C60B1E" />
+          <rect x="2.2" y="1.1" width="1.4" height="1.6" fill="#F8FAFC" />
+          <rect x="0.8" y="2.7" width="1.4" height="1.5" fill="#F1BF00" />
+          <rect x="2.2" y="2.7" width="1.4" height="1.5" fill="#C60B1E" />
+          <circle cx="2.2" cy="2.7" r="0.55" fill="#1D4ED8" />
+          <rect x="0.1" y="1.3" width="0.45" height="3" fill="#CBD5E1" />
+          <rect x="3.85" y="1.3" width="0.45" height="3" fill="#CBD5E1" />
+          <path d="M1.1 1.0 L2.2 0.2 L3.3 1.0 Z" fill="#D97706" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (code === 'en') {
+    return (
+      <svg
+        viewBox="0 0 24 16"
+        className={`${className} rounded-[3px] shadow-[0_0_0_1px_rgba(15,23,42,0.12)] shrink-0`}
+        aria-hidden="true"
+      >
+        <rect width="24" height="16" fill="#012169" />
+        <path d="M0 0 L24 16 M24 0 L0 16" stroke="#FFFFFF" strokeWidth="3.2" />
+        <path d="M0 0 L24 16 M24 0 L0 16" stroke="#C8102E" strokeWidth="1.6" />
+        <path d="M12 0 V16 M0 8 H24" stroke="#FFFFFF" strokeWidth="5" />
+        <path d="M12 0 V16 M0 8 H24" stroke="#C8102E" strokeWidth="3" />
+      </svg>
+    );
+  }
+
+  if (code === 'fr') {
+    return (
+      <svg
+        viewBox="0 0 24 16"
+        className={`${className} rounded-[3px] shadow-[0_0_0_1px_rgba(15,23,42,0.12)] shrink-0`}
+        aria-hidden="true"
+      >
+        <rect width="8" height="16" fill="#002395" />
+        <rect x="8" width="8" height="16" fill="#FFFFFF" />
+        <rect x="16" width="8" height="16" fill="#ED2939" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 24 16"
+      className={`${className} rounded-[3px] shadow-[0_0_0_1px_rgba(15,23,42,0.12)] shrink-0`}
+      aria-hidden="true"
+    >
+      <rect width="24" height="5.33" fill="#000000" />
+      <rect y="5.33" width="24" height="5.34" fill="#DD0000" />
+      <rect y="10.67" width="24" height="5.33" fill="#FFCE00" />
+    </svg>
+  );
 }
 
 export default function LanguageTranslatorDropdown({ compact = false }: LanguageTranslatorDropdownProps) {
@@ -67,11 +136,10 @@ export default function LanguageTranslatorDropdown({ compact = false }: Language
         }`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label="Language"
+        aria-label={`Idioma: ${activeOption.nativeName}`}
         title="Inglés / Español / Francés / Alemán"
       >
-        <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pink-500 shrink-0" />
-        <span className="text-sm leading-none select-none">{activeOption.flag}</span>
+        <LanguageFlagIcon code={activeOption.code} className={compact ? 'w-5 h-3.5' : 'w-6 h-4'} />
         <ChevronDown
           className={`w-3 h-3 text-slate-400 transition-transform duration-150 ${isOpen ? 'rotate-180 text-pink-500' : ''}`}
         />
@@ -105,7 +173,7 @@ export default function LanguageTranslatorDropdown({ compact = false }: Language
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <span className="text-base leading-none select-none">{opt.flag}</span>
+                    <LanguageFlagIcon code={opt.code} className="w-5 h-3.5" />
                     <span className="flex flex-col leading-tight">
                       <span className="text-xs">{opt.nativeName}</span>
                       <span className="text-[9.5px] text-slate-400 font-normal">{opt.label}</span>

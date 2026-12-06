@@ -23,7 +23,6 @@ import FashionRankingSlider from './FashionRankingSlider';
 import HeroPresentationVideo from './HeroPresentationVideo';
 import LanguageTranslatorDropdown from './LanguageTranslatorDropdown';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
-import heroGlamourCleanBg from '../assets/images/hero_glamour_no_bottom_diamond_1795355084967.jpg';
 import ctaCrownOrnament from '../assets/images/cta_crown_isolated_1794577537132.jpg';
 import ctaDiamondOrnament from '../assets/images/cta_diamond_isolated_1794577536243.jpg';
 import {
@@ -40,6 +39,8 @@ interface LandingPageProps {
   onLoginClick: () => void;
   onRegisterClick: () => void;
   onModelClick?: (model: ModelProfile) => void;
+  isLoggedIn?: boolean;
+  onReturnToProfile?: () => void;
 }
 
 export default function LandingPage({
@@ -49,7 +50,9 @@ export default function LandingPage({
   onSwitchPersona,
   onLoginClick,
   onRegisterClick,
-  onModelClick
+  onModelClick,
+  isLoggedIn = false,
+  onReturnToProfile
 }: LandingPageProps) {
   const topRef = useRef<HTMLDivElement>(null);
   const rankingRef = useRef<HTMLDivElement>(null);
@@ -154,23 +157,36 @@ export default function LandingPage({
 
           <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             <LanguageTranslatorDropdown compact />
-            <button
-              type="button"
-              onClick={onLoginClick}
-              aria-label="Iniciar Sesión"
-              className="custom-bg rounded-full bg-white hover:bg-pink-50/70 border border-pink-400/90 hover:border-pink-600 text-slate-900 font-semibold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
-            >
-              <User className="w-3.5 h-3.5 text-[#E6007A]" />
-              <span className="hidden sm:inline">Iniciar Sesión</span>
-            </button>
-            <button
-              type="button"
-              onClick={onRegisterClick}
-              className="custom-bg rounded-full bg-gradient-to-r from-[#d9006c] via-[#e6007a] to-[#ff2d85] hover:brightness-105 text-white font-bold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 border border-pink-500 shadow-md shadow-pink-500/25 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 active:scale-95"
-            >
-              <UserPlus2 className="w-3.5 h-3.5 text-white" />
-              <span>Registrarse</span>
-            </button>
+            {isLoggedIn && onReturnToProfile ? (
+              <button
+                type="button"
+                onClick={onReturnToProfile}
+                className="custom-bg rounded-full bg-gradient-to-r from-[#d9006c] via-[#e6007a] to-[#ff2d85] hover:brightness-105 text-white font-bold text-[11px] sm:text-xs px-3 sm:px-4 py-1.5 sm:py-2 border border-pink-500 shadow-md shadow-pink-500/25 transition-all flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95"
+              >
+                <User className="w-3.5 h-3.5 text-white" />
+                <span>Volver a Mi Perfil</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onLoginClick}
+                  aria-label="Iniciar Sesión"
+                  className="custom-bg rounded-full bg-white hover:bg-pink-50/70 border border-pink-400/90 hover:border-pink-600 text-slate-900 font-semibold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
+                >
+                  <User className="w-3.5 h-3.5 text-[#E6007A]" />
+                  <span className="hidden sm:inline">Iniciar Sesión</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRegisterClick}
+                  className="custom-bg rounded-full bg-gradient-to-r from-[#d9006c] via-[#e6007a] to-[#ff2d85] hover:brightness-105 text-white font-bold text-[11px] sm:text-xs px-2.5 sm:px-4 py-1.5 sm:py-2 border border-pink-500 shadow-md shadow-pink-500/25 transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0 active:scale-95"
+                >
+                  <UserPlus2 className="w-3.5 h-3.5 text-white" />
+                  <span>Registrarse</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -195,8 +211,8 @@ export default function LandingPage({
         <div className="w-full bg-white pt-4 sm:pt-6 px-4 sm:px-6">
           <div className="max-w-4xl mx-auto relative w-full overflow-hidden bg-white [container-type:inline-size]">
             <img
-              src={heroGlamourCleanBg}
-              alt="Fashion Finances"
+              src="/assets/aistudio/Gemini_Generated_Image_mabgirmabgirmabg_188e2179.jpeg"
+              alt="Somos una comunidad de modelos unidas para patrocinar empresas, inversores y emprendedores de élite."
               referrerPolicy="no-referrer"
               className="w-full h-auto block select-none pointer-events-none"
               draggable={false}
@@ -208,63 +224,57 @@ export default function LandingPage({
             <div className="pointer-events-none absolute inset-x-0 top-0 h-5 sm:h-8 bg-gradient-to-b from-white via-white/30 to-transparent" />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 sm:h-10 bg-gradient-to-t from-white via-white/40 to-transparent" />
 
-            {/* Independent editorial headline layer so all text is real DOM text translatable across ES / EN / FR / DE */}
-            <div
-              data-no-translate="true"
-              className="absolute left-[26%] right-[25%] top-[23%] bottom-[30.5%] flex items-center justify-center text-center px-1 sm:px-2 z-10"
-            >
-              <h1
-                className={`font-display font-semibold text-[#161e2c] leading-[1.16] tracking-[-0.015em] ${
-                  appLanguage === 'fr'
-                    ? 'text-[clamp(10px,3.05cqi,28px)]'
-                    : appLanguage === 'en'
-                    ? 'text-[clamp(11px,3.55cqi,33px)]'
-                    : 'text-[clamp(11px,3.3cqi,31px)]'
-                }`}
-              >
-                {appLanguage === 'es' && (
-                  <>
-                    Somos una comunidad de{' '}
-                    <span className="text-[#C25A8B] font-bold">modelos</span>{' '}
-                    unidas para patrocinar{' '}
-                    <span className="text-[#C25A8B] font-bold">empresas</span>,{' '}
-                    <span className="text-[#C25A8B] font-bold">inversores</span> y{' '}
-                    <span className="text-[#C25A8B] font-bold">emprendedores</span>{' '}
-                    de élite.
-                  </>
-                )}
-                {appLanguage === 'en' && (
-                  <>
-                    We are a community of{' '}
-                    <span className="text-[#C25A8B] font-bold">models</span>{' '}
-                    united to sponsor elite{' '}
-                    <span className="text-[#C25A8B] font-bold">companies</span>,{' '}
-                    <span className="text-[#C25A8B] font-bold">investors</span>, and{' '}
-                    <span className="text-[#C25A8B] font-bold">entrepreneurs</span>.
-                  </>
-                )}
-                {appLanguage === 'fr' && (
-                  <>
-                    Nous sommes une communauté de{' '}
-                    <span className="text-[#C25A8B] font-bold">mannequins</span>{' '}
-                    unies pour sponsoriser les{' '}
-                    <span className="text-[#C25A8B] font-bold">entreprises</span>,{' '}
-                    <span className="text-[#C25A8B] font-bold">investisseurs</span> et{' '}
-                    <span className="text-[#C25A8B] font-bold">entrepreneurs</span>{' '}
-                    d’élite.
-                  </>
-                )}
-                {appLanguage === 'de' && (
-                  <>
-                    Wir sind eine Community von{' '}
-                    <span className="text-[#C25A8B] font-bold">Models</span>, die vereint Elite-
-                    <span className="text-[#C25A8B] font-bold">Unternehmen</span>,{' '}
-                    <span className="text-[#C25A8B] font-bold">Investoren</span> und{' '}
-                    <span className="text-[#C25A8B] font-bold">Gründer</span> sponsert.
-                  </>
-                )}
+            {appLanguage === 'es' ? (
+              <h1 className="sr-only">
+                Somos una comunidad de modelos unidas para patrocinar empresas, inversores y emprendedores de élite.
               </h1>
-            </div>
+            ) : (
+              <div
+                data-no-translate="true"
+                className="absolute left-[26%] right-[25%] top-[27%] bottom-[38%] flex items-center justify-center text-center px-3 sm:px-5 z-10 rounded-2xl bg-white/95 backdrop-blur-xs shadow-[0_0_24px_14px_rgba(255,255,255,0.92)]"
+              >
+                <h1
+                  className={`font-display font-semibold text-[#161e2c] leading-[1.16] tracking-[-0.015em] ${
+                    appLanguage === 'fr'
+                      ? 'text-[clamp(10px,3.05cqi,28px)]'
+                      : appLanguage === 'en'
+                      ? 'text-[clamp(11px,3.55cqi,33px)]'
+                      : 'text-[clamp(11px,3.3cqi,31px)]'
+                  }`}
+                >
+                  {appLanguage === 'en' && (
+                    <>
+                      We are a community of{' '}
+                      <span className="text-[#C25A8B] font-bold">models</span>{' '}
+                      united to sponsor elite{' '}
+                      <span className="text-[#C25A8B] font-bold">companies</span>,{' '}
+                      <span className="text-[#C25A8B] font-bold">investors</span>, and{' '}
+                      <span className="text-[#C25A8B] font-bold">entrepreneurs</span>.
+                    </>
+                  )}
+                  {appLanguage === 'fr' && (
+                    <>
+                      Nous sommes une communauté de{' '}
+                      <span className="text-[#C25A8B] font-bold">mannequins</span>{' '}
+                      unies pour sponsoriser les{' '}
+                      <span className="text-[#C25A8B] font-bold">entreprises</span>,{' '}
+                      <span className="text-[#C25A8B] font-bold">investisseurs</span> et{' '}
+                      <span className="text-[#C25A8B] font-bold">entrepreneurs</span>{' '}
+                      d’élite.
+                    </>
+                  )}
+                  {appLanguage === 'de' && (
+                    <>
+                      Wir sind eine Community von{' '}
+                      <span className="text-[#C25A8B] font-bold">Models</span>, die vereint Elite-
+                      <span className="text-[#C25A8B] font-bold">Unternehmen</span>,{' '}
+                      <span className="text-[#C25A8B] font-bold">Investoren</span> und{' '}
+                      <span className="text-[#C25A8B] font-bold">Gründer</span> sponsert.
+                    </>
+                  )}
+                </h1>
+              </div>
+            )}
           </div>
         </div>
 

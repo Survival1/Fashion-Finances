@@ -907,7 +907,7 @@ export const INITIAL_RECEIVED_GIFTS: UserGiftItem[] = [
   }
 ];
 
-const INITIAL_SENT_GIFTS: UserGiftItem[] = [
+export const INITIAL_SENT_GIFTS: UserGiftItem[] = [
   // --- ACTUALES (Última semana: ≤ 7 días) ---
   {
     id: 'sent-1',
@@ -1654,6 +1654,9 @@ export default function VictoriaSecretRanking({
       if (e?.detail?.tab) {
         setActiveTab(e.detail.tab);
       }
+      if (e?.detail?.subTab) {
+        setGiftsSubTab(e.detail.subTab);
+      }
     };
     window.addEventListener('open-ranking-tab', handleOpenEvent);
     return () => window.removeEventListener('open-ranking-tab', handleOpenEvent);
@@ -2066,32 +2069,109 @@ export default function VictoriaSecretRanking({
     }
   }, [receivedGifts]);
 
-  // Sync external updates (such as opening luxury watch animation from profile)
+  // Re-sync received & sent gifts from localStorage whenever the vault modal/tab opens
+  useEffect(() => {
+    if (!isOpen) return;
+    try {
+      const storedReceived = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);
+      if (storedReceived) {
+        const parsed = JSON.parse(storedReceived);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setReceivedGifts(prev => {
+            if (prev.length === parsed.length && prev[0]?.id === parsed[0]?.id) return prev;
+            return parsed;
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Error syncing received gifts on open:", err);
+    }
+    try {
+      const storedSent = localStorage.getItem(SENT_GIFTS_STORAGE_KEY);
+      if (storedSent) {
+        const parsed = JSON.parse(storedSent);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setSentGifts(prev => {
+            if (prev.length === parsed.length && prev[0]?.id === parsed[0]?.id) return prev;
+            return parsed;
+          });
+        }
+      }
+    } catch (err) {
+      console.error("Error syncing sent gifts on open:", err);
+    }
+  }, [isOpen, activeTab, giftsSubTab]);
+
+  // Sync external updates (such as sending gifts from Top1ModelDonationCard, profile, or luxury watch animation)
   useEffect(() => {
     const handleGiftsUpdate = (e: any) => {
       try {
+        let nextList: UserGiftItem[] | null = null;
         const stored = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setReceivedGifts(parsed);
+            nextList = parsed;
           }
-        } else if (e?.detail && Array.isArray(e.detail)) {
-          setReceivedGifts(e.detail);
+        }
+        if (!nextList && e?.detail && Array.isArray(e.detail) && e.detail.length > 0) {
+          nextList = e.detail;
+        }
+        if (nextList && nextList.length > 0) {
+          const newestId = nextList[0]?.id;
+          setReceivedGifts(prev => {
+            if (prev.length === nextList!.length && prev[0]?.id === newestId) {
+              return prev;
+            }
+            if (newestId && prev[0]?.id !== newestId) {
+              setSelectedShowcaseGiftId(newestId);
+            }
+            return nextList!;
+          });
         }
       } catch (err) {
         console.error("Error updating received gifts from event:", err);
       }
     };
 
+    const handleSentGiftsUpdate = (e: any) => {
+      try {
+        let nextSent: UserGiftItem[] | null = null;
+        const stored = localStorage.getItem(SENT_GIFTS_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            nextSent = parsed;
+          }
+        }
+        if (!nextSent && e?.detail && Array.isArray(e.detail) && e.detail.length > 0) {
+          nextSent = e.detail;
+        }
+        if (nextSent && nextSent.length > 0) {
+          setSentGifts(prev => {
+            if (prev.length === nextSent!.length && prev[0]?.id === nextSent![0]?.id) {
+              return prev;
+            }
+            return nextSent!;
+          });
+        }
+      } catch (err) {
+        console.error("Error updating sent gifts from event:", err);
+      }
+    };
+
     window.addEventListener('ff-received-gifts-updated', handleGiftsUpdate);
+    window.addEventListener('ff-sent-gifts-updated', handleSentGiftsUpdate);
     window.addEventListener('luxury-watch-opened', handleGiftsUpdate);
     window.addEventListener('storage', handleGiftsUpdate);
+    window.addEventListener('storage', handleSentGiftsUpdate);
 
     return () => {
       window.removeEventListener('ff-received-gifts-updated', handleGiftsUpdate);
+      window.removeEventListener('ff-sent-gifts-updated', handleSentGiftsUpdate);
       window.removeEventListener('luxury-watch-opened', handleGiftsUpdate);
       window.removeEventListener('storage', handleGiftsUpdate);
+      window.removeEventListener('storage', handleSentGiftsUpdate);
     };
   }, []);
 
@@ -2794,12 +2874,12 @@ export default function VictoriaSecretRanking({
 
               {/* 🌟 ACTION BUTTONS (RANKING, PREMIOS, HALL OF FAME, REGALOS, OFERTA DE LANZAMIENTO INTERNACIONAL) DIRECTLY ABOVE THE CROWN */}
               <div className="w-full flex flex-col justify-center items-center gap-2 pt-2 pb-1 relative z-40">
-                <div className="flex items-start justify-center gap-2.5 sm:gap-3.5 select-none">
+                <div className="grid grid-cols-3 items-start gap-2.5 sm:gap-3.5 w-full max-w-[540px] select-none">
                   {/* Col 1: RANKING */}
                   <button
                     type="button"
                     onClick={() => setActiveTab('ranking')}
-                    className={`px-5 py-2 font-sans font-black text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer shadow-xs ${
+                    className={`w-full h-[40px] px-3 sm:px-5 flex items-center justify-center whitespace-nowrap font-sans font-black text-[11px] sm:text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer shadow-xs ${
                       activeTab === 'ranking'
                         ? 'border-[1.5px] border-[#e11d48] bg-[#fff1f2] text-[#e11d48]'
                         : 'border border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
@@ -2809,11 +2889,11 @@ export default function VictoriaSecretRanking({
                   </button>
 
                   {/* Col 2: PREMIOS + REGALOS underneath */}
-                  <div className="flex flex-col items-center gap-2">
+                  <div className="flex flex-col items-stretch gap-2 w-full">
                     <button
                       type="button"
                       onClick={() => setActiveTab('premios')}
-                      className={`w-full px-5 py-2 font-sans font-black text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer border text-center shadow-xs ${
+                      className={`w-full h-[40px] px-3 sm:px-5 flex items-center justify-center whitespace-nowrap font-sans font-black text-[11px] sm:text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer border text-center shadow-xs ${
                         activeTab === 'premios'
                           ? 'border-[1.5px] border-[#e11d48] bg-[#fff1f2] text-[#e11d48]'
                           : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
@@ -2824,13 +2904,13 @@ export default function VictoriaSecretRanking({
                     <button
                       type="button"
                       onClick={() => setActiveTab('regalos')}
-                      className={`w-full px-5 py-2 font-sans font-black text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer border flex items-center justify-center gap-2 shadow-xs ${
+                      className={`w-full h-[40px] px-3 sm:px-5 flex items-center justify-center gap-2 whitespace-nowrap font-sans font-black text-[11px] sm:text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer border shadow-xs ${
                         activeTab === 'regalos'
                           ? 'border-[1.5px] border-[#e11d48] bg-[#fff1f2] text-[#e11d48]'
                           : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
                       }`}
                     >
-                      <Gift className="w-4 h-4 text-slate-800" />
+                      <Gift className="w-4 h-4 text-slate-800 shrink-0" />
                       <span>REGALOS</span>
                     </button>
                   </div>
@@ -2839,7 +2919,7 @@ export default function VictoriaSecretRanking({
                   <button
                     type="button"
                     onClick={() => setActiveTab('hall_of_fame')}
-                    className={`px-5 py-2 font-sans font-black text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer border shadow-xs ${
+                    className={`w-full h-[40px] px-3 sm:px-5 flex items-center justify-center whitespace-nowrap font-sans font-black text-[11px] sm:text-xs uppercase tracking-wider transition-all duration-150 cursor-pointer border shadow-xs ${
                       activeTab === 'hall_of_fame'
                         ? 'border-[1.5px] border-[#e11d48] bg-[#fff1f2] text-[#e11d48]'
                         : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-800'
@@ -4960,7 +5040,7 @@ export default function VictoriaSecretRanking({
                             items={filteredReceived}
                             selectedId={selectedShowcaseGiftId}
                             onSelectId={(id) => setSelectedShowcaseGiftId(id)}
-                            resetKey={`${giftTimeFilter}-${receivedCategoryFilter}-${receivedSearchQuery}-${vaultSortOrder}`}
+                            resetKey={`${giftTimeFilter}-${receivedCategoryFilter}-${receivedSearchQuery}-${vaultSortOrder}-${receivedGifts[0]?.id || ''}`}
                             prevTitle="Regalo anterior"
                             nextTitle="Siguiente regalo"
                             renderCard={(gift, index, total, isCenter) => {

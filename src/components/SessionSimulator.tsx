@@ -4084,7 +4084,7 @@ export default function SessionSimulator({
                       onClick={() => {
                         setActiveSessionId(sess.id);
                       }}
-                      className={`pointer-events-auto absolute shrink-0 rounded-3xl p-3 sm:p-4 text-left cursor-pointer flex flex-col justify-between overflow-hidden group box-border ${pinkFrameClass} ${theme.cardShadow}`}
+                      className={`pointer-events-auto absolute shrink-0 rounded-3xl p-2.5 sm:p-3 text-left cursor-pointer flex flex-col justify-between overflow-hidden group box-border ${pinkFrameClass} ${theme.cardShadow}`}
                       style={{
                         width: `${cardWidth}px`,
                         minWidth: `${cardWidth}px`,
@@ -4115,23 +4115,13 @@ export default function SessionSimulator({
 
                       {/* Capa de contenido en primer plano */}
                       <div className="relative z-10 flex flex-col justify-between h-full w-full">
-                        {/* Header Decoration */}
-                        <div className="flex justify-between items-start gap-1.5 mb-1.5">
-                          <span className={`text-[9px] sm:text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full border leading-none shadow-md backdrop-blur-md ${theme.badge}`}>
-                            {theme.tierSlogan}
-                          </span>
-                          <span className="text-[9px] sm:text-[10px] font-mono font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-black/60 text-pink-200 border border-pink-400/50 backdrop-blur-md shadow-md">
-                            {modelStyle.styleTag}
-                          </span>
-                        </div>
-
                         {/* Zona central amplia para contemplar la foto de las modelos de moda */}
                         <div className="flex-1 my-0.5" />
 
                         {/* Card Title & Value Specs en formato ancho amplio sin solapamientos */}
-                        <div className="space-y-1.5 sm:space-y-2 bg-slate-950/85 backdrop-blur-md p-2.5 sm:p-3 rounded-2xl border border-white/15 shadow-2xl w-full box-border">
-                          <div className="space-y-0.5">
-                            <h3 className="font-black text-xs sm:text-sm md:text-base tracking-tight text-white drop-shadow-md">
+                        <div className="space-y-2 sm:space-y-2.5 bg-slate-950/85 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl border border-white/15 shadow-2xl w-full box-border">
+                          <div className="space-y-1">
+                            <h3 className="font-black text-sm sm:text-base md:text-lg tracking-tight text-white drop-shadow-md leading-snug">
                               {(sess.entryFee === 10 || sess.id === 'sess-workers' || (sess.title && (sess.title.toLowerCase().includes('trabajad') || sess.title.toLowerCase().includes('streetwear'))))
                                 ? 'Round STREETWEAR & URBAN'
                                 : (sess.entryFee === 100 || sess.id === 'sess-entrepreneurs' || (sess.title && (sess.title.toLowerCase().includes('bronce') || sess.title.toLowerCase().includes('emprend') || sess.title.toLowerCase().includes('casual'))))
@@ -4148,53 +4138,53 @@ export default function SessionSimulator({
                             </h3>
 
                             {(sess.entryFee === 10 || sess.id === 'sess-workers' || (sess.title && (sess.title.toLowerCase().includes('trabajad') || sess.title.toLowerCase().includes('streetwear')))) && (
-                              <p className="text-[10px] sm:text-[10.5px] leading-tight font-medium text-slate-200">
+                              <p className="text-[11px] sm:text-xs leading-snug font-medium text-slate-200">
                                 Estilo moderno, sneakers, denim y cultura street.
                               </p>
                             )}
                             {(sess.entryFee === 100 || sess.id === 'sess-entrepreneurs' || (sess.title && (sess.title.toLowerCase().includes('bronce') || sess.title.toLowerCase().includes('emprend') || sess.title.toLowerCase().includes('casual')))) && (
-                              <p className="text-[10px] sm:text-[10.5px] leading-tight font-medium text-amber-200">
+                              <p className="text-[11px] sm:text-xs leading-snug font-medium text-amber-200">
                                 Estilo ropa cotidiana, lifestyle, marcas comerciales y e-commerce.
                               </p>
                             )}
                             {(sess.entryFee === 1000 || sess.id === 'sess-businessmen' || (sess.title && (sess.title.toLowerCase().includes('empresar') || sess.title.toLowerCase().includes('acero') || sess.title.toLowerCase().includes('glamour')))) && (
-                              <p className="text-[10px] sm:text-[10.5px] leading-tight font-medium text-rose-200">
+                              <p className="text-[11px] sm:text-xs leading-snug font-medium text-rose-200">
                                 vestidos, belleza, eventos, alfombra roja y looks impactantes.
                               </p>
                             )}
                             {(sess.entryFee === 10000 || sess.id === 'sess-topmodels' || (sess.title && (sess.title.toLowerCase().includes('model') || sess.title.toLowerCase().includes('oro') || sess.title.toLowerCase().includes('classic') || sess.title.toLowerCase().includes('elegant')))) && (
-                              <p className="text-[10px] sm:text-[10.5px] leading-tight font-medium text-amber-100">
+                              <p className="text-[11px] sm:text-xs leading-snug font-medium text-amber-100">
                                 sofisticado, clásico, atemporal y refinado.
                               </p>
                             )}
                             {(sess.entryFee === 100000 || (sess.entryFee !== 1000000 && (sess.id === 'sess-investors' || (sess.title && (sess.title.toLowerCase().includes('invers') || sess.title.toLowerCase().includes('rosa') || sess.title.toLowerCase().includes('fashion')))))) && (
-                              <p className="text-[10px] sm:text-[10.5px] leading-tight font-medium text-rose-100">
+                              <p className="text-[11px] sm:text-xs leading-snug font-medium text-rose-100">
                                 alta moda, diseñadores, pasarela y tendencias.
                               </p>
                             )}
                             {(sess.entryFee === 1000000 || sess.id === 'sess-millionaires' || (sess.title && (sess.title.toLowerCase().includes('millonar') || sess.title.toLowerCase().includes('platino')))) && (
-                              <p className="text-[10px] sm:text-[10.5px] leading-tight font-medium text-amber-100">
+                              <p className="text-[11px] sm:text-xs leading-snug font-medium text-amber-100">
                                 exclusividad, inversores de élite, lujo y alta costura.
                               </p>
                             )}
                           </div>
 
                           {/* Grid horizontal compacto de 3 columnas para Monto, Miembros y Pool */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 pt-1.5 border-t border-white/15">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 pt-2.5 border-t border-white/15">
                             {/* Monto de entrada */}
-                            <div className="flex flex-col items-start justify-center gap-0.5 min-w-[95px] shrink-0">
-                              <span className="text-[8px] sm:text-[8.5px] font-bold text-slate-300 uppercase tracking-wider block">
+                            <div className="flex flex-col items-start justify-center gap-0.5 min-w-[105px] shrink-0">
+                              <span className="text-[8.5px] sm:text-[9.5px] font-bold text-slate-300 uppercase tracking-wider block">
                                 MONTO DE ENTRADA:
                               </span>
-                              <strong className={`font-mono text-xs sm:text-sm font-black ${theme.accentText} tracking-tight drop-shadow-md`}>
+                              <strong className={`font-mono text-sm sm:text-base font-black ${theme.accentText} tracking-tight drop-shadow-md`}>
                                 {sess.entryFee === 10 ? '10,00 Euros' : `${new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(sess.entryFee)} Euros`}
                               </strong>
                             </div>
 
                             {/* Barra de Miembros */}
-                            <div className="flex-1 max-w-full sm:max-w-[180px] space-y-0.5">
-                              <div className="flex justify-between items-center text-[8.5px] sm:text-[9px] font-extrabold font-mono tracking-wide">
-                                <span className="text-[7.5px] uppercase tracking-wider text-slate-300">
+                            <div className="flex-1 max-w-full sm:max-w-[200px] space-y-1">
+                              <div className="flex justify-between items-center text-[9px] sm:text-[10px] font-extrabold font-mono tracking-wide">
+                                <span className="text-[8px] sm:text-[8.5px] uppercase tracking-wider text-slate-300">
                                   Miembros
                                 </span>
                                 <span className="text-white font-black">
@@ -4202,7 +4192,7 @@ export default function SessionSimulator({
                                 </span>
                               </div>
 
-                              <div className="w-full h-1.5 rounded-full overflow-hidden bg-white/15 border border-white/10">
+                              <div className="w-full h-2 rounded-full overflow-hidden bg-white/15 border border-white/10">
                                 <div
                                   className={`h-full rounded-full transition-all duration-550 ${theme.progressBarColor}`}
                                   style={{ width: `${percent}%` }}
@@ -4211,17 +4201,17 @@ export default function SessionSimulator({
                             </div>
 
                             {/* Status y Pool Total */}
-                            <div className="flex items-center sm:flex-col sm:items-end justify-between sm:justify-start gap-0.5">
-                              <span className="text-[7.5px] sm:text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300">
+                            <div className="flex items-center sm:flex-col sm:items-end justify-between sm:justify-start gap-1">
+                              <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-widest inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300">
                                 <span className={`w-1.5 h-1.5 rounded-full inline-block ${
                                   sess.status === 'voting' ? 'bg-rose-500 animate-ping' : 'bg-pink-500'
                                 }`} />
                                 <span className="font-black">{sess.status === 'voting' ? 'Escrutinio' : 'Reclutando'}</span>
                               </span>
 
-                              <div className="text-[9px] sm:text-[10px] font-bold flex items-baseline gap-1">
-                                <span className="text-slate-300 font-medium text-[8px] sm:text-[8.5px]">Pool:</span>
-                                <span className="font-mono font-black text-[10px] sm:text-xs text-amber-300">
+                              <div className="text-[10px] sm:text-[11px] font-bold flex items-baseline gap-1">
+                                <span className="text-slate-300 font-medium text-[8.5px] sm:text-[9.5px]">Pool:</span>
+                                <span className="font-mono font-black text-xs sm:text-sm text-amber-300">
                                   {formattedPool}
                                 </span>
                               </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { 
+  Home,
   Wallet, 
   Award, 
   PlusCircle, 
@@ -16,6 +17,7 @@ interface MobileNavigationMenuProps {
   activeTab: string;
   userRole?: string;
   onNavigateToTab: (tab: string) => void;
+  onOpenHome?: () => void;
   onLogout: () => void;
   selectedModelForView?: any;
   onResetSelectedModel?: () => void;
@@ -25,6 +27,7 @@ export default function MobileNavigationMenu({
   activeTab,
   userRole = 'model',
   onNavigateToTab,
+  onOpenHome,
   onLogout,
   selectedModelForView,
   onResetSelectedModel
@@ -33,6 +36,26 @@ export default function MobileNavigationMenu({
 
   return (
     <div className={`${activeTab === 'menu' ? 'w-full' : 'md:hidden w-full'} max-w-[360px] xs:max-w-[400px] sm:max-w-[460px] md:max-w-[560px] lg:max-w-[640px] mx-auto px-1.5 xs:px-2 sm:px-3 space-y-2.5 pt-1 pb-2 animate-fade-in box-border`} id="mobile-navigation-image-menu">
+
+      {/* 0. INICIO */}
+      {onOpenHome && (
+        <button
+          type="button"
+          onClick={() => {
+            if (onResetSelectedModel) {
+              onResetSelectedModel();
+            }
+            onOpenHome();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="w-full flex items-center justify-between px-4 py-3.5 bg-white hover:bg-slate-50 border border-slate-200/90 rounded-2xl shadow-2xs transition-all active:scale-[0.98] cursor-pointer text-left"
+        >
+          <div className="flex items-center gap-3">
+            <Home className="w-4 h-4 text-slate-750" />
+            <span className="text-[11.5px] font-black text-slate-850 uppercase tracking-wider font-mono">INICIO</span>
+          </div>
+        </button>
+      )}
 
       {/* 1. MI PERFIL */}
       <button
