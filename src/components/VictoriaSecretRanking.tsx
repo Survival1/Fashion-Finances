@@ -4,6 +4,8 @@ import { useSyncedAccumulatedLikes } from '../utils/likesCounter';
 import {
   notifyUserGiftsVaultUpdated,
   useSyncedUserGiftsValue,
+  VAULT_NEEDS_SEED_MERGE_KEY,
+  VAULT_SENT_GIFTS_NEEDS_SEED_KEY,
 } from '../utils/userGiftsVaultSync';
 import { pushAppNotification } from './NotificationCenterModal';
 import { 
@@ -1754,35 +1756,62 @@ export default function VictoriaSecretRanking({
     };
   }, [backofficeBalance, currentUserAvatar, currentUserName]);
   
-  // Received & Sent gifts state with localStorage persistence
-  const [receivedGifts, setReceivedGifts] = useState<UserGiftItem[]>(() => {
+  const readSyncedReceivedGifts = (): UserGiftItem[] => {
     try {
       const stored = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (localStorage.getItem(VAULT_NEEDS_SEED_MERGE_KEY) === '1') {
+            const existingIds = new Set(parsed.map((g: UserGiftItem) => g?.id));
+            const merged = [
+              ...parsed,
+              ...INITIAL_RECEIVED_GIFTS.filter((seed) => !existingIds.has(seed.id)),
+            ];
+            localStorage.setItem(RECEIVED_GIFTS_STORAGE_KEY, JSON.stringify(merged));
+            localStorage.removeItem(VAULT_NEEDS_SEED_MERGE_KEY);
+            return merged;
+          }
           return parsed;
         }
       }
       localStorage.setItem(RECEIVED_GIFTS_STORAGE_KEY, JSON.stringify(INITIAL_RECEIVED_GIFTS));
+      localStorage.removeItem(VAULT_NEEDS_SEED_MERGE_KEY);
     } catch (e) {
       console.error("Error loading received gifts:", e);
     }
     return INITIAL_RECEIVED_GIFTS;
-  });
+  };
 
-  const [sentGifts, setSentGifts] = useState<UserGiftItem[]>(() => {
+  const readSyncedSentGifts = (): UserGiftItem[] => {
     try {
       const stored = localStorage.getItem(SENT_GIFTS_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          if (localStorage.getItem(VAULT_SENT_GIFTS_NEEDS_SEED_KEY) === '1') {
+            const existingIds = new Set(parsed.map((g: UserGiftItem) => g?.id));
+            const merged = [
+              ...parsed,
+              ...INITIAL_SENT_GIFTS.filter((seed) => !existingIds.has(seed.id)),
+            ];
+            localStorage.setItem(SENT_GIFTS_STORAGE_KEY, JSON.stringify(merged));
+            localStorage.removeItem(VAULT_SENT_GIFTS_NEEDS_SEED_KEY);
+            return merged;
+          }
+          return parsed;
+        }
       }
     } catch (e) {
       console.error("Error loading sent gifts:", e);
     }
     return INITIAL_SENT_GIFTS;
-  });
+  };
+
+  // Received & Sent gifts state with localStorage persistence
+  const [receivedGifts, setReceivedGifts] = useState<UserGiftItem[]>(readSyncedReceivedGifts);
+
+  const [sentGifts, setSentGifts] = useState<UserGiftItem[]>(readSyncedSentGifts);
 
   const [receivedSearchQuery, setReceivedSearchQuery] = useState<string>('');
   const [receivedCategoryFilter, setReceivedCategoryFilter] = useState<'all' | 'basico' | 'intermedio' | 'lujo'>('all');
@@ -2073,48 +2102,38 @@ export default function VictoriaSecretRanking({
   useEffect(() => {
     if (!isOpen) return;
     try {
-      const storedReceived = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);
-      if (storedReceived) {
-        const parsed = JSON.parse(storedReceived);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setReceivedGifts(prev => {
-            if (prev.length === parsed.length && prev[0]?.id === parsed[0]?.id) return prev;
-            return parsed;
-          });
-        }
+      const syncedReceived = readSyncedReceivedGifts();
+      if (syncedReceived.length > 0) {
+        setReceivedGifts(prev => {
+          if (prev.length === syncedReceived.length && prev[0]?.id === syncedReceived[0]?.id) return prev;
+          if (syncedReceived[0]?.id && prev[0]?.id !== syncedReceived[0]?.id) {
+            setSelectedShowcaseGiftId(syncedReceived[0].id);
+          }
+          return syncedReceived;
+        });
       }
     } catch (err) {
       console.error("Error syncing received gifts on open:", err);
     }
     try {
-      const storedSent = localStorage.getItem(SENT_GIFTS_STORAGE_KEY);
-      if (storedSent) {
-        const parsed = JSON.parse(storedSent);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setSentGifts(prev => {
-            if (prev.length === parsed.length && prev[0]?.id === parsed[0]?.id) return prev;
-            return parsed;
-          });
-        }
+      const syncedSent = readSyncedSentGifts();
+      if (syncedSent.length > 0) {
+        setSentGifts(prev => {
+          if (prev.length === syncedSent.length && prev[0]?.id === syncedSent[0]?.id) return prev;
+          return syncedSent;
+        });
       }
     } catch (err) {
       console.error("Error syncing sent gifts on open:", err);
     }
   }, [isOpen, activeTab, giftsSubTab]);
 
-  // Sync external updates (such as sending gifts from Top1ModelDonationCard, profile, or luxury watch animation)
+  // Sync external updates (such as sending gifts from DirectMessageChat, CastingLive, Top1ModelDonationCard, profile, or luxury watch animation)
   useEffect(() => {
     const handleGiftsUpdate = (e: any) => {
       try {
-        let nextList: UserGiftItem[] | null = null;
-        const stored = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            nextList = parsed;
-          }
-        }
-        if (!nextList && e?.detail && Array.isArray(e.detail) && e.detail.length > 0) {
+        let nextList: UserGiftItem[] | null = readSyncedReceivedGifts();
+        if ((!nextList || nextList.length === 0) && e?.detail && Array.isArray(e.detail) && e.detail.length > 0) {
           nextList = e.detail;
         }
         if (nextList && nextList.length > 0) {
@@ -2136,15 +2155,8 @@ export default function VictoriaSecretRanking({
 
     const handleSentGiftsUpdate = (e: any) => {
       try {
-        let nextSent: UserGiftItem[] | null = null;
-        const stored = localStorage.getItem(SENT_GIFTS_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            nextSent = parsed;
-          }
-        }
-        if (!nextSent && e?.detail && Array.isArray(e.detail) && e.detail.length > 0) {
+        let nextSent: UserGiftItem[] | null = readSyncedSentGifts();
+        if ((!nextSent || nextSent.length === 0) && e?.detail && Array.isArray(e.detail) && e.detail.length > 0) {
           nextSent = e.detail;
         }
         if (nextSent && nextSent.length > 0) {
@@ -2385,10 +2397,12 @@ export default function VictoriaSecretRanking({
       window.dispatchEvent(new CustomEvent('movements-updated', { detail: movements }));
       notifyUserGiftsVaultUpdated();
 
-      // Update received gifts storage
-      const rawReceivedGifts = localStorage.getItem(RECEIVED_GIFTS_STORAGE_KEY);
-      const allReceived = rawReceivedGifts ? JSON.parse(rawReceivedGifts) : [];
-      allReceived.unshift(newReceivedItem);
+      // Update received gifts storage preserving all existing + initial gifts
+      const currentReceived = readSyncedReceivedGifts();
+      const allReceived = [
+        newReceivedItem,
+        ...currentReceived.filter((g) => g.id !== newReceivedItem.id),
+      ];
       localStorage.setItem(RECEIVED_GIFTS_STORAGE_KEY, JSON.stringify(allReceived));
       window.dispatchEvent(new CustomEvent('ff-received-gifts-updated', { detail: allReceived }));
 
@@ -4647,16 +4661,33 @@ export default function VictoriaSecretRanking({
                         </span>
                       </div>
 
-                      <div className="bg-white/90 backdrop-blur-xs p-2.5 sm:p-3 rounded-2xl border border-pink-100 shadow-2xs hover:shadow-xs transition">
-                        <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block tracking-wider">
-                          👑 Donante Principal
-                        </span>
-                        <span className="text-sm font-black font-serif text-slate-900 truncate block mt-0.5 flex items-center gap-1">
-                          <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                          Adriana Lima
-                        </span>
-                        <span className="text-[10px] text-amber-700 font-mono font-semibold">5.000€ Reloj de Oro</span>
-                      </div>
+                      {(() => {
+                        const topGift = receivedGifts.reduce<UserGiftItem | null>((best, curr) => {
+                          if (!best) return curr;
+                          const bestVal = Number(best.euroCost || best.price || 0);
+                          const currVal = Number(curr.euroCost || curr.price || 0);
+                          if (currVal > bestVal) return curr;
+                          if (currVal === bestVal && (curr.timestamp || 0) > (best.timestamp || 0)) return curr;
+                          return best;
+                        }, null);
+                        const topDonorName = topGift?.senderName || 'Adriana Lima';
+                        const topGiftEuro = Number(topGift?.euroCost || topGift?.price || 5000);
+                        const topGiftLabel = topGift?.giftName || 'Reloj de Oro';
+                        return (
+                          <div className="bg-white/90 backdrop-blur-xs p-2.5 sm:p-3 rounded-2xl border border-pink-100 shadow-2xs hover:shadow-xs transition">
+                            <span className="text-[9px] font-mono font-bold uppercase text-slate-500 block tracking-wider">
+                              👑 Donante Principal
+                            </span>
+                            <span className="text-sm font-black font-serif text-slate-900 truncate block mt-0.5 flex items-center gap-1">
+                              <Crown className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                              {topDonorName}
+                            </span>
+                            <span className="text-[10px] text-amber-700 font-mono font-semibold truncate block">
+                              {topGiftEuro.toLocaleString('es-ES')}€ {topGiftLabel}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 

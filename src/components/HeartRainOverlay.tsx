@@ -34,6 +34,7 @@ export default function HeartRainOverlay() {
   const [activeGiftBanner, setActiveGiftBanner] = useState<ActiveGiftBanner | null>(null);
   const [bannerCoords, setBannerCoords] = useState<{ x: number; y: number } | null>(null);
   const clickCounterRef = useRef<number>(0);
+  const bannerTimeoutRef = useRef<number | null>(null);
 
   // Helper to accurately locate the active channel center on screen
   const getChannelCenterPosition = (preferredSelector?: string): { x: number; y: number } => {
@@ -231,8 +232,12 @@ export default function HeartRainOverlay() {
             channelSelector
           });
 
-          setTimeout(() => {
+          if (bannerTimeoutRef.current !== null) {
+            window.clearTimeout(bannerTimeoutRef.current);
+          }
+          bannerTimeoutRef.current = window.setTimeout(() => {
             setActiveGiftBanner(null);
+            bannerTimeoutRef.current = null;
           }, 4200);
         }
       }
@@ -344,6 +349,9 @@ export default function HeartRainOverlay() {
     
     return () => {
       window.removeEventListener('trigger-heart-rain', handleHeartTrigger);
+      if (bannerTimeoutRef.current !== null) {
+        window.clearTimeout(bannerTimeoutRef.current);
+      }
     };
   }, []);
 

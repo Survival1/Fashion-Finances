@@ -22,6 +22,7 @@ import {
 import {
   getFriendsFromStorage,
   saveFriendsToStorage,
+  removeFriendFromStorage,
   isUserInFriendsList,
   isPendingFriendRequestForUser,
   isSameSocialIdentity,
@@ -153,6 +154,7 @@ import {
   upsertSyncedCastingVotes
 } from '../utils/castingVotesSync';
 import { useSyncedAccumulatedLikes } from '../utils/likesCounter';
+import { notifyUserGiftsVaultUpdated } from '../utils/userGiftsVaultSync';
 
 interface FBComment {
   id: string;
@@ -1864,6 +1866,33 @@ export default function ModelFacebookProfile({
 
     showSocialToast(`Solicitud enviada a ${name} cancelada con éxito.`);
     window.dispatchEvent(new CustomEvent('sync-friend-requests'));
+  };
+
+  // Estado para confirmación inline al eliminar un amigo
+  const [confirmDeleteFriendKey, setConfirmDeleteFriendKey] = useState<string | null>(null);
+
+  // Eliminar un amigo de la lista persistida
+  const handleRemoveFriend = (friendItem: any) => {
+    const nextFriends = removeFriendFromStorage(
+      {
+        id: friendItem?.id,
+        username: friendItem?.username,
+        name: friendItem?.fullName || friendItem?.name
+      },
+      userProfile
+    );
+    setSyncedFriendsList(nextFriends);
+    setAcceptedExtraFriends((prev) =>
+      prev.filter(
+        (f) =>
+          !isSameSocialIdentity(
+            { id: f?.id, username: f?.username, name: f?.name },
+            { id: friendItem?.id, username: friendItem?.username, name: friendItem?.fullName || friendItem?.name }
+          )
+      )
+    );
+    setConfirmDeleteFriendKey(null);
+    showSocialToast(`${friendItem?.fullName || friendItem?.name || 'Amigo'} eliminado de tu lista de amigos.`);
   };
 
   // 🔄 Sincronización en tiempo real con el botón de notificaciones (z.png) y apertura directa de subpestañas
@@ -5085,6 +5114,7 @@ export default function ModelFacebookProfile({
       });
       localStorage.setItem('coll_movements', JSON.stringify(movements));
       window.dispatchEvent(new CustomEvent('movements-updated', { detail: movements }));
+      notifyUserGiftsVaultUpdated();
       window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: updatedSender }));
       window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { newBalance: updatedSender.balance } }));
     } catch (err) {
@@ -5958,7 +5988,11 @@ export default function ModelFacebookProfile({
               )}
 
               {/* Grid matching image.png exactly with elegant items layout */}
-              <div className="grid grid-cols-3 gap-2 max-h-[280px] overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              <div
+                onWheel={(e) => e.stopPropagation()}
+                className="grid grid-cols-3 gap-2 max-h-[290px] overflow-y-scroll overscroll-contain scroll-smooth pr-1.5 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-zinc-900/60 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-pink-400/80 hover:[&::-webkit-scrollbar-thumb]:bg-pink-500 [&::-webkit-scrollbar-thumb]:rounded-full"
+                style={{ scrollbarWidth: 'thin', scrollbarColor: '#f472b6 #18181b' }}
+              >
                 {EXTRA_GIFTS.map((gift, gIdx) => {
                   const canAfford = backofficeBalance >= gift.cost;
                   return (
@@ -13415,6 +13449,38 @@ export default function ModelFacebookProfile({
                               >
                                 VER PERFIL
                               </button>
+                              {activeSocialModal === 'friends' && (!isGlobalSearch || isUserInFriendsList(item, socialFriendsList)) && (() => {
+                                const rowFriendKey = `${item.id || ''}-${item.username || item.name || ''}`;
+                                const isConfirmingDelete = confirmDeleteFriendKey === rowFriendKey;
+                                return isConfirmingDelete ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveFriend(item)}
+                                      className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer active:scale-95"
+                                    >
+                                      Confirmar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteFriendKey(null)}
+                                      className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                                    >
+                                      Cancelar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteFriendKey(rowFriendKey)}
+                                    className="px-3.5 py-2 border border-rose-200 text-rose-600 bg-white hover:bg-rose-50 hover:border-rose-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+                                    title={`Eliminar a ${item.fullName || item.name} de tus amigos`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Eliminar</span>
+                                  </button>
+                                );
+                              })()}
                             </>
                           )}
                         </div>
@@ -17240,6 +17306,7 @@ function ModelStoryLightbox({
       });
       localStorage.setItem('coll_movements', JSON.stringify(movements));
       window.dispatchEvent(new CustomEvent('movements-updated', { detail: movements }));
+      notifyUserGiftsVaultUpdated();
       window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: updatedSender }));
       window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { newBalance: updatedSender.balance } }));
     } catch (err) {
@@ -18152,7 +18219,11 @@ function ModelStoryLightbox({
                     )}
 
                     {/* Grid of items (Top 9 as shown in zx.png) */}
-                    <div className="grid grid-cols-3 gap-2 overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden grow h-0">
+                    <div
+                      onWheel={(e) => e.stopPropagation()}
+                      className="grid grid-cols-3 gap-2 overflow-y-scroll overscroll-contain scroll-smooth pr-1.5 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-pink-50 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-pink-300 hover:[&::-webkit-scrollbar-thumb]:bg-pink-500 [&::-webkit-scrollbar-thumb]:rounded-full grow h-0"
+                      style={{ scrollbarWidth: 'thin', scrollbarColor: '#f472b6 #fdf2f8' }}
+                    >
                       {EXTRA_GIFTS_STORY.map((gift, gIdx) => {
                         const canAfford = backofficeBalance >= gift.cost;
                         return (
@@ -18544,7 +18615,11 @@ function ModelStoryLightbox({
                 )}
 
                 {/* Grid of items (Top 9 as shown in zx.png) */}
-                <div className="grid grid-cols-3 gap-2 overflow-y-auto scrollbar-none no-scrollbar [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden grow h-0">
+                <div
+                  onWheel={(e) => e.stopPropagation()}
+                  className="grid grid-cols-3 gap-2 overflow-y-scroll overscroll-contain scroll-smooth pr-1.5 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-pink-50 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-pink-300 hover:[&::-webkit-scrollbar-thumb]:bg-pink-500 [&::-webkit-scrollbar-thumb]:rounded-full grow h-0"
+                  style={{ scrollbarWidth: 'thin', scrollbarColor: '#f472b6 #fdf2f8' }}
+                >
                   {EXTRA_GIFTS_STORY.map((gift, gIdx) => {
                     const canAfford = backofficeBalance >= gift.cost;
                     return (

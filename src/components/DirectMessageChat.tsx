@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ChatMessage, ModelProfile } from '../types';
 import { saveLuxuryWatchGift, playLuxuryWatchSoundEffect } from './LuxuryWatchAnimation';
+import { depositGiftIntoVault } from '../utils/userGiftsVaultSync';
 import {
   ADMIN_HIDDEN_MESSAGES_KEY,
   ADMIN_CHAT_ENFORCEMENT_EVENT,
@@ -23,7 +24,9 @@ import {
   UserPlus2,
   Gift,
   X,
-  Smile
+  Smile,
+  ChevronUp,
+  ChevronDown
 } from 'lucide-react';
 
 const CHAT_EMOJI_CATEGORIES: Array<{ id: string; label: string; icon: string; emojis: string[] }> = [
@@ -309,6 +312,71 @@ export default function DirectMessageChat({
     }
   }, [sharedDraftImage]);
   const [showGiftsHoverMenu, setShowGiftsHoverMenu] = useState(false);
+  const [giftsMenuPinned, setGiftsMenuPinned] = useState(false);
+  const chatPaneRef = useRef<HTMLDivElement>(null);
+  const giftsMenuRef = useRef<HTMLDivElement>(null);
+  const giftsGridRef = useRef<HTMLDivElement>(null);
+  const giftsCloseTimerRef = useRef<number | null>(null);
+
+  const openGiftsMenu = () => {
+    if (giftsCloseTimerRef.current !== null) {
+      window.clearTimeout(giftsCloseTimerRef.current);
+      giftsCloseTimerRef.current = null;
+    }
+    setShowGiftsHoverMenu(true);
+  };
+
+  const scheduleCloseGiftsMenu = () => {
+    if (giftsMenuPinned) return;
+    if (giftsCloseTimerRef.current !== null) {
+      window.clearTimeout(giftsCloseTimerRef.current);
+    }
+    giftsCloseTimerRef.current = window.setTimeout(() => {
+      setShowGiftsHoverMenu(false);
+      giftsCloseTimerRef.current = null;
+    }, 350);
+  };
+
+  const closeGiftsMenuNow = () => {
+    if (giftsCloseTimerRef.current !== null) {
+      window.clearTimeout(giftsCloseTimerRef.current);
+      giftsCloseTimerRef.current = null;
+    }
+    setGiftsMenuPinned(false);
+    setShowGiftsHoverMenu(false);
+  };
+
+  const scrollGiftsBy = (deltaY: number) => {
+    giftsGridRef.current?.scrollBy({ top: deltaY, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (giftsCloseTimerRef.current !== null) {
+        window.clearTimeout(giftsCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showGiftsHoverMenu) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (giftsMenuRef.current && !giftsMenuRef.current.contains(e.target as Node)) {
+        closeGiftsMenuNow();
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeGiftsMenuNow();
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [showGiftsHoverMenu]);
 
   useEffect(() => {
     if (!showEmojiPicker) return;
@@ -681,11 +749,59 @@ export default function DirectMessageChat({
           window.dispatchEvent(new CustomEvent('user-profile-updated', { detail: updated }));
           window.dispatchEvent(new CustomEvent('wallet-updated', { detail: { newBalance: nextBalance } }));
         }
+        const rawMovements = localStorage.getItem('coll_movements');
+        const existingMovements = rawMovements ? JSON.parse(rawMovements) : [];
+        const movList = Array.isArray(existingMovements) ? existingMovements : [];
+        movList.unshift({
+          id: `mov-gift-${Date.now()}`,
+          userId: currentUserId,
+          type: 'investment',
+          amount: -euroCost,
+          date: new Date().toISOString(),
+          description: `Regalo "${gift.name}" enviado a ${activeContact?.name || 'usuario'} (${euroCost.toFixed(2)}€)`
+        });
+        localStorage.setItem('coll_movements', JSON.stringify(movList));
+        window.dispatchEvent(new CustomEvent('movements-updated', { detail: movList }));
       } catch {}
     }
 
     setGiftBalanceError(null);
     setBackofficeBalance(Number(Math.max(0, currentBalance - euroCost).toFixed(2)));
+
+    // Resolve active sender profile for celebration banner & vault record
+    let activeSenderName = 'Ernesto VS';
+    let activeSenderUsername = 'ernestovs';
+    let activeSenderAvatar = 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150';
+    try {
+      const rawSender = localStorage.getItem('coll_userProfile');
+      if (rawSender) {
+        const parsedSender = JSON.parse(rawSender);
+        if (parsedSender?.name) activeSenderName = parsedSender.name;
+        if (parsedSender?.username) activeSenderUsername = String(parsedSender.username).replace(/^@+/, '');
+        if (parsedSender?.avatar) activeSenderAvatar = parsedSender.avatar;
+      }
+    } catch {}
+
+    const isWatchGift = gift.name.toLowerCase().includes('reloj') || gift.icon === '⌚' || gift.icon === '⏰';
+    const giftRecordId = isWatchGift ? `watch-${Date.now()}` : `chat-gift-${Date.now()}`;
+
+    // Always deposit EVERY gift into Bóveda de Regalos Custodiados (ff_received_gifts_v3)
+    depositGiftIntoVault({
+      id: giftRecordId,
+      senderName: activeSenderName,
+      senderUsername: activeSenderUsername,
+      senderAvatar: activeSenderAvatar,
+      receiverName: activeContact?.name || 'Modelo',
+      receiverUsername: activeContact?.username || 'modelo',
+      receiverAvatar: activeContact?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150',
+      giftName: gift.name,
+      giftIcon: gift.icon,
+      price: gift.cost,
+      euroCost,
+      message: `¡Regalo especial "${gift.name}" enviado desde el chat privado a ${activeContact?.name || 'ti'}! 🎉💖`,
+      status: 'delivered',
+      alsoRecordSent: true
+    });
 
     // Trigger falling emojis rain effect!
     const rain: Array<{ id: number; char: string; x: number; delay: number; duration: number; size: number }> = [];
@@ -742,23 +858,40 @@ export default function DirectMessageChat({
     };
     onSendMessage(newMsg);
 
-    if (gift.name.toLowerCase().includes('reloj') || gift.icon === '⌚' || gift.icon === '⏰') {
-      window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
-        detail: {
-          icon: gift.icon,
-          name: gift.name,
-          cost: gift.cost,
-          recipientName: activeContact?.name || 'la modelo',
-          senderName: 'Ernesto VS',
-          x: window.innerWidth / 2,
-          y: window.innerHeight / 2
-        }
-      }));
+    // Always display centered celebration card inside the active chat pane for ANY gift type
+    let chatCenterX = window.innerWidth / 2;
+    let chatCenterY = window.innerHeight / 2;
+    if (chatPaneRef.current) {
+      const rect = chatPaneRef.current.getBoundingClientRect();
+      const visLeft = Math.max(0, rect.left);
+      const visRight = Math.min(window.innerWidth, rect.right);
+      const visTop = Math.max(0, rect.top);
+      const visBottom = Math.min(window.innerHeight, rect.bottom);
+      if (visRight > visLeft && visBottom > visTop) {
+        chatCenterX = Math.round((visLeft + visRight) / 2);
+        chatCenterY = Math.round((visTop + visBottom) / 2);
+      }
+    }
+
+    window.dispatchEvent(new CustomEvent('trigger-heart-rain', {
+      detail: {
+        icon: gift.icon,
+        name: gift.name,
+        cost: gift.cost,
+        recipientName: activeContact?.name || 'la modelo',
+        senderName: activeSenderName,
+        channelSelector: '#direct-message-chat-viewport',
+        x: chatCenterX,
+        y: chatCenterY
+      }
+    }));
+
+    if (isWatchGift) {
       saveLuxuryWatchGift({
-        id: `watch-${Date.now()}`,
+        id: giftRecordId,
         senderId: currentUserId,
-        senderName: 'Tú (Inversor)',
-        senderAvatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&q=80&w=150',
+        senderName: activeSenderName,
+        senderAvatar: activeSenderAvatar,
         receiverId: activeContactId,
         receiverName: activeContact?.name || 'Modelo',
         receiverAvatar: activeContact?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150',
@@ -997,7 +1130,11 @@ export default function DirectMessageChat({
         </div>
 
       {/* RIGHT PANE: ACTIVE MESSAGE CHAT GRID viewport */}
-      <div className={`flex-1 min-w-0 flex flex-col bg-[#fff6f8] relative ${activeContactId ? 'flex' : 'hidden md:flex'}`}>
+      <div
+        ref={chatPaneRef}
+        id="direct-message-chat-viewport"
+        className={`flex-1 min-w-0 flex flex-col bg-[#fff6f8] relative ${activeContactId ? 'flex' : 'hidden md:flex'}`}
+      >
         {activeContact ? (
           <>
             {/* Header chat detail bar */}
@@ -1351,19 +1488,24 @@ export default function DirectMessageChat({
 
                     {/* 💋 CONTENEDOR DERECHO: ICONO DE BESOS Y MENÚ DE REGALOS */}
                     <div 
+                      ref={giftsMenuRef}
                       className="relative z-50 shrink-0"
-                      onMouseEnter={() => setShowGiftsHoverMenu(true)}
-                      onMouseLeave={() => setShowGiftsHoverMenu(false)}
+                      onMouseEnter={openGiftsMenu}
+                      onMouseLeave={scheduleCloseGiftsMenu}
                     >
                       {/* BOTÓN CON ICONO DE BESOS */}
                       <button
                         type="button"
                         onClick={() => {
-                          const kissGift = EXTRA_GIFTS.find(g => g.icon === '💋' || g.name.toLowerCase().includes('beso')) || { name: 'Besos', icon: '💋', cost: 15 };
-                          handleSendGiftDirect(kissGift);
+                          if (showGiftsHoverMenu && giftsMenuPinned) {
+                            closeGiftsMenuNow();
+                          } else {
+                            setGiftsMenuPinned(true);
+                            openGiftsMenu();
+                          }
                         }}
                         className="tab-trigger w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 border border-pink-300 bg-gradient-to-tr from-[#ffe4ed] to-[#fde8ef] hover:from-[#fcd9e5] hover:to-[#fbd0df] shadow-xs transition-all duration-150 cursor-pointer text-lg relative group"
-                        title="Enviar Besos 💋 (Pasa el ratón para ver más regalos)"
+                        title="Abrir catálogo de Regalos & Besos 💋"
                       >
                         <span className="animate-pulse select-none text-xl">💋</span>
                         <span className="absolute -bottom-1 -right-1 bg-pink-500 text-white font-mono text-[7px] px-1 rounded-full font-black scale-90">
@@ -1371,76 +1513,117 @@ export default function DirectMessageChat({
                         </span>
                       </button>
 
-                      {/* POPUP CONTAINER THAT REVEALS ON HOVER LIKE A FLOATING EMOJI BOARD */}
+                      {/* POPUP CONTAINER WITH SEAMLESS HOVER BRIDGE & COMFORTABLE MOUSE SCROLL */}
                       {showGiftsHoverMenu && (
-                        <div className="absolute bottom-12 -left-12 sm:-left-36 w-[360px] sm:w-[380px] bg-[#FFFDFC]/98 backdrop-blur-md border border-pink-200 rounded-2xl shadow-2xl p-4 z-[9999] animate-bounce-in text-left">
-                          <div className="flex items-center justify-between pb-2 border-b border-pink-100 mb-3">
-                            <span className="text-[11px] font-black uppercase text-pink-700 tracking-wider flex items-center gap-1.5">
-                              <span>💋</span>
-                              <span>Regalos & Besos (Sponsor)</span>
-                            </span>
-                            <div
-                              className={`border px-2.5 py-1 rounded-lg text-[10px] font-black font-mono tracking-wide ${
-                                backofficeBalance > 0
-                                  ? 'bg-pink-50 border-pink-150 text-pink-700'
-                                  : 'bg-rose-50 border-rose-300 text-rose-600'
-                              }`}
-                              title="Saldo real disponible en tu Backoffice"
-                            >
-                              Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
-                            </div>
-                          </div>
-
-                          {giftBalanceError && (
-                            <div className="mb-2.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 text-[10px] font-bold leading-snug">
-                              ⚠️ {giftBalanceError}
-                            </div>
-                          )}
-
-                          <div 
-                            className="grid grid-cols-3 gap-3 max-h-[340px] overflow-y-auto pr-0.5 scrollbar-none no-scrollbar [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
-                            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                          >
-                            {EXTRA_GIFTS.map((gift, idx) => {
-                              const canAfford = backofficeBalance >= gift.cost;
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => {
-                                    const sent = handleSendGiftDirect(gift);
-                                    if (sent) {
-                                      setShowGiftsHoverMenu(false);
-                                    }
-                                  }}
-                                  className={`flex flex-col items-center justify-center p-2 rounded-2xl border transition duration-150 text-center relative group shadow-3xs ${
-                                    canAfford
-                                      ? 'hover:bg-pink-50/70 border-pink-100 hover:border-pink-250 bg-white cursor-pointer hover:shadow'
-                                      : 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed'
+                        <div
+                          className="absolute bottom-full pb-2 -left-12 sm:-left-36 w-[360px] sm:w-[392px] z-[9999]"
+                          onMouseEnter={openGiftsMenu}
+                          onMouseLeave={scheduleCloseGiftsMenu}
+                        >
+                          <div className="bg-[#FFFDFC]/98 backdrop-blur-md border border-pink-200 rounded-2xl shadow-2xl p-4 animate-bounce-in text-left">
+                            <div className="flex items-center justify-between gap-2 pb-2 border-b border-pink-100 mb-3">
+                              <span className="text-[11px] font-black uppercase text-pink-700 tracking-wider flex items-center gap-1.5 min-w-0">
+                                <span>💋</span>
+                                <span className="truncate">Regalos & Besos (Sponsor)</span>
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <div
+                                  className={`border px-2.5 py-1 rounded-lg text-[10px] font-black font-mono tracking-wide ${
+                                    backofficeBalance > 0
+                                      ? 'bg-pink-50 border-pink-150 text-pink-700'
+                                      : 'bg-rose-50 border-rose-300 text-rose-600'
                                   }`}
-                                  title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
+                                  title="Saldo real disponible en tu Backoffice"
                                 >
-                                  <span className={`text-3xl select-none mb-1 text-center transform transition-all duration-200 ${canAfford ? 'group-hover:scale-110 active:scale-90' : 'grayscale-[40%]'}`}>
-                                    {gift.icon}
-                                  </span>
-                                  <span className="text-[10px] text-pink-950 font-bold leading-tight truncate w-full text-center" title={gift.name}>
-                                    {gift.name}
-                                  </span>
-                                  <span className={`text-[10px] font-extrabold font-mono mt-0.5 whitespace-nowrap leading-none flex items-center justify-center gap-0.5 ${canAfford ? 'text-pink-600' : 'text-rose-600'}`}>
-                                    🪙 {gift.cost}€
-                                  </span>
-                                  {!canAfford && (
-                                    <span className="text-[8px] font-black uppercase text-rose-600 leading-none mt-0.5">
-                                      Sin saldo
-                                    </span>
-                                  )}
+                                  Backoffice: 🪙 {backofficeBalance.toFixed(2)}€
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={closeGiftsMenuNow}
+                                  className="w-6 h-6 rounded-lg bg-pink-50 hover:bg-pink-100 text-pink-600 flex items-center justify-center transition cursor-pointer shrink-0"
+                                  title="Cerrar regalos"
+                                  aria-label="Cerrar regalos"
+                                >
+                                  <X className="w-3.5 h-3.5" />
                                 </button>
-                              );
-                            })}
-                          </div>
+                              </div>
+                            </div>
 
-                          <div className="text-[9px] text-pink-400 mt-3 text-center border-t border-pink-100 pt-2.5 leading-none">
-                            Presiona para enviar instantáneamente · Backoffice: <span className="font-mono text-pink-600 font-bold">🪙 {backofficeBalance.toFixed(2)}€</span>
+                            {giftBalanceError && (
+                              <div className="mb-2.5 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 text-[10px] font-bold leading-snug">
+                                ⚠️ {giftBalanceError}
+                              </div>
+                            )}
+
+                            <div 
+                              ref={giftsGridRef}
+                              onWheel={(e) => e.stopPropagation()}
+                              className="grid grid-cols-3 gap-2.5 max-h-[360px] overflow-y-scroll overscroll-contain scroll-smooth pr-2 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-pink-50 [&::-webkit-scrollbar-track]:rounded-full [&::-webkit-scrollbar-thumb]:bg-pink-300 hover:[&::-webkit-scrollbar-thumb]:bg-pink-500 [&::-webkit-scrollbar-thumb]:rounded-full"
+                              style={{ scrollbarWidth: 'thin', scrollbarColor: '#f472b6 #fdf2f8' }}
+                            >
+                              {EXTRA_GIFTS.map((gift, idx) => {
+                                const canAfford = backofficeBalance >= gift.cost;
+                                return (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => {
+                                      const sent = handleSendGiftDirect(gift);
+                                      if (sent) {
+                                        closeGiftsMenuNow();
+                                      }
+                                    }}
+                                    className={`flex flex-col items-center justify-center p-2 rounded-2xl border transition duration-150 text-center relative group shadow-3xs ${
+                                      canAfford
+                                        ? 'hover:bg-pink-50/70 border-pink-100 hover:border-pink-250 bg-white cursor-pointer hover:shadow'
+                                        : 'bg-slate-50 border-slate-200 opacity-55 cursor-not-allowed'
+                                    }`}
+                                    title={canAfford ? `Enviar ${gift.name} (${gift.cost.toFixed(2)}€)` : `Saldo insuficiente en Backoffice (necesitas ${gift.cost.toFixed(2)}€)`}
+                                  >
+                                    <span className={`text-3xl select-none mb-1 text-center transform transition-all duration-200 ${canAfford ? 'group-hover:scale-110 active:scale-90' : 'grayscale-[40%]'}`}>
+                                      {gift.icon}
+                                    </span>
+                                    <span className="text-[10px] text-pink-950 font-bold leading-tight truncate w-full text-center" title={gift.name}>
+                                      {gift.name}
+                                    </span>
+                                    <span className={`text-[10px] font-extrabold font-mono mt-0.5 whitespace-nowrap leading-none flex items-center justify-center gap-0.5 ${canAfford ? 'text-pink-600' : 'text-rose-600'}`}>
+                                      🪙 {gift.cost}€
+                                    </span>
+                                    {!canAfford && (
+                                      <span className="text-[8px] font-black uppercase text-rose-600 leading-none mt-0.5">
+                                        Sin saldo
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 text-[9px] text-pink-400 mt-3 border-t border-pink-100 pt-2.5 leading-none">
+                              <span className="truncate">
+                                Presiona para enviar · Backoffice: <span className="font-mono text-pink-600 font-bold">🪙 {backofficeBalance.toFixed(2)}€</span>
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => scrollGiftsBy(-220)}
+                                  className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-pink-50 hover:bg-pink-100 border border-pink-200/80 text-pink-600 transition cursor-pointer"
+                                  title="Subir en regalos"
+                                  aria-label="Subir en regalos"
+                                >
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => scrollGiftsBy(220)}
+                                  className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-pink-50 hover:bg-pink-100 border border-pink-200/80 text-pink-600 transition cursor-pointer"
+                                  title="Bajar en regalos"
+                                  aria-label="Bajar en regalos"
+                                >
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         </div>
                       )}

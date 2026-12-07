@@ -206,6 +206,43 @@ export const saveFriendsToStorage = (friends: FriendUser[]) => {
   }
 };
 
+export const removeFriendFromStorage = (
+  target: SocialIdentity,
+  excludeSelf?: SocialIdentity
+): FriendUser[] => {
+  const current = getFriendsFromStorage(excludeSelf);
+  const nextFriends = current.filter(
+    (friend) =>
+      !isSameSocialIdentity(
+        { id: friend?.id, username: friend?.username, name: friend?.name },
+        target
+      )
+  );
+
+  try {
+    localStorage.setItem(ERNESTO_SIMULATED_FRIENDS_SEED_KEY, 'true');
+    const rawExtra = localStorage.getItem('ff_accepted_extra_friends');
+    if (rawExtra) {
+      const parsedExtra = JSON.parse(rawExtra);
+      if (Array.isArray(parsedExtra)) {
+        const nextExtra = parsedExtra.filter(
+          (friend: any) =>
+            !isSameSocialIdentity(
+              { id: friend?.id, username: friend?.username, name: friend?.name },
+              target
+            )
+        );
+        localStorage.setItem('ff_accepted_extra_friends', JSON.stringify(nextExtra));
+      }
+    }
+  } catch (e) {
+    console.error('Error updating extra friends on removal:', e);
+  }
+
+  saveFriendsToStorage(nextFriends);
+  return nextFriends;
+};
+
 export const ERNESTO_SIMULATED_FRIENDS_SEED_KEY = 'ff_ernesto_5_friends_seeded_v1';
 
 export const ERNESTO_SIMULATED_FRIENDS: FriendUser[] = [
@@ -283,7 +320,7 @@ export const ensureErnestoSimulatedFriends = (
   try {
     const alreadySeeded = localStorage.getItem(ERNESTO_SIMULATED_FRIENDS_SEED_KEY) === 'true';
     const current = getFriendsFromStorage(user || undefined);
-    if (!alreadySeeded || current.length === 0) {
+    if (!alreadySeeded) {
       const seeded = ERNESTO_SIMULATED_FRIENDS.map((f) => ({ ...f }));
       localStorage.setItem(ERNESTO_SIMULATED_FRIENDS_SEED_KEY, 'true');
       saveFriendsToStorage(seeded);

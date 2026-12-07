@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Sparkles, Clock, Award, Gift, Eye, Volume2, VolumeX, CheckCircle, Heart, X } from 'lucide-react';
+import { notifyUserGiftsVaultUpdated, VAULT_NEEDS_SEED_MERGE_KEY } from '../utils/userGiftsVaultSync';
 
 export interface LuxuryWatchGift {
   id: string;
@@ -109,10 +110,14 @@ export function markLuxuryWatchAsOpened(gift: LuxuryWatchGift, profileUserId?: s
       category: 'lujo'
     };
 
-    // Place at the top of the list so it appears first in "Actuales"
+    if (existingReceived.length === 0) {
+      localStorage.setItem(VAULT_NEEDS_SEED_MERGE_KEY, '1');
+    }
+
+    // Place at the top of the list so it appears first in "Actuales" without dropping other watch gifts
     const updatedReceived = [
       newGiftItem,
-      ...existingReceived.filter(g => g.id !== newGiftItem.id && !(g.giftName && g.giftName.toLowerCase().includes('reloj') && g.senderName === newGiftItem.senderName))
+      ...existingReceived.filter(g => g.id !== newGiftItem.id)
     ];
 
     localStorage.setItem(FF_RECEIVED_GIFTS_KEY, JSON.stringify(updatedReceived));
@@ -121,6 +126,7 @@ export function markLuxuryWatchAsOpened(gift: LuxuryWatchGift, profileUserId?: s
     window.dispatchEvent(new CustomEvent('luxury-watch-opened', { detail: { gift, profileUserId } }));
     window.dispatchEvent(new CustomEvent('luxury-watch-gift-updated', { detail: gift }));
     window.dispatchEvent(new CustomEvent('ff-received-gifts-updated', { detail: updatedReceived }));
+    notifyUserGiftsVaultUpdated();
   } catch (e) {
     console.error("Error marking luxury watch as opened:", e);
   }

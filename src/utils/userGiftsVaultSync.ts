@@ -9,6 +9,191 @@ import type { FinancialMovement } from '../types';
 export const USER_GIFTS_BASE_EUR = 180.0;
 export const USER_GIFTS_VAULT_SYNC_KEY = 'ff_synced_user_gifts_value_v1';
 export const USER_GIFTS_VAULT_UPDATED_EVENT = 'ff-user-gifts-vault-updated';
+export const VAULT_RECEIVED_GIFTS_KEY = 'ff_received_gifts_v3';
+export const VAULT_SENT_GIFTS_KEY = 'ff_sent_gifts_v3';
+export const VAULT_NEEDS_SEED_MERGE_KEY = 'ff_received_gifts_needs_seed_v3';
+export const VAULT_SENT_GIFTS_NEEDS_SEED_KEY = 'ff_sent_gifts_needs_seed_v3';
+
+export interface VaultGiftDepositInput {
+  id?: string;
+  senderName?: string;
+  senderUsername?: string;
+  senderAvatar?: string;
+  receiverName?: string;
+  receiverUsername?: string;
+  receiverAvatar?: string;
+  giftName: string;
+  giftIcon?: string;
+  price: number;
+  euroCost?: number;
+  message?: string;
+  status?: 'delivered' | 'confirmed' | 'pending' | 'replied';
+  alsoRecordSent?: boolean;
+}
+
+export interface VaultGiftRecord {
+  id: string;
+  senderName: string;
+  senderUsername: string;
+  senderAvatar: string;
+  receiverName: string;
+  receiverUsername: string;
+  receiverAvatar: string;
+  giftName: string;
+  giftIcon: string;
+  price: number;
+  euroCost: number;
+  message: string;
+  dateFormatted: string;
+  timestamp: number;
+  status: 'delivered' | 'confirmed' | 'pending' | 'replied';
+  isExclusive: boolean;
+  category: 'basico' | 'intermedio' | 'lujo';
+}
+
+function readActiveProfileFallback(): {
+  name: string;
+  username: string;
+  avatar: string;
+} {
+  const fallback = {
+    name: 'Ernesto VS',
+    username: 'ernestovs',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=150',
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem('coll_userProfile');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const cleanName = String(parsed.name || '').trim();
+        const cleanUsername = String(parsed.username || '')
+          .trim()
+          .replace(/^@+/, '');
+        const cleanAvatar = String(parsed.avatar || '').trim();
+        return {
+          name: cleanName || fallback.name,
+          username: cleanUsername || fallback.username,
+          avatar: cleanAvatar || fallback.avatar,
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+/**
+ * Persists ANY sent/received gift immediately into the official
+ * "BÓVEDA DE REGALOS CUSTODIADOS" (ff_received_gifts_v3) and broadcasts
+ * real-time update events so VictoriaSecretRanking & Mis Finanzas update live.
+ */
+export function depositGiftIntoVault(input: VaultGiftDepositInput): VaultGiftRecord | null {
+  if (typeof window === 'undefined') return null;
+
+  const now = Date.now();
+  const activeProfile = readActiveProfileFallback();
+  const numericPrice = Math.max(0, Number(input.price) || 0);
+  const numericEuroCost = Math.max(0, Number(input.euroCost ?? numericPrice) || 0);
+
+  const senderName = (input.senderName || '').trim() || activeProfile.name;
+  const senderUsername =
+    (input.senderUsername || '').trim().replace(/^@+/, '') ||
+    senderName.toLowerCase().replace(/[^a-z0-9_]/g, '') ||
+    activeProfile.username;
+  const senderAvatar = (input.senderAvatar || '').trim() || activeProfile.avatar;
+
+  const receiverName = (input.receiverName || '').trim() || 'Adriana Lima';
+  const receiverUsername =
+    (input.receiverUsername || '').trim().replace(/^@+/, '') ||
+    receiverName.toLowerCase().replace(/[^a-z0-9_]/g, '') ||
+    'adrianalima_w1';
+  const receiverAvatar =
+    (input.receiverAvatar || '').trim() ||
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650';
+
+  const giftRecord: VaultGiftRecord = {
+    id: input.id || `rec-gift-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    senderName,
+    senderUsername,
+    senderAvatar,
+    receiverName,
+    receiverUsername,
+    receiverAvatar,
+    giftName: input.giftName || 'Regalo Especial',
+    giftIcon: input.giftIcon || '🎁',
+    price: numericPrice,
+    euroCost: numericEuroCost,
+    message: input.message || `¡Regalo especial "${input.giftName}" recibido! 🎉💖`,
+    dateFormatted: 'Ahora mismo',
+    timestamp: now,
+    status: input.status || 'delivered',
+    isExclusive: numericPrice >= 1000,
+    category: numericPrice >= 1000 ? 'lujo' : numericPrice >= 100 ? 'intermedio' : 'basico',
+  };
+
+  try {
+    let existingReceived: VaultGiftRecord[] = [];
+    const rawReceived = window.localStorage.getItem(VAULT_RECEIVED_GIFTS_KEY);
+    if (rawReceived) {
+      try {
+        const parsed = JSON.parse(rawReceived);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          existingReceived = parsed;
+        }
+      } catch {
+        // ignore parse errors
+      }
+    }
+    if (existingReceived.length === 0) {
+      window.localStorage.setItem(VAULT_NEEDS_SEED_MERGE_KEY, '1');
+    }
+
+    const updatedReceived = [
+      giftRecord,
+      ...existingReceived.filter((g) => g && g.id !== giftRecord.id),
+    ];
+    window.localStorage.setItem(VAULT_RECEIVED_GIFTS_KEY, JSON.stringify(updatedReceived));
+
+    if (input.alsoRecordSent !== false) {
+      let existingSent: VaultGiftRecord[] = [];
+      const rawSent = window.localStorage.getItem(VAULT_SENT_GIFTS_KEY);
+      if (rawSent) {
+        try {
+          const parsedSent = JSON.parse(rawSent);
+          if (Array.isArray(parsedSent) && parsedSent.length > 0) {
+            existingSent = parsedSent;
+          }
+        } catch {
+          // ignore parse errors
+        }
+      }
+      if (existingSent.length === 0) {
+        window.localStorage.setItem(VAULT_SENT_GIFTS_NEEDS_SEED_KEY, '1');
+      }
+      const sentRecord: VaultGiftRecord = {
+        ...giftRecord,
+        id: `sent-${giftRecord.id}`,
+      };
+      const updatedSent = [
+        sentRecord,
+        ...existingSent.filter((g) => g && g.id !== sentRecord.id),
+      ];
+      window.localStorage.setItem(VAULT_SENT_GIFTS_KEY, JSON.stringify(updatedSent));
+      window.dispatchEvent(new CustomEvent('ff-sent-gifts-updated', { detail: updatedSent }));
+    }
+
+    window.dispatchEvent(new CustomEvent('ff-received-gifts-updated', { detail: updatedReceived }));
+    notifyUserGiftsVaultUpdated();
+    window.dispatchEvent(new Event('storage'));
+  } catch (err) {
+    console.error('Error depositing gift into vault:', err);
+  }
+
+  return giftRecord;
+}
 
 const GIFT_MOVEMENT_KEYWORDS = [
   'regalo',

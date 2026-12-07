@@ -2533,8 +2533,8 @@ export default function SavedProjectsManager({
                           )}
 
                           {/* BOTTOM INTERACTIVE COMPONENT AND EDIT OPTIONS */}
-                          <div className="pt-5 border-t border-slate-100 flex flex-wrap gap-3 justify-between items-center text-xs">
-                            <div className="flex flex-wrap items-center gap-2">
+                          <div className="pt-5 border-t border-slate-100 flex flex-wrap gap-3 justify-center items-center text-xs">
+                            <div className="flex flex-wrap items-center justify-center gap-2">
                               {isFullyFunded ? (
                                 <div className="flex items-center gap-1.5 text-[#831843] bg-[#fdf2f8] px-3 py-2 rounded-xl border border-[#f9a8d4] font-sans">
                                   <Lock className="w-3.5 h-3.5 text-[#be185d]" />

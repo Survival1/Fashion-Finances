@@ -124,12 +124,15 @@ import {
   Check,
   Mail,
   Menu,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Trash2
 } from 'lucide-react';
 import { getFollowedUsersFromStorage, DEFAULT_FOLLOWED_USERS } from './utils/followingService';
 import {
   getFriendsFromStorage,
   saveFriendsToStorage,
+  removeFriendFromStorage,
+  isUserInFriendsList,
   DEFAULT_FRIENDS,
   ensureErnestoSimulatedFriends,
   isErnestoUser,
@@ -1248,6 +1251,21 @@ export default function App() {
       localStorage.setItem('ff_sent_friend_requests', JSON.stringify(updated));
     } catch (_) {}
     window.dispatchEvent(new CustomEvent('sync-friend-requests'));
+  };
+
+  const [confirmDeleteInvestorFriendKey, setConfirmDeleteInvestorFriendKey] = useState<string | null>(null);
+
+  const handleInvestorRemoveFriend = (friendItem: any) => {
+    const nextFriends = removeFriendFromStorage(
+      {
+        id: friendItem?.id,
+        username: friendItem?.username,
+        name: friendItem?.fullName || friendItem?.name
+      },
+      userProfile || undefined
+    );
+    setFriendsList(nextFriends);
+    setConfirmDeleteInvestorFriendKey(null);
   };
 
   const visibleInvestorPendingRequests = useMemo(() => {
@@ -7753,6 +7771,38 @@ export default function App() {
                             >
                               VER PERFIL
                             </button>
+                            {(!isGlobalSearch || isUserInFriendsList(item, displayedFriends)) && (() => {
+                              const rowFriendKey = `${item.id || ''}-${item.username || item.name || ''}`;
+                              const isConfirmingDelete = confirmDeleteInvestorFriendKey === rowFriendKey;
+                              return isConfirmingDelete ? (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleInvestorRemoveFriend(item)}
+                                    className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer active:scale-95"
+                                  >
+                                    Confirmar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteInvestorFriendKey(null)}
+                                    className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                                  >
+                                    Cancelar
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteInvestorFriendKey(rowFriendKey)}
+                                  className="px-3.5 py-2 border border-rose-200 text-rose-600 bg-white hover:bg-rose-50 hover:border-rose-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+                                  title={`Eliminar a ${item.fullName || item.name} de tus amigos`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Eliminar</span>
+                                </button>
+                              );
+                            })()}
                           </>
                         ) : (
                           <button

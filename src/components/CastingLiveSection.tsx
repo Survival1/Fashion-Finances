@@ -26,6 +26,7 @@ import {
 } from '../utils/roundsDatabase';
 import { BALMAIN_LOGO_DATA_URL, COUTURE_ELITE_LOGO_DATA_URL } from '../utils/brandLogos';
 import { saveLuxuryWatchGift, playLuxuryWatchSoundEffect } from './LuxuryWatchAnimation';
+import { depositGiftIntoVault } from '../utils/userGiftsVaultSync';
 import { openImageLightbox } from './GlobalMobileImageLightbox';
 import { 
   getFollowedUsersFromStorage, 
@@ -11932,6 +11933,24 @@ export default function CastingLiveSection({
         activeVideo.modelId || activeVideo.username || 'isabelladubois'
       );
     }
+
+    // Persist gift immediately into Bóveda de Regalos Custodiados (ff_received_gifts_v3)
+    depositGiftIntoVault({
+      id: `short-vault-gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderName: userProfile?.name,
+      senderUsername: userProfile?.username,
+      senderAvatar: userProfile?.avatar,
+      receiverName: activeVideo?.name || 'Adriana Lima',
+      receiverUsername: activeVideo?.username || activeVideo?.modelId || 'adrianalima_w1',
+      receiverAvatar: activeVideo?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+      giftName: gift.name,
+      giftIcon: gift.icon,
+      price: gift.cost,
+      euroCost: gift.cost,
+      message: `¡Regalo especial "${gift.name}" enviado en Casting Live a ${activeVideo?.name || 'la modelo'}! 🎉💖`,
+      status: 'delivered',
+      alsoRecordSent: true
+    });
     
     // 🌧️ 1. Lluvia de ese mismo regalo en todo el canal
     triggerFullChannelGiftRain(gift.icon);
@@ -14283,13 +14302,33 @@ export default function CastingLiveSection({
         }, 3500);
       }
 
-      // Check if this gift is a Luxury Watch
-      if (giftName.toLowerCase().includes('reloj') || giftIcon === '⌚' || giftIcon === '⏰') {
+      // Check if this gift is a Luxury Watch & persist EVERY live gift into Bóveda de Regalos Custodiados
+      const isWatchGift = giftName.toLowerCase().includes('reloj') || giftIcon === '⌚' || giftIcon === '⏰';
+      const liveGiftRecordId = isWatchGift ? `watch-${Date.now()}` : `live-vault-gift-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+      depositGiftIntoVault({
+        id: liveGiftRecordId,
+        senderName: userProfile?.name,
+        senderUsername: userProfile?.username,
+        senderAvatar: userProfile?.avatar,
+        receiverName: selectedCastingLiveStory?.name || 'Adriana Lima',
+        receiverUsername: selectedCastingLiveStory?.username || selectedCastingLiveStory?.userId || 'adrianalima_w1',
+        receiverAvatar: selectedCastingLiveStory?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+        giftName,
+        giftIcon,
+        price: cost,
+        euroCost: cost,
+        message: `¡Regalo especial "${giftName}" enviado en la sesión de casting en directo! ✨💖`,
+        status: 'delivered',
+        alsoRecordSent: true
+      });
+
+      if (isWatchGift) {
         playLuxuryWatchSoundEffect(true);
         saveLuxuryWatchGift({
-          id: `watch-${Date.now()}`,
+          id: liveGiftRecordId,
           senderId: userProfile?.id || 'user-ernesto',
-          senderName: userProfile?.name || 'Adriana Lima',
+          senderName: userProfile?.name || 'Ernesto VS',
           senderAvatar: userProfile?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=300',
           receiverId: selectedCastingLiveStory?.id || 'topf-1',
           receiverName: selectedCastingLiveStory?.name || 'Adriana Lima',
