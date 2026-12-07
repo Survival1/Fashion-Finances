@@ -7788,8 +7788,8 @@ export default function App() {
       <footer className="w-full bg-white border-t border-slate-200 py-8 px-6 text-slate-500 mt-12 max-md:hidden shrink-0 shadow-xs">
         <div className="w-full flex flex-col sm:flex-row justify-between items-center gap-4 text-xs">
           <div className="flex items-center gap-3 shrink-0">
-            <div className="bg-white border border-slate-150 p-1 rounded-2xl shadow-3xs flex items-center justify-center transition-transform hover:scale-105">
-              <FashionsFinanceLogo mode="light" className="w-12 h-12 bg-white" />
+            <div className="p-1 flex items-center justify-center transition-transform hover:scale-105">
+              <FashionsFinanceLogo mode="light" className="w-12 h-12" />
             </div>
             <span className="font-extrabold text-xs tracking-wider uppercase text-black font-display">Fashion Finances Inc.</span>
           </div>

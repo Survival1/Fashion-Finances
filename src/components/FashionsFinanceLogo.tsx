@@ -20,11 +20,7 @@ export default function FashionsFinanceLogo({
   
   const logoIcon = (
     <div
-      className={`shrink-0 rounded-xl p-[1px] flex items-center justify-center border transition-all overflow-hidden ${className} ${
-        mode === 'dark'
-          ? 'bg-slate-950/60 border-slate-800 shadow-inner'
-          : 'bg-white border-slate-200/80 shadow-xs'
-      }`}
+      className={`shrink-0 rounded-xl flex items-center justify-center transition-all overflow-hidden bg-transparent ${className}`}
     >
       <img
         src="/assets/aistudio/ff_gold_crown_logo.png"

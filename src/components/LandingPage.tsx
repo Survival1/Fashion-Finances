@@ -143,7 +143,7 @@ export default function LandingPage({
           >
             <FashionsFinanceLogo
               mode="light"
-              className="w-11 h-11 sm:w-[52px] sm:h-[52px] bg-white !border-slate-800/80 shadow-xs group-hover:scale-105 transition-transform shrink-0"
+              className="w-11 h-11 sm:w-[52px] sm:h-[52px] group-hover:scale-105 transition-transform shrink-0"
             />
             <div className="leading-none min-w-0">
               <h1 className="font-display font-semibold text-sm sm:text-lg text-slate-950 leading-tight truncate">
@@ -716,8 +716,8 @@ export default function LandingPage({
       <footer className="w-full bg-white border-t border-slate-100 py-8 px-6 text-slate-500 relative z-10">
         <div className="w-full flex flex-col sm:flex-row justify-between items-center gap-4 text-[11px]">
           <div className="flex items-center gap-3 shrink-0 self-start sm:self-center">
-            <div className="bg-white border border-slate-150 p-1 rounded-2xl shadow-3xs flex items-center justify-center transition-transform hover:scale-105">
-              <FashionsFinanceLogo mode="light" className="w-12 h-12 bg-white" />
+            <div className="p-1 flex items-center justify-center transition-transform hover:scale-105">
+              <FashionsFinanceLogo mode="light" className="w-12 h-12" />
             </div>
             <span className="font-extrabold text-xs tracking-wider uppercase text-black font-display">Fashion Finances Inc.</span>
           </div>
