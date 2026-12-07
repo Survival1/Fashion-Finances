@@ -5337,6 +5337,10 @@ export default function App() {
                 followingCount={displayedFollowing.length}
                 referralsOnlineCount={userProfile.role === 'visitor' ? 0 : patrocinadosList.length}
                 onNavigateToTab={setActiveTabTab}
+                onOpenRanking={(tab) => {
+                  setRankingInitialTab(tab || 'ranking');
+                  setShowVictoriaSecretRanking(true);
+                }}
                 onOpenFriendsModal={() => {
                   setActiveSocialModalInvestor('friends');
                 }}

@@ -43,6 +43,7 @@ interface DashboardStatsProps {
   patrocinados?: Patrocinado[];
   onSelectModel?: (model: ModelProfile) => void;
   onNavigateToTab?: (tab: any) => void;
+  onOpenRanking?: (tab?: 'ranking' | 'premios' | 'hall_of_fame' | 'regalos') => void;
   onOpenFriendsModal?: () => void;
   onOpenFollowersModal?: () => void;
   onOpenFollowingModal?: () => void;
@@ -66,6 +67,7 @@ export default function DashboardStats({
   patrocinados: propPatrocinados,
   onSelectModel,
   onNavigateToTab,
+  onOpenRanking,
   onOpenFriendsModal,
   onOpenFollowersModal,
   onOpenFollowingModal,
@@ -78,6 +80,14 @@ export default function DashboardStats({
   const [activeTab, setActiveTab] = useState<'overview' | 'charts'>('overview');
   const [highlightedChart, setHighlightedChart] = useState<'projects' | 'withdrawn' | null>(null);
   const [patrocinadosSyncTick, setPatrocinadosSyncTick] = useState(0);
+
+  const handleOpenLikesPrizes = () => {
+    if (onOpenRanking) {
+      onOpenRanking('premios');
+    } else {
+      window.dispatchEvent(new CustomEvent('open-ranking-tab', { detail: { tab: 'premios' } }));
+    }
+  };
 
   useEffect(() => {
     const refreshPatrocinados = () => setPatrocinadosSyncTick((t) => t + 1);
@@ -747,9 +757,9 @@ export default function DashboardStats({
 
             {/* Card 10: CONTADOR DE LIKES (Sincronizado en tiempo real con Ranking / Reglas de Likes) */}
             <div
-              onClick={() => onNavigateToTab?.('ranking')}
+              onClick={handleOpenLikesPrizes}
               className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px] cursor-pointer"
-              title="Ver contador global en el Ranking"
+              title="Ver Premios Fashion Finances y Reglas de Likes"
               style={{
                 background: 'linear-gradient(135deg, #FFFFFF 0%, #FFF5F8 35%, #FDF2F8 68%, #FCE7F3 100%)',
                 boxShadow: '0 10px 25px -5px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 2px rgba(244, 114, 182, 0.18)'
@@ -1689,9 +1699,9 @@ export default function DashboardStats({
 
             {/* TOTAL DE LIKES (mismo diseño y datos sincronizados que en Resumen General) */}
             <div
-              onClick={() => onNavigateToTab?.('ranking')}
+              onClick={handleOpenLikesPrizes}
               className="p-5 sm:p-6 rounded-[24px] border border-pink-200/90 hover:border-pink-300/90 hover:scale-[1.01] transition-all relative overflow-hidden flex flex-col justify-between min-h-[170px] cursor-pointer"
-              title="Ver contador global en el Ranking"
+              title="Ver Premios Fashion Finances y Reglas de Likes"
               style={{
                 background: 'linear-gradient(135deg, #FFFFFF 0%, #FFF5F8 35%, #FDF2F8 68%, #FCE7F3 100%)',
                 boxShadow: '0 10px 25px -5px rgba(225, 29, 72, 0.08), 0 2px 6px rgba(0, 0, 0, 0.02), inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 -1px 2px rgba(244, 114, 182, 0.18)'
