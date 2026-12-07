@@ -125,8 +125,11 @@ import {
   Mail,
   Menu,
   ArrowLeftRight,
-  Trash2
+  Trash2,
+  Search,
+  Hourglass
 } from 'lucide-react';
+import { ChristmasGoldTreeBackground, ChristmasSantaHatOverlay } from './components/ChristmasFriendsAccents';
 import { getFollowedUsersFromStorage, DEFAULT_FOLLOWED_USERS } from './utils/followingService';
 import {
   getFriendsFromStorage,
@@ -7254,55 +7257,65 @@ export default function App() {
             )}
           </div>
         </div>
-      )}      {/* 👥 PÁGINA COMPLETA DE SEGUIDORES / SEGUIDOS / AMIGOS PARA INVERSORES */}
+      )}      {/* 👥 PÁGINA COMPLETA DE SEGUIDORES / SEGUIDOS / AMIGOS PARA INVERSORES (PANEL SOCIAL NAVIDEÑO) */}
       {activeSocialModalInvestor && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 bg-[#FDFBF7] z-[99999] flex flex-col text-slate-900 animate-fade-in overflow-hidden">
+        <div className="fixed inset-0 bg-[#FCFDFE] z-[99999] flex flex-col text-slate-900 animate-fade-in overflow-hidden">
           {/* Header Bar */}
-          <div className="bg-white border-b border-slate-150 px-4 py-4 sm:px-6 flex items-center justify-between shadow-xs shrink-0">
+          <div className="bg-white border-b-2 border-[#ff2d85]/80 px-4 py-3.5 sm:px-8 flex items-center justify-between shrink-0 relative z-20">
             <button
+              type="button"
               onClick={() => setActiveSocialModalInvestor(null)}
-              className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-slate-950 hover:bg-slate-50 border border-slate-200 rounded-xl transition cursor-pointer"
+              className="flex items-center gap-2 px-4 py-2 text-xs font-black uppercase tracking-wide text-slate-900 hover:bg-pink-50 border border-pink-300 rounded-full transition cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ChevronLeft className="w-4 h-4" />
-              <span>Volver al Perfil</span>
+              <ArrowLeft className="w-3.5 h-3.5 text-[#ff2d85] stroke-[2.5]" />
+              <span>VOLVER AL PERFIL</span>
             </button>
             
             <div className="text-center">
-              <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider block">Página Social de Cuenta</span>
-              <h3 className="text-sm sm:text-base font-black text-slate-950 font-display flex items-center gap-1.5 justify-center">
+              <span className="text-[10px] uppercase font-bold text-slate-500 tracking-[0.12em] block">PÁGINA SOCIAL DE CUENTA</span>
+              <h3 className="text-base sm:text-xl font-black text-slate-950 font-display flex items-center gap-1.5 justify-center leading-tight mt-0.5">
                 {activeSocialModalInvestor === 'friends' ? 'Mis amigos' :
-                 activeSocialModalInvestor === 'followers' ? `Mis Seguidores (Inversor - ${displayedFollowers.length})` : 
-                 `Usuarios que sigo (Inversor - ${displayedFollowing.length})`}
+                 activeSocialModalInvestor === 'followers' ? `Mis Seguidores (${displayedFollowers.length})` : 
+                 `Usuarios que sigo (${displayedFollowing.length})`}
               </h3>
+              <div className="w-12 h-[2.5px] bg-[#ff2d85] rounded-full mx-auto mt-1" />
             </div>
 
-            <div className="w-24 hidden sm:block text-right">
-              <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider block">Usuario</span>
-              <span className="text-xs font-bold text-slate-850 truncate block max-w-[100px]">{userProfile?.name || 'Inversor'}</span>
+            <div className="hidden sm:flex items-center gap-2.5 shrink-0">
+              <div className="text-right">
+                <span className="text-[9.5px] uppercase font-bold text-slate-400 tracking-wider block leading-tight">USUARIO</span>
+                <span className="text-xs font-black text-slate-900 truncate block max-w-[130px] leading-tight">{userProfile?.name || 'Inversor'}</span>
+              </div>
+              <div className="w-9 h-9 rounded-full border-[1.5px] border-[#ff2d85] bg-pink-50/40 text-[#ff2d85] flex items-center justify-center shrink-0">
+                <User className="w-4.5 h-4.5 stroke-[2]" />
+              </div>
             </div>
           </div>
 
           {/* Main Content Area */}
-          <div className="flex-1 overflow-y-auto bg-slate-50/50">
-            <div className="max-w-4xl w-full mx-auto p-4 sm:p-8 space-y-6">
-              {/* Cover Info Box */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-150/80 shadow-3xs flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left justify-between">
+          <div className="flex-1 overflow-y-auto bg-[#FCFDFE] relative">
+            <ChristmasGoldTreeBackground />
+
+            <div className="max-w-4xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-9 space-y-5 relative z-10">
+              {/* Cover Info Box with Festive Santa Hat Accent */}
+              <div className="bg-white px-6 py-5 sm:px-7 sm:py-6 rounded-[24px] border border-slate-100 shadow-[0_8px_30px_rgba(15,23,42,0.06)] flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left justify-between relative overflow-visible">
+                <ChristmasSantaHatOverlay />
                 <div className="flex flex-col sm:flex-row items-center gap-4 animate-fade-in w-full">
-                  <div className={`w-14 h-14 rounded-2xl flex items-center justify-center border shrink-0 ${
-                    activeSocialModalInvestor === 'friends' ? 'bg-pink-50 border-pink-100 text-pink-600' :
-                    activeSocialModalInvestor === 'followers' ? 'bg-indigo-50 border-indigo-100 text-indigo-600' : 
-                    'bg-emerald-50 border-emerald-100 text-emerald-600'
+                  <div className={`w-14 h-14 rounded-full flex items-center justify-center shrink-0 ${
+                    activeSocialModalInvestor === 'friends' ? 'bg-pink-50 text-[#ff2d85]' :
+                    activeSocialModalInvestor === 'followers' ? 'bg-indigo-50 text-indigo-600' : 
+                    'bg-emerald-50 text-emerald-600'
                   }`}>
                     {activeSocialModalInvestor === 'friends' ? (
-                      investorFriendsSubTab === 'pending' ? <Clock className="w-7 h-7 text-pink-600" /> :
-                      investorFriendsSubTab === 'sent' ? <Send className="w-7 h-7 text-indigo-600" /> :
-                      <UserPlus2 className="w-7 h-7" />
+                      investorFriendsSubTab === 'pending' ? <Hourglass className="w-6 h-6 text-[#ff2d85]" /> :
+                      investorFriendsSubTab === 'sent' ? <Send className="w-6 h-6 text-[#ff2d85]" /> :
+                      <Users className="w-6 h-6 text-[#ff2d85]" />
                     ) :
-                     activeSocialModalInvestor === 'followers' ? <Users className="w-7 h-7" /> : 
-                     <UserCheck className="w-7 h-7" />}
+                     activeSocialModalInvestor === 'followers' ? <Users className="w-6 h-6" /> : 
+                     <UserCheck className="w-6 h-6" />}
                   </div>
-                  <div className="flex-1">
-                    <h2 className="text-lg font-black text-slate-900 leading-tight">
+                  <div className="flex-1 sm:pr-14">
+                    <h2 className="text-lg sm:text-xl font-black text-slate-900 leading-tight">
                       {activeSocialModalInvestor === 'friends' ? (
                         investorFriendsSubTab === 'pending' ? `Solicitudes de Amistad · Pendientes de Aceptar (${visibleInvestorPendingRequests.length})` :
                         investorFriendsSubTab === 'sent' ? `Solicitudes de Amistad · Enviadas (${visibleInvestorSentRequests.length})` :
@@ -7311,36 +7324,36 @@ export default function App() {
                        activeSocialModalInvestor === 'followers' ? `Seguidores en mi Colectivo (${displayedFollowers.length})` : 
                        `Portafolio de creadores que sigo (${displayedFollowing.length})`}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-1">
+                    <p className="text-xs sm:text-[13px] text-slate-500 mt-1">
                       {activeSocialModalInvestor === 'friends' ? (
                         investorFriendsSubTab === 'pending' ? 'Perfiles que te han enviado solicitud de amistad. Acéptalas para conectar e interactuar.' :
                         investorFriendsSubTab === 'sent' ? 'Solicitudes de amistad que has enviado y aún están a la espera de aceptación.' :
-                        'Gestiona tus conexiones, apoya directamente las pasarelas o lanza un canal premium dentro de Fashion Finances.'
+                        'Gestiona tu círculo social, inicia conversaciones premium o apoya a tus colegas de Fashion Finances de forma directa.'
                       ) : (
-                        'Gestiona tus conexiones, apoya directamente las pasarelas o lanza un canal premium dentro de Fashion Finances.'
+                        'Gestiona tu círculo social, inicia conversaciones premium o apoya a tus colegas de Fashion Finances de forma directa.'
                       )}
                     </p>
                   </div>
                 </div>
               </div>
 
-              {/* 🏷️ SUBPESTAÑAS DE MIS AMIGOS PARA INVERSORES */}
+              {/* 🏷️ SUBPESTAÑAS DE MIS AMIGOS PARA INVERSORES: 3 Tarjetas Flotantes */}
               {activeSocialModalInvestor === 'friends' && (
-                <div className="bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-3xs flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <button
                     type="button"
                     onClick={() => {
                       setInvestorFriendsSubTab('friends');
                       setInvestorSearchQuery('');
                     }}
-                    className={`flex-1 min-w-[130px] py-3 px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer border ${
+                    className={`py-4 px-5 rounded-[20px] font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition cursor-pointer border ${
                       investorFriendsSubTab === 'friends'
-                        ? 'bg-white text-slate-900 border-slate-300 shadow-xs'
-                        : 'bg-white hover:bg-slate-50 text-slate-700 border-transparent'
+                        ? 'bg-white text-slate-900 border-slate-200/90 shadow-[0_6px_22px_rgba(15,23,42,0.07)]'
+                        : 'bg-white/90 hover:bg-white text-slate-700 border-slate-100 shadow-[0_4px_16px_rgba(15,23,42,0.04)]'
                     }`}
                   >
-                    <Users className="w-4 h-4 shrink-0 text-slate-800" />
-                    <span className="tracking-wide">AMIGOS</span>
+                    <Users className="w-4.5 h-4.5 shrink-0 text-slate-800" />
+                    <span className="tracking-wide uppercase">AMIGOS</span>
                   </button>
 
                   <button
@@ -7349,15 +7362,15 @@ export default function App() {
                       setInvestorFriendsSubTab('pending');
                       setInvestorSearchQuery('');
                     }}
-                    className={`flex-1 min-w-[170px] py-3 px-4 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer border ${
+                    className={`py-3.5 px-5 rounded-[20px] font-black text-xs sm:text-[13px] flex items-center justify-center gap-2.5 transition cursor-pointer border ${
                       investorFriendsSubTab === 'pending'
-                        ? 'bg-white text-slate-900 border-slate-300 shadow-xs'
-                        : 'bg-white hover:bg-slate-50 text-slate-700 border-transparent'
+                        ? 'bg-white text-slate-900 border-pink-200 shadow-[0_6px_22px_rgba(255,45,133,0.1)]'
+                        : 'bg-white/90 hover:bg-white text-slate-800 border-slate-100 shadow-[0_4px_16px_rgba(15,23,42,0.04)]'
                     }`}
                   >
-                    <UserPlus2 className="w-4 h-4 shrink-0 text-pink-600" />
-                    <span>Pendientes de Aceptar</span>
-                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/80">
+                    <Hourglass className="w-4.5 h-4.5 shrink-0 text-[#ff2d85]" />
+                    <span className="tracking-wide uppercase leading-tight text-center">PENDIENTES DE ACEPTAR</span>
+                    <span className="text-[11px] font-mono font-black w-6 h-6 rounded-full bg-[#ff2d85] text-white flex items-center justify-center shrink-0 tabular-nums">
                       {visibleInvestorPendingRequests.length}
                     </span>
                   </button>
@@ -7368,15 +7381,15 @@ export default function App() {
                       setInvestorFriendsSubTab('sent');
                       setInvestorSearchQuery('');
                     }}
-                    className={`flex-1 min-w-[170px] py-3 px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer border ${
+                    className={`py-3.5 px-5 rounded-[20px] font-black text-xs sm:text-[13px] flex items-center justify-center gap-2.5 transition cursor-pointer border ${
                       investorFriendsSubTab === 'sent'
-                        ? 'bg-white text-slate-900 border-slate-300 shadow-xs'
-                        : 'bg-white hover:bg-slate-50 text-slate-700 border-transparent'
+                        ? 'bg-white text-slate-900 border-slate-200/90 shadow-[0_6px_22px_rgba(15,23,42,0.07)]'
+                        : 'bg-white/90 hover:bg-white text-slate-800 border-slate-100 shadow-[0_4px_16px_rgba(15,23,42,0.04)]'
                     }`}
                   >
-                    <Send className="w-4 h-4 shrink-0 text-slate-500" />
-                    <span className="tracking-wide">SOLICITUDES ENVIADAS</span>
-                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/80">
+                    <Send className="w-4 h-4 shrink-0 text-slate-700" />
+                    <span className="tracking-wide uppercase leading-tight text-center">SOLICITUDES ENVIADAS</span>
+                    <span className="text-[11px] font-mono font-black w-6 h-6 rounded-full bg-slate-100 text-slate-800 flex items-center justify-center shrink-0 tabular-nums">
                       {visibleInvestorSentRequests.length}
                     </span>
                   </button>
@@ -7387,8 +7400,8 @@ export default function App() {
               {activeSocialModalInvestor === 'friends' && investorFriendsSubTab === 'friends' && visibleInvestorPendingRequests.length > 0 && (
                 <div className="bg-gradient-to-r from-pink-50 via-rose-50/70 to-pink-50/40 border border-pink-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-3xs animate-fade-in">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-[#fe2c55] text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0">
-                      📬
+                    <div className="w-10 h-10 rounded-full bg-[#ff2d85] text-white flex items-center justify-center font-bold text-base shadow-sm shrink-0">
+                      <Hourglass className="w-4 h-4" />
                     </div>
                     <div className="text-left">
                       <p className="text-xs sm:text-sm font-black text-slate-900 m-0">
@@ -7405,7 +7418,7 @@ export default function App() {
                       setInvestorFriendsSubTab('pending');
                       setInvestorSearchQuery('');
                     }}
-                    className="px-4 py-2 bg-[#fe2c55] hover:bg-rose-600 text-white rounded-xl text-xs font-black transition cursor-pointer shadow-sm shrink-0 active:scale-95"
+                    className="px-4 py-2 bg-[#ff2d85] hover:bg-rose-600 text-white rounded-full text-xs font-black transition cursor-pointer shadow-sm shrink-0 active:scale-95"
                   >
                     Ver Solicitudes ({visibleInvestorPendingRequests.length}) →
                   </button>
@@ -7414,6 +7427,7 @@ export default function App() {
 
               {/* Search input inside full page */}
               <div className="relative">
+                <Search className="w-4.5 h-4.5 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={investorSearchQuery}
@@ -7426,7 +7440,7 @@ export default function App() {
                           : 'Buscar en toda la plataforma por nombre, apellidos o @usuario...')
                       : 'Buscar en toda la plataforma por nombre, apellidos o @usuario...'
                   }
-                  className="w-full bg-white border border-slate-200 shadow-3xs rounded-2xl px-5 pr-11 py-3.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-500/10 focus:border-pink-500 text-slate-800 placeholder-slate-400 font-medium transition"
+                  className="w-full bg-white border border-slate-200/90 shadow-[0_2px_10px_rgba(15,23,42,0.03)] rounded-2xl pl-11 pr-11 py-3.5 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-pink-500/15 focus:border-[#ff2d85] text-slate-800 placeholder-slate-400 font-medium transition"
                   onChange={(e) => {
                     setInvestorSearchQuery(e.target.value);
                   }}
@@ -7435,7 +7449,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setInvestorSearchQuery('')}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
                     aria-label="Limpiar búsqueda"
                   >
                     <X className="w-4 h-4" />
@@ -7444,7 +7458,7 @@ export default function App() {
               </div>
 
               {/* Friends/Followers Rows Container */}
-              <div className="bg-white rounded-2xl border border-slate-150 shadow-sm divide-y divide-slate-100 overflow-hidden">
+              <div className="bg-white rounded-[24px] border border-slate-100 shadow-[0_8px_30px_rgba(15,23,42,0.05)] divide-y divide-slate-100 overflow-hidden">
                 {(() => {
                   // VISTA 1: SOLICITUDES PENDIENTES DE ACEPTAR
                   if (activeSocialModalInvestor === 'friends' && investorFriendsSubTab === 'pending') {
@@ -7623,24 +7637,33 @@ export default function App() {
                         (f.username && item.username && normalizeUsernameHandle(f.username) === normalizeUsernameHandle(item.username))
                     );
                     return (
-                    <div key={`${item.id || ''}-${item.username}`} className="social-investor-item-row flex flex-col sm:flex-row sm:items-center justify-between p-5 gap-4 hover:bg-slate-50/50 transition text-left">
+                    <div key={`${item.id || ''}-${item.username}`} className="social-investor-item-row flex flex-col sm:flex-row sm:items-center justify-between px-5 py-4.5 sm:px-6 sm:py-5 gap-4 hover:bg-slate-50/60 transition text-left">
                       <div className="flex items-center gap-4 min-w-0">
                         <img
                           src={item.avatar}
                           alt={item.fullName || item.name}
-                          className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-slate-150 shrink-0 bg-slate-50"
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-12 sm:w-[54px] sm:h-[54px] rounded-full object-cover ring-2 ring-slate-100 shrink-0 bg-slate-50"
                         />
-                        <div className="min-w-0 space-y-1">
+                        <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h4 className="text-sm sm:text-base font-black text-slate-900 truncate leading-tight">{item.fullName || item.name}</h4>
+                            <h4 className="text-sm sm:text-[15px] font-black text-slate-900 truncate leading-tight">{item.fullName || item.name}</h4>
                             {item.isNew && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-[#ffeef2] text-[#fe2c55] border border-pink-200 tracking-wide shrink-0">
-                                ✨ NUEVO AMIGO
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-[#ffeef2] text-[#ff2d85] border border-pink-200 tracking-wide shrink-0">
+                                NUEVO AMIGO
                               </span>
                             )}
-                            <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-lg bg-pink-50/50 border border-pink-100 text-[#fe2c55] tracking-wider shrink-0">
-                              {item.role === 'model' ? 'Modelo' : 'Inversor'}
-                            </span>
+                            {item.isCastingLive || item.username?.includes('w3') ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-[#ff2d85] text-white tracking-wide shrink-0">
+                                <Video className="w-3 h-3 shrink-0" />
+                                <span>CASTING LIVE</span>
+                              </span>
+                            ) : item.isOnline || item.online || item.username?.includes('w1') ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-emerald-50/50 text-emerald-600 border border-emerald-500/70 tracking-wide shrink-0">
+                                <Check className="w-3 h-3 stroke-[3]" />
+                                <span>ONLINE</span>
+                              </span>
+                            ) : null}
                           </div>
                           <button
                             type="button"
@@ -7648,16 +7671,16 @@ export default function App() {
                               setActiveSocialModalInvestor(null);
                               window.dispatchEvent(new CustomEvent('open-user-profile', { detail: { username: item.username, name: item.fullName || item.name, model: item.rawModel } }));
                             }}
-                            className="text-[11px] text-slate-400 hover:text-pink-600 hover:underline font-semibold font-mono cursor-pointer inline-flex items-center gap-0.5"
+                            className="text-xs text-slate-500 hover:text-[#ff2d85] hover:underline font-medium cursor-pointer inline-flex items-center gap-0.5"
                           >
                             <span>@{item.username}</span>
                             <span className="text-[9px]">↗</span>
                           </button>
-                          <p className="text-xs text-slate-500 font-medium mt-1 leading-snug line-clamp-2 pr-4">{item.bio || 'Mecanismo de afiliación activo.'}</p>
+                          <p className="text-xs text-slate-500 font-normal mt-0.5 leading-snug line-clamp-2 pr-4">{item.bio || 'Mecanismo de afiliación activo.'}</p>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-2 shrink-0 self-end sm:self-auto">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 self-end sm:self-auto">
                         {activeSocialModalInvestor === 'following' && (
                           <button
                             type="button"
@@ -7684,8 +7707,8 @@ export default function App() {
                             }}
                             className={
                               isAlreadyFollowed
-                                ? 'px-3.5 py-2 rounded-xl text-xs font-bold border border-rose-100 text-rose-600 bg-rose-50/10 hover:bg-rose-50 cursor-pointer transition duration-150'
-                                : 'px-3.5 py-2 rounded-xl text-xs font-bold border border-pink-500 text-white bg-[#fe2c55] hover:bg-rose-600 cursor-pointer transition duration-150'
+                                ? 'px-4 py-2 rounded-full text-xs font-bold border border-pink-300 text-[#ff2d85] bg-white hover:bg-pink-50 cursor-pointer transition duration-150 whitespace-nowrap'
+                                : 'px-4 py-2 rounded-full text-xs font-bold border border-[#ff2d85] text-white bg-[#ff2d85] hover:bg-rose-600 cursor-pointer transition duration-150 whitespace-nowrap'
                             }
                           >
                             {isAlreadyFollowed ? 'Dejar de seguir' : 'Seguir'}
@@ -7712,10 +7735,10 @@ export default function App() {
                               };
                               handleToggleFollow(actModel);
                             }}
-                            className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition duration-150 cursor-pointer ${
+                            className={`px-4 py-2 rounded-full text-xs font-bold border transition duration-150 cursor-pointer whitespace-nowrap ${
                               followingList.some(f => f.username === item.username)
                                 ? 'bg-slate-100 border-slate-200 text-slate-500'
-                                : 'bg-indigo-600 border-indigo-605 text-white hover:bg-indigo-700'
+                                : 'bg-[#ff2d85] border-[#ff2d85] text-white hover:bg-rose-600'
                             }`}
                           >
                             {followingList.some(f => f.username === item.username) ? 'Siguiendo ✓' : 'Seguir de vuelta'}
@@ -7730,9 +7753,10 @@ export default function App() {
                                 setActiveSocialModalInvestor(null);
                                 handleLaunchChatWithModel(item.id || item.username);
                               }}
-                              className="px-4 py-2 border border-pink-200 text-[#fe2c55] bg-white hover:bg-pink-50 rounded-xl text-xs font-bold transition cursor-pointer text-center"
+                              className="px-4 py-2 border border-pink-300 text-[#ff2d85] bg-white hover:bg-pink-50 rounded-full text-xs font-bold transition cursor-pointer text-center inline-flex items-center gap-1.5 whitespace-nowrap"
                             >
-                              Mensaje
+                              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Mensaje</span>
                             </button>
                             <button
                               type="button"
@@ -7767,7 +7791,7 @@ export default function App() {
                                 setSelectedModelForView(actModel);
                                 setActiveTabTab('home');
                               }}
-                              className="px-4 py-2 border border-slate-200 text-slate-900 bg-white hover:bg-slate-50 rounded-xl text-xs font-black uppercase tracking-wider transition cursor-pointer text-center"
+                              className="px-4 py-2 border border-slate-300/90 text-slate-900 bg-white hover:bg-slate-50 rounded-full text-xs font-black uppercase tracking-wider transition cursor-pointer text-center whitespace-nowrap"
                             >
                               VER PERFIL
                             </button>
@@ -7779,14 +7803,14 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => handleInvestorRemoveFriend(item)}
-                                    className="px-3 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold transition cursor-pointer active:scale-95"
+                                    className="px-3.5 py-2 bg-[#ff2d85] hover:bg-rose-600 text-white rounded-full text-xs font-extrabold transition cursor-pointer active:scale-95 whitespace-nowrap"
                                   >
                                     Confirmar
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteInvestorFriendKey(null)}
-                                    className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-full text-xs font-bold transition cursor-pointer whitespace-nowrap"
                                   >
                                     Cancelar
                                   </button>
@@ -7795,7 +7819,7 @@ export default function App() {
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteInvestorFriendKey(rowFriendKey)}
-                                  className="px-3.5 py-2 border border-rose-200 text-rose-600 bg-white hover:bg-rose-50 hover:border-rose-300 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5"
+                                  className="px-4 py-2 border border-pink-300 text-[#ff2d85] bg-white hover:bg-rose-50 hover:border-rose-400 rounded-full text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
                                   title={`Eliminar a ${item.fullName || item.name} de tus amigos`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5 shrink-0" />
@@ -7819,9 +7843,9 @@ export default function App() {
                                 })
                               );
                             }}
-                            className="px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 hover:bg-slate-50 text-slate-700 bg-white transition cursor-pointer"
+                            className="px-4 py-2 rounded-full text-xs font-black uppercase tracking-wider border border-slate-300/90 hover:bg-slate-50 text-slate-900 bg-white transition cursor-pointer whitespace-nowrap"
                           >
-                            Ver perfil
+                            VER PERFIL
                           </button>
                         )}
                       </div>
