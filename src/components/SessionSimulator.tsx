@@ -4261,7 +4261,7 @@ export default function SessionSimulator({
         <div className="space-y-6">
           {/* USER ACTION CARD: CHOOSE & JOIN ROUND (Shown when session is active to let user simulate/test payment) */}
           {(currentSession.status === 'filling' || currentSession.status === 'voting') && (
-            <div className="p-5 bg-gradient-to-r from-indigo-50 to-indigo-100/30 rounded-2xl border border-indigo-200/60 space-y-4 shadow-3xs animate-fade-in" id="card-join-lobby">
+            <div className="w-full lg:max-w-3xl xl:max-w-[820px] lg:mx-auto p-5 bg-gradient-to-r from-indigo-50 to-indigo-100/30 rounded-2xl border border-indigo-200/60 space-y-4 shadow-3xs animate-fade-in" id="card-join-lobby">
               <div className="flex items-start gap-3">
                 <div className="p-2.5 rounded-xl bg-indigo-600 text-white shadow-sm flex items-center justify-center">
                   <Award className="w-5 h-5 animate-pulse" />
