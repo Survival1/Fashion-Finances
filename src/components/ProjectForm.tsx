@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProjectData, ProjectTeamMember } from '../types';
 import { 
@@ -21,7 +22,10 @@ import {
   ChevronDown,
   ChevronUp,
   Video,
-  Link2
+  Link2,
+  X,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 import { generateProjectPDF } from '../utils/pdfGenerator';
 import FashionsFinanceLogo from './FashionsFinanceLogo';
@@ -102,6 +106,42 @@ export default function ProjectForm({
   const formCardRef = useRef<HTMLDivElement | null>(null);
   const [formCardHeight, setFormCardHeight] = useState<number | null>(null);
 
+  // Welcome Video Popup shown automatically whenever this page opens
+  const [showIntroVideoPopup, setShowIntroVideoPopup] = useState<boolean>(true);
+  const [isIntroVideoMuted, setIsIntroVideoMuted] = useState<boolean>(false);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (!showIntroVideoPopup) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowIntroVideoPopup(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    const videoEl = introVideoRef.current;
+    if (videoEl) {
+      videoEl.muted = false;
+      videoEl.volume = 1.0;
+      const playPromise = videoEl.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          if (introVideoRef.current) {
+            introVideoRef.current.muted = true;
+            setIsIntroVideoMuted(true);
+            introVideoRef.current.play().catch(() => {});
+          }
+        });
+      }
+    }
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showIntroVideoPopup]);
+
   // Step 1: Basic Info state
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('Inteligencia artificial y automatización');
@@ -143,7 +183,6 @@ export default function ProjectForm({
   const [budget, setBudget] = useState(100);
   const [fundingGoal, setFundingGoal] = useState<number>(5000);
   const [objective, setObjective] = useState('');
-  const [fundUsage, setFundUsage] = useState('');
   const [timeline, setTimeline] = useState('');
   
   // Interactive Expense Breakdown
@@ -155,9 +194,9 @@ export default function ProjectForm({
   const [newBudgetItem, setNewBudgetItem] = useState('');
   const [newBudgetAmount, setNewBudgetAmount] = useState('');
 
-  // Simulated documentation upload state
-  const [uploadedDocName, setUploadedDocName] = useState('Plan-de-Viabilidad-Sostenible.pdf');
-  const [uploadedDocUrl, setUploadedDocUrl] = useState('https://collectives.network/docs/premium-viability-v1.pdf');
+  // Documentation upload state
+  const [uploadedDocName, setUploadedDocName] = useState('');
+  const [uploadedDocUrl, setUploadedDocUrl] = useState('');
   const [uploadedDocSize, setUploadedDocSize] = useState<string | null>(null);
   const [docUploadError, setDocUploadError] = useState<string | null>(null);
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
@@ -552,7 +591,7 @@ export default function ProjectForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !descLong || !objective || !fundUsage) {
+    if (!title || !descLong || !objective) {
       alert('Por favor, rellena todos los campos obligatorios del proyecto.');
       return;
     }
@@ -573,7 +612,7 @@ export default function ProjectForm({
       descriptionLong: descLong,
       budget,
       objective,
-      fundUsage,
+      fundUsage: itemizedText || 'Desglose según partidas de gasto registradas.',
       timeline: timeline || 'Fase única de implantación en el ecosistema Fashion Finances.',
       team: teamMembers,
       termsAccepted,
@@ -584,8 +623,8 @@ export default function ProjectForm({
       videos: videosList,
       contactEmail: contactEmail || 'contacto@fashionfinances.net',
       contactPhone: contactPhone || '+34 654 321 098',
-      documentationName: uploadedDocName,
-      documentationUrl: uploadedDocUrl
+      documentationName: uploadedDocName || undefined,
+      documentationUrl: uploadedDocUrl || undefined
     };
 
     onAddProject(newProject);
@@ -596,7 +635,6 @@ export default function ProjectForm({
       setDescShort('');
       setDescLong('');
       setObjective('');
-      setFundUsage('');
       setTimeline('');
       setActiveStep('basic');
       if (onNavigateToTab) {
@@ -606,6 +644,7 @@ export default function ProjectForm({
   };
 
   const handleDownloadPDF = () => {
+    const itemizedSummary = budgetItems.map(b => `${b.item}: ${b.amount}€`).join(', ');
     generateProjectPDF({
       project: {
         title: title || 'Borrador de Proyecto',
@@ -615,7 +654,7 @@ export default function ProjectForm({
         descriptionShort: descShort,
         descriptionLong: descLong,
         objective,
-        fundUsage,
+        fundUsage: itemizedSummary,
         timeline,
         team: teamMembers,
         budgetItems: budgetItems.map(b => ({ item: b.item, amount: b.amount })),
@@ -1253,21 +1292,7 @@ export default function ProjectForm({
                     </span>
                   </div>
 
-                  {/* Fund usage and objective */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
-                      Uso Detallado de Fondos (Distribución) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={fundUsage}
-                      onChange={(e) => setFundUsage(e.target.value)}
-                      placeholder="Ej. 60% Confección telas, 30% Fotografía y video, 10% Accesorios"
-                      className="w-full bg-[#fcfbfa] border border-stone-300 rounded-xl px-4 py-3 text-sm text-slate-900 placeholder-stone-400 font-medium focus:outline-none focus:border-pink-500"
-                    />
-                  </div>
-
+                  {/* Objective */}
                   <div className="space-y-2">
                     <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
                       Objetivo del Financiamiento *
@@ -1284,12 +1309,17 @@ export default function ProjectForm({
 
                   {/* Expense Breakdown */}
                   <div className="bg-[#faf8f7] rounded-2xl p-5 border border-pink-100 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <CreditCard className="w-4 h-4 text-pink-600" />
-                        Partidas de Gasto Desglosadas
-                      </span>
-                      <span className="text-xs bg-pink-100 text-pink-800 border border-pink-200 px-3 py-1 rounded-full font-mono font-bold">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                          <CreditCard className="w-4 h-4 text-pink-600" />
+                          Partidas de Gasto Desglosadas
+                        </span>
+                        <p className="text-xs text-stone-500 leading-relaxed">
+                          Describe cada uno de los gastos que vas a tener.
+                        </p>
+                      </div>
+                      <span className="text-xs bg-pink-100 text-pink-800 border border-pink-200 px-3 py-1 rounded-full font-mono font-bold shrink-0">
                         Total Sumado: {budgetItems.reduce((acc, current) => acc + current.amount, 0)}€
                       </span>
                     </div>
@@ -1504,16 +1534,20 @@ export default function ProjectForm({
                           <div className="mx-auto w-10 h-10 bg-pink-50 rounded-full flex items-center justify-center text-pink-600">
                             <FileText className="w-5 h-5" />
                           </div>
-                          <div className="space-y-0.5">
-                            <span className="text-xs text-slate-700 font-bold block break-all">
-                              {uploadedDocName || 'Arrastra tu PDF de viabilidad aquí'}
-                            </span>
-                            {uploadedDocSize && (
-                              <span className="text-[10.5px] text-emerald-600 font-semibold block">
-                                ✓ Archivo PDF cargado ({uploadedDocSize})
-                              </span>
-                            )}
-                          </div>
+                          {(uploadedDocName || uploadedDocSize) && (
+                            <div className="space-y-0.5">
+                              {uploadedDocName && (
+                                <span className="text-xs text-slate-700 font-bold block break-all">
+                                  {uploadedDocName}
+                                </span>
+                              )}
+                              {uploadedDocSize && (
+                                <span className="text-[10.5px] text-emerald-600 font-semibold block">
+                                  ✓ Archivo PDF cargado ({uploadedDocSize})
+                                </span>
+                              )}
+                            </div>
+                          )}
 
                           <div className="flex flex-wrap gap-2 justify-center pt-1">
                             <input
@@ -1882,6 +1916,117 @@ export default function ProjectForm({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* WELCOME VIDEO POPUP MODAL ON PAGE OPEN */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showIntroVideoPopup && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                onClick={() => setShowIntroVideoPopup(false)}
+                className="fixed inset-0 z-[9999] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-6"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Vídeo de bienvenida - Registrar Proyecto"
+              >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.94, y: 14 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 10 }}
+                  transition={{ type: 'spring', damping: 24, stiffness: 260 }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-3xl rounded-3xl overflow-hidden bg-white border-2 border-pink-200/90 shadow-[0_28px_80px_rgba(15,23,42,0.55)] flex flex-col"
+                >
+                  {/* Top Bar */}
+                  <div className="px-5 py-3.5 bg-gradient-to-r from-[#fff5f9] via-white to-[#fff0f6] border-b border-pink-200/70 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <FashionsFinanceLogo mode="light" className="w-8 h-8 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="block text-xs sm:text-sm font-serif font-extrabold text-slate-900 truncate">
+                          Fashion Finances · Presentación Oficial
+                        </span>
+                        <span className="block text-[10px] font-bold uppercase tracking-[0.16em] text-[#d91463] truncate">
+                          Tu idea, tu siguiente nivel
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextMuted = !isIntroVideoMuted;
+                          setIsIntroVideoMuted(nextMuted);
+                          if (introVideoRef.current) {
+                            introVideoRef.current.muted = nextMuted;
+                            if (!nextMuted) {
+                              introVideoRef.current.volume = 1.0;
+                              introVideoRef.current.play().catch(() => {});
+                            }
+                          }
+                        }}
+                        className="custom-bg w-9 h-9 rounded-full bg-pink-50 hover:bg-pink-100 text-[#b80c57] border border-pink-200/90 flex items-center justify-center transition cursor-pointer"
+                        title={isIntroVideoMuted ? 'Activar sonido' : 'Silenciar'}
+                        aria-label={isIntroVideoMuted ? 'Activar sonido' : 'Silenciar'}
+                      >
+                        {isIntroVideoMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowIntroVideoPopup(false)}
+                        className="custom-bg w-9 h-9 rounded-full bg-slate-900 hover:bg-[#b80c57] text-white border border-slate-800 flex items-center justify-center transition cursor-pointer shadow-xs"
+                        title="Cerrar ventana"
+                        aria-label="Cerrar ventana"
+                      >
+                        <X className="w-4 h-4 stroke-[2.5]" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Video Player */}
+                  <div className="relative w-full aspect-video bg-black overflow-hidden">
+                    <video
+                      ref={introVideoRef}
+                      src="/assets/aistudio/Woman_walking_in_futuristic_boar__202608302337_fa4e2a30.mp4"
+                      autoPlay
+                      controls
+                      playsInline
+                      muted={isIntroVideoMuted}
+                      onVolumeChange={(e) => {
+                        setIsIntroVideoMuted(e.currentTarget.muted || e.currentTarget.volume === 0);
+                      }}
+                      className="w-full h-full object-cover"
+                    />
+
+                    {isIntroVideoMuted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsIntroVideoMuted(false);
+                          if (introVideoRef.current) {
+                            introVideoRef.current.muted = false;
+                            introVideoRef.current.volume = 1.0;
+                            introVideoRef.current.play().catch(() => {});
+                          }
+                        }}
+                        className="custom-bg absolute top-3 right-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-950/80 hover:bg-[#d91463] text-white text-[11px] font-bold border border-white/25 backdrop-blur-sm shadow-lg transition cursor-pointer"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        <span>Activar sonido</span>
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
 
     </div>
   );

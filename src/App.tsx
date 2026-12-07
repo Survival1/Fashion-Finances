@@ -94,6 +94,7 @@ import {
   MessageCircle, 
   PlusCircle, 
   User, 
+  UserRound,
   Users, 
   Plus, 
   Flame, 
@@ -4803,7 +4804,9 @@ export default function App() {
                       : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
-                  <span className="text-sm select-none">🏠</span>
+                  <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-white text-[#000000] shrink-0">
+                    <UserRound className="w-4 h-4 text-[#000000]" strokeWidth={2.2} />
+                  </span>
                   <span>Mi Perfil</span>
                 </button>
               </>
@@ -4819,7 +4822,9 @@ export default function App() {
                     : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`}
               >
-                <span className="text-sm select-none">👢</span>
+                <span className="inline-flex items-center justify-center w-4 h-4 rounded bg-white text-[#000000] shrink-0">
+                  <UserRound className="w-4 h-4 text-[#000000]" strokeWidth={2.2} />
+                </span>
                 <span>Mi perfil</span>
               </button>
             )}

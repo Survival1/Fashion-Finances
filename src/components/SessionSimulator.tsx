@@ -4648,7 +4648,7 @@ export default function SessionSimulator({
                 </div>
 
                 {/* DOCUMENTACIÓN OFICIAL */}
-                {selectedProject.documentationName && (
+                {selectedProject.documentationName && selectedProject.documentationName !== 'Plan-de-Viabilidad-Sostenible.pdf' && (
                   <div className="p-3.5 bg-indigo-50/50 border border-indigo-100 rounded-xl flex items-center justify-between shadow-3xs">
                     <div className="flex items-center gap-2.5">
                       <span className="text-base text-indigo-600">📋</span>

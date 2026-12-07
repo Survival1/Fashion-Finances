@@ -8026,7 +8026,7 @@ export default function CastingLiveSection({
           fundingGoal: "50.000 €",
           fundUsage: "60% Producción Textil Sostenible • 25% Marketing & Runway • 15% Certificaciones",
           timeline: "6 meses (Fase 1 y 2)",
-          documentation: "Plan-Viabilidad-Sostenible.pdf"
+          documentation: ""
         };
       case 'f-2':
         return {
@@ -42477,17 +42477,21 @@ try {
                       {getFinanzasProjectDetails(detailProjectUser.id).timeline || '6 meses (Fase 1 y 2)'}
                     </span>
                   </div>
-                  <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 text-xs flex items-center justify-between gap-2 w-full min-w-0 box-border">
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[9px] font-bold text-slate-400 uppercase block">Documento Adjunto</span>
-                      <span className="font-extrabold text-slate-800 text-[11px] truncate block" title={getFinanzasProjectDetails(detailProjectUser.id).documentation || 'Plan-Viabilidad-Sostenible.pdf'}>
-                        {getFinanzasProjectDetails(detailProjectUser.id).documentation || 'Plan-Viabilidad-Sostenible.pdf'}
+                  {getFinanzasProjectDetails(detailProjectUser.id).documentation &&
+                    getFinanzasProjectDetails(detailProjectUser.id).documentation !== 'Plan-Viabilidad-Sostenible.pdf' &&
+                    getFinanzasProjectDetails(detailProjectUser.id).documentation !== 'Plan-de-Viabilidad-Sostenible.pdf' && (
+                    <div className="bg-white p-2.5 rounded-xl border border-slate-200/70 text-xs flex items-center justify-between gap-2 w-full min-w-0 box-border">
+                      <div className="min-w-0 flex-1">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase block">Documento Adjunto</span>
+                        <span className="font-extrabold text-slate-800 text-[11px] truncate block" title={getFinanzasProjectDetails(detailProjectUser.id).documentation}>
+                          {getFinanzasProjectDetails(detailProjectUser.id).documentation}
+                        </span>
+                      </div>
+                      <span className="text-xs bg-red-50 text-red-700 font-black px-2 py-1 rounded border border-red-100 shrink-0">
+                        PDF 📄
                       </span>
                     </div>
-                    <span className="text-xs bg-red-50 text-red-700 font-black px-2 py-1 rounded border border-red-100 shrink-0">
-                      PDF 📄
-                    </span>
-                  </div>
+                  )}
                 </div>
               </div>
             )}

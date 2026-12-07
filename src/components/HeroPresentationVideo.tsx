@@ -11,13 +11,13 @@ import {
   Check, 
   AlertCircle
 } from 'lucide-react';
-import heroPoster from '../assets/images/fashion_finances_hero_official_video_cover_1788855440382.jpg';
+const OFFICIAL_HERO_VIDEO_URL = '/assets/aistudio/Mujer_bailando_con_diamantes_0f89c220_1080p_6b970f96.mp4';
+const OFFICIAL_HERO_VIDEO_POSTER = '/assets/aistudio/Mujer_bailando_con_diamantes_poster.webp';
+const HERO_VIDEO_STORAGE_KEY = 'fashion_finances_hero_video_v3';
 
 interface HeroPresentationVideoProps {
   onExploreClick?: () => void;
 }
-
-const DEFAULT_VIDEO_URL = "https://assets.mixkit.co/videos/preview/mixkit-fashion-model-in-a-studio-39868-large.mp4";
 
 export default function HeroPresentationVideo({ onExploreClick }: HeroPresentationVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -25,17 +25,19 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [videoSrc, setVideoSrc] = useState<string>(() => {
-    const cached = localStorage.getItem('fashion_finances_hero_video_url');
-    if (cached && !cached.includes('mixkit')) {
-      return cached;
-    }
-    return '/hero_video.mp4';
+    try {
+      const cached = localStorage.getItem(HERO_VIDEO_STORAGE_KEY);
+      if (cached && !cached.includes('mixkit') && !cached.startsWith('blob:')) {
+        return cached;
+      }
+    } catch {}
+    return OFFICIAL_HERO_VIDEO_URL;
   });
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(0.85);
   const [currentTime, setCurrentTime] = useState<number>(0);
-  const [duration, setDuration] = useState<number>(31);
+  const [duration, setDuration] = useState<number>(10);
   const [showSubtitles, setShowSubtitles] = useState<boolean>(false);
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
@@ -43,27 +45,12 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
   const [hasStarted, setHasStarted] = useState<boolean>(false);
 
-  // Clear legacy broken URLs and ensure /hero_video.mp4 is active
+  // Clear legacy cached URLs so the new official Fashion Finances video is active by default
   useEffect(() => {
-    const cached = localStorage.getItem('fashion_finances_hero_video_url');
-    if (cached && cached.includes('mixkit')) {
+    try {
       localStorage.removeItem('fashion_finances_hero_video_url');
-      setVideoSrc('/hero_video.mp4');
-    }
-
-    fetch('/api/hero-video-status')
-      .then(res => res.json())
-      .then(data => {
-        if (data.exists && data.url) {
-          setVideoSrc(data.url);
-          localStorage.setItem('fashion_finances_hero_video_url', data.url);
-        } else {
-          setVideoSrc('/hero_video.mp4');
-        }
-      })
-      .catch(() => {
-        setVideoSrc('/hero_video.mp4');
-      });
+      localStorage.removeItem('fashion_finances_hero_video_v2');
+    } catch {}
   }, []);
 
   // Format time mm:ss
@@ -211,7 +198,6 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
       // 1. Create a local object URL immediately for instant zero-latency playback
       const localUrl = URL.createObjectURL(file);
       setVideoSrc(localUrl);
-      localStorage.setItem('fashion_finances_hero_video_url', localUrl);
 
       // 2. Upload file to server in background
       const res = await fetch('/api/upload-hero-video', {
@@ -225,8 +211,9 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
       if (res.ok) {
         const data = await res.json();
         if (data.url) {
-          setVideoSrc(data.url);
-          localStorage.setItem('fashion_finances_hero_video_url', data.url);
+          const versionedUrl = `${data.url}?v=${Date.now()}`;
+          setVideoSrc(versionedUrl);
+          localStorage.setItem(HERO_VIDEO_STORAGE_KEY, versionedUrl);
         }
       }
 
@@ -266,14 +253,12 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
 
   // Dynamic subtitle based on playback progress
   const getCurrentTranscript = () => {
-    if (currentTime < 9.5) {
+    if (currentTime < 3.5) {
       return "Bienvenido a Fashion Finances: Donde las finanzas de élite se fusionan con la alta moda.";
-    } else if (currentTime < 16.5) {
-      return "Welcome to Fashion Finances, the place where investors, entrepreneurs, and models come together.";
-    } else if (currentTime < 22.5) {
-      return "In a unique ecosystem: Finanzas, shopping, vídeos en directo, premios y mucho más te esperan.";
+    } else if (currentTime < 7.0) {
+      return "Un ecosistema único: Finanzas, shopping, vídeos en directo, premios y rondas exclusivas.";
     } else {
-      return "Sube todos los productos de tu tienda, compite en el ranking de modelos y accede a rondas de inversión exclusivas.";
+      return "Fashion Finances · Alta costura, talento global e inversión inteligente.";
     }
   };
 
@@ -304,7 +289,7 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
         <video
           ref={videoRef}
           src={videoSrc}
-          poster={heroPoster}
+          poster={videoSrc === OFFICIAL_HERO_VIDEO_URL ? OFFICIAL_HERO_VIDEO_POSTER : undefined}
           playsInline
           preload="metadata"
           muted={isMuted}
@@ -404,12 +389,12 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
             <input
               type="range"
               min="0"
-              max={duration || 31}
+              max={duration || 10}
               step="0.1"
               value={currentTime}
               onChange={handleSeek}
               style={{
-                background: `linear-gradient(to right, #f43f5e 0%, #f43f5e ${(currentTime / (duration || 31)) * 100}%, rgba(255,255,255,0.25) ${(currentTime / (duration || 31)) * 100}%, rgba(255,255,255,0.25) 100%)`
+                background: `linear-gradient(to right, #f43f5e 0%, #f43f5e ${(currentTime / (duration || 10)) * 100}%, rgba(255,255,255,0.25) ${(currentTime / (duration || 10)) * 100}%, rgba(255,255,255,0.25) 100%)`
               }}
               className="w-full h-1 sm:h-1.5 rounded-lg appearance-none cursor-pointer accent-rose-500 transition-all"
             />
@@ -454,7 +439,7 @@ export default function HeroPresentationVideo({ onExploreClick }: HeroPresentati
 
               {/* Time display */}
               <span className="font-mono text-[10px] sm:text-xs text-slate-300">
-                {formatTime(currentTime)} / {formatTime(duration || 31)}
+                {formatTime(currentTime)} / {formatTime(duration || 10)}
               </span>
             </div>
 

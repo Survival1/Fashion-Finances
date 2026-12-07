@@ -103,6 +103,7 @@ import {
   EyeOff,
   Type,
   Play,
+  Pause,
   ChevronLeft,
   ChevronRight,
   Volume1,
@@ -1043,9 +1044,9 @@ export function ProfileIntroAndSponsors({
                 {/* Contenedor puro de imagen (sin texto incrustado ni encima) */}
                 <div className="w-full h-32 sm:h-36 overflow-hidden bg-amber-100 shrink-0">
                   <img
-                    src="https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&q=80&w=650"
+                    src="/assets/aistudio/salon_de_la_fama_banner.webp"
                     alt="Salón de la Fama Oficial"
-                    className="w-full h-full object-cover object-top block transition-transform duration-500 group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover object-center block transition-transform duration-500 group-hover:scale-[1.03]"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).src = '/assets/aistudio/hero_model_clean.png';
@@ -1207,9 +1208,9 @@ export function ProfileIntroAndSponsors({
                 {/* Contenedor puro de imagen (sin texto incrustado ni encima) */}
                 <div className="w-full h-32 sm:h-36 overflow-hidden bg-pink-100 shrink-0">
                   <img
-                    src="https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&q=80&w=650"
+                    src="/assets/aistudio/regalos_exclusivos_vip_banner.webp"
                     alt="Regalos Exclusivos Fashion Finances"
-                    className="w-full h-full object-cover object-top block transition-transform duration-500 group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover object-center block transition-transform duration-500 group-hover:scale-[1.03]"
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).src = '/assets/aistudio/runway_model_clean.webp';
@@ -1615,6 +1616,40 @@ export default function ModelFacebookProfile({
 
     return false;
   }, [userProfile, currentModel, models]);
+
+  // Detect whether the currently displayed profile belongs to an investor (own profile or viewing another investor)
+  const isInvestorProfile = useMemo(() => {
+    const isInvestorRole = (r?: string) => {
+      const normalized = (r || '').toLowerCase().trim();
+      return normalized === 'investor' || normalized === 'inversor' || normalized.includes('inversor') || normalized.includes('investor');
+    };
+    if (isInvestorRole(userProfile?.role)) return true;
+    if (isInvestorRole(currentModel?.role)) return true;
+    if (isOwnProfile && isInvestorRole(realLoggedInUser?.role)) return true;
+
+    try {
+      const rawReg = localStorage.getItem('coll_registered_users');
+      if (rawReg) {
+        const parsedReg = JSON.parse(rawReg);
+        if (Array.isArray(parsedReg)) {
+          const targetId = (userProfile?.id || '').toLowerCase().trim();
+          const targetHandle = (userProfile?.username || '').toLowerCase().replace(/^@+/, '').trim();
+          const matchedInvestor = parsedReg.some((u: any) => {
+            if (!u || !isInvestorRole(u.role)) return false;
+            const uId = String(u.id || '').toLowerCase().trim();
+            const uHandle = String(u.username || '').toLowerCase().replace(/^@+/, '').trim();
+            return (
+              (targetId.length > 0 && uId === targetId) ||
+              (targetHandle.length >= 3 && uHandle === targetHandle)
+            );
+          });
+          if (matchedInvestor) return true;
+        }
+      }
+    } catch {}
+
+    return false;
+  }, [userProfile, currentModel, isOwnProfile, realLoggedInUser]);
 
   // Synchronized likes accumulated across Para Ti (Fashion Feed), Canales en Vivo (LIVE), and Profile videos
   const castingLikesSummary = useSyncedAccumulatedLikes({
@@ -3752,19 +3787,47 @@ export default function ModelFacebookProfile({
 
   const handleToggleFavoriteSavedVideo = (videoId: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    let toggledVideo: any = null;
     const next = savedVideos.map((v: any) => {
       if (v.id === videoId) {
         const isFavorited = !v.isFavorited;
-        return {
+        toggledVideo = {
           ...v,
           isFavorited,
-          favoritesCount: isFavorited ? (v.favoritesCount || 78) + 1 : Math.max(0, (v.favoritesCount || 78) - 1)
+          favoritesCount: isFavorited ? (v.favoritesCount || 55) + 1 : Math.max(0, (v.favoritesCount || 55) - 1)
         };
+        return toggledVideo;
       }
       return v;
     });
     setSavedVideos(next);
     localStorage.setItem(`saved_videos_${userProfile.id}`, JSON.stringify(next));
+
+    if (toggledVideo && toggledVideo.videoUrl) {
+      setSavedBookmarksList((prev: any[]) => {
+        const onlyVideos = prev.filter((b: any) => Boolean(b && b.videoUrl && b.type !== 'photo'));
+        let updatedBookmarks: any[];
+        if (toggledVideo.isFavorited) {
+          const entry = {
+            ...toggledVideo,
+            type: 'video',
+            category: toggledVideo.videoCategory || toggledVideo.category || 'Fashion',
+            videoCategory: toggledVideo.videoCategory || toggledVideo.category || 'Fashion',
+            savedAt: new Date().toISOString(),
+          };
+          updatedBookmarks = [
+            entry,
+            ...onlyVideos.filter((b: any) => b.id !== toggledVideo.id && b.videoUrl !== toggledVideo.videoUrl),
+          ];
+        } else {
+          updatedBookmarks = onlyVideos.filter((b: any) => b.id !== toggledVideo.id && b.videoUrl !== toggledVideo.videoUrl);
+        }
+        try {
+          localStorage.setItem('profile_saved_bookmarks', JSON.stringify(updatedBookmarks));
+        } catch (_) {}
+        return updatedBookmarks;
+      });
+    }
   };
 
   const handleToggleFollowSavedVideo = (videoId: string, e?: React.MouseEvent) => {
@@ -4129,38 +4192,37 @@ export default function ModelFacebookProfile({
     return saved ? JSON.parse(saved) : {};
   });
 
-  // 🔖 Lista de elementos guardados (imágenes y vídeos con su categoría) para la captura z.png
-  const DEFAULT_SAVED_BOOKMARKS = [
-    {
-      id: 'default-saved-1',
-      type: 'photo',
-      url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
-      poster: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=650',
-      title: 'Editorial Neon Look',
-      category: 'Fashion',
-      videoCategory: 'Fashion'
-    },
-    {
-      id: 'default-saved-2',
-      type: 'photo',
-      url: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=650',
-      poster: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=650',
-      title: 'Studio Portrait Golden',
-      category: 'Fashion',
-      videoCategory: 'Fashion'
+  // 🔖 Lista de vídeos guardados con su categoría (solo vídeos, sin imágenes estáticas)
+  const extractSavedVideoBookmarks = (rawList: any[]): any[] => {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.type === 'photo' || !item.videoUrl) continue;
+      const key = String(item.id || item.videoUrl);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
     }
-  ];
+    return out;
+  };
 
   const [savedBookmarksList, setSavedBookmarksList] = useState<any[]>(() => {
     try {
       const raw = localStorage.getItem('profile_saved_bookmarks');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        const videosOnly = extractSavedVideoBookmarks(parsed);
+        if (videosOnly.length !== (Array.isArray(parsed) ? parsed.length : 0)) {
+          localStorage.setItem('profile_saved_bookmarks', JSON.stringify(videosOnly));
+        }
+        return videosOnly;
       }
     } catch (_) {}
-    return DEFAULT_SAVED_BOOKMARKS;
+    return [];
   });
+  const [dismissedSavedFallbackIds, setDismissedSavedFallbackIds] = useState<string[]>([]);
 
   const [playingSavedVideoUrl, setPlayingSavedVideoUrl] = useState<string | null>(null);
 
@@ -4188,9 +4250,7 @@ export default function ModelFacebookProfile({
         const raw = localStorage.getItem('profile_saved_bookmarks');
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            setSavedBookmarksList(parsed);
-          }
+          setSavedBookmarksList(extractSavedVideoBookmarks(parsed));
         }
       } catch (_) {}
     };
@@ -4206,9 +4266,87 @@ export default function ModelFacebookProfile({
   const handleDeleteSavedBookmark = (idOrUrl: string) => {
     const next = savedBookmarksList.filter(item => item.id !== idOrUrl && item.url !== idOrUrl && item.videoUrl !== idOrUrl);
     setSavedBookmarksList(next);
+    setDismissedSavedFallbackIds(prev => (prev.includes(idOrUrl) ? prev : [...prev, idOrUrl]));
     try {
       localStorage.setItem('profile_saved_bookmarks', JSON.stringify(next));
     } catch (_) {}
+  };
+
+  const updateSavedBookmarkItem = (itemId: string, updater: (item: any) => any) => {
+    setSavedBookmarksList((prev: any[]) => {
+      const next = prev.map((it: any) => (it.id === itemId ? updater(it) : it));
+      try {
+        localStorage.setItem('profile_saved_bookmarks', JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  };
+
+  const handleToggleLikeSavedBookmark = (itemId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const inBookmarks = savedBookmarksList.some((it: any) => it.id === itemId);
+    if (!inBookmarks) {
+      handleToggleLikeSavedVideo(itemId, e);
+      return;
+    }
+    updateSavedBookmarkItem(itemId, (it) => {
+      const isLiked = !it.isLiked;
+      const baseLikes = typeof it.likes === 'number' ? it.likes : Number(it.likes) || 19;
+      return {
+        ...it,
+        isLiked,
+        likes: isLiked ? baseLikes + 1 : Math.max(0, baseLikes - 1),
+      };
+    });
+  };
+
+  const handleToggleFollowSavedBookmark = (itemId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const inBookmarks = savedBookmarksList.some((it: any) => it.id === itemId);
+    if (!inBookmarks) {
+      handleToggleFollowSavedVideo(itemId, e);
+      return;
+    }
+    updateSavedBookmarkItem(itemId, (it) => ({
+      ...it,
+      isFollowing: !it.isFollowing,
+    }));
+  };
+
+  const handleToggleFavoriteSavedBookmark = (itemId: string, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const inBookmarks = savedBookmarksList.some((it: any) => it.id === itemId);
+    if (!inBookmarks) {
+      handleToggleFavoriteSavedVideo(itemId, e);
+      return;
+    }
+    updateSavedBookmarkItem(itemId, (it) => {
+      const isFavorited = it.isFavorited === undefined ? false : !it.isFavorited;
+      const baseCount = typeof it.favoritesCount === 'number'
+        ? it.favoritesCount
+        : typeof it.favorites === 'number'
+          ? it.favorites
+          : 55;
+      return {
+        ...it,
+        isFavorited,
+        favoritesCount: isFavorited ? baseCount + 1 : Math.max(0, baseCount - 1),
+      };
+    });
+  };
+
+  const handleShareSavedBookmark = (item: any, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const itemId = item.id || item.videoUrl;
+    setShareModalVideo({
+      id: itemId,
+      title: item.title || item.description || `Vídeo de @${item.username || userProfile.username}`,
+      description: item.description,
+      username: item.username || userProfile.username,
+      name: item.name || userProfile.name,
+      videoUrl: item.videoUrl,
+      thumbnail: item.thumbnail || item.poster || item.avatar,
+    });
   };
 
   const [repostCounts, setRepostCounts] = useState<{[key: string]: number}>(() => {
@@ -7753,6 +7891,30 @@ export default function ModelFacebookProfile({
               <div className="flex flex-wrap gap-2.5 items-center justify-center sm:justify-end shrink-0 sm:ml-auto z-10 pr-0 translate-y-7 sm:translate-y-9">
                 {isOwnProfile ? (
                   <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          localStorage.removeItem('selectedLiveModelId');
+                          localStorage.setItem('casting_live_active_subtab', 'para-ti');
+                          localStorage.setItem('casting_live_default_category_filter', 'Todos');
+                          localStorage.setItem('finanzas_scenario', 'present');
+                          sessionStorage.removeItem('explicit_category_set_by_user');
+                          localStorage.removeItem('finanzas_session_voting_phase_map');
+                          localStorage.removeItem('finanzas_is_voting_phase_active');
+                          localStorage.removeItem('finanzas_voting_phase_timer');
+                        } catch {}
+                        if (onNavigateToTab) {
+                          onNavigateToTab('casting_live');
+                        }
+                        window.dispatchEvent(new CustomEvent('nav_to_casting_live', { detail: { subTab: 'para-ti' } }));
+                        window.dispatchEvent(new CustomEvent('open_casting_live_subtab', { detail: { subTab: 'para-ti' } }));
+                      }}
+                      className="px-4 py-2.5 bg-white hover:bg-pink-50 text-slate-800 hover:text-pink-700 rounded-2xl border border-slate-200 hover:border-pink-200 text-xs font-black uppercase tracking-wider flex items-center gap-2 transition cursor-pointer select-none shadow-xs hover:shadow-sm active:scale-[0.98]"
+                    >
+                      <Film className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                      <span>Videos</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -11591,7 +11753,19 @@ export default function ModelFacebookProfile({
                         )}
 
                         {activeGalleryTab === 'saved' ? (() => {
-                          const displayedSavedItems = savedBookmarksList.filter((item: any) => {
+                          const bookmarkedVideosOnly = savedBookmarksList.filter(
+                            (item: any) => Boolean(item && item.videoUrl && item.type !== 'photo')
+                          );
+                          const fallbackProfileVideos = savedVideos.filter(
+                            (v: any) =>
+                              Boolean(v && v.videoUrl) &&
+                              !dismissedSavedFallbackIds.includes(v.id) &&
+                              !dismissedSavedFallbackIds.includes(v.videoUrl)
+                          );
+                          const sourceSavedVideos =
+                            bookmarkedVideosOnly.length > 0 ? bookmarkedVideosOnly : fallbackProfileVideos;
+
+                          const displayedSavedItems = sourceSavedVideos.filter((item: any) => {
                             if (savedCategoryFilter === 'Todos') return true;
                             const itemCat = normalizeSavedCategory(item.category || item.videoCategory || '');
                             const filterCat = normalizeSavedCategory(savedCategoryFilter);
@@ -11599,64 +11773,440 @@ export default function ModelFacebookProfile({
                           });
 
                           return displayedSavedItems.length > 0 ? (
-                            <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full">
-                              {displayedSavedItems.map((item, idx) => (
-                                <div
-                                  key={item.id || idx}
-                                  className="relative aspect-[4/5] sm:aspect-[3/4] rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-900 group shadow-md border border-slate-200/60 cursor-pointer select-none"
-                                  onClick={(e) => {
-                                    if (item.videoUrl) {
-                                      setPlayingSavedVideoUrl(item.videoUrl);
-                                    } else {
-                                      handleOpenEnlargedPhoto(item.url || item.poster, item.title || 'Foto Guardada', undefined, undefined, e);
-                                    }
-                                  }}
-                                >
-                                  {item.videoUrl ? (
-                                    <div className="w-full h-full relative">
-                                      <video
-                                        src={item.videoUrl}
-                                        poster={item.poster || item.thumbnail}
-                                        className="w-full h-full object-cover"
-                                        muted
-                                        playsInline
-                                        loop
-                                        onMouseEnter={(e) => (e.target as HTMLVideoElement).play().catch(() => {})}
-                                        onMouseLeave={(e) => {
-                                          const v = e.target as HTMLVideoElement;
-                                          v.pause();
-                                          v.currentTime = 0;
-                                        }}
-                                      />
-                                      <div className="absolute inset-0 bg-black/20 group-hover:bg-black/0 transition-all pointer-events-none" />
-                                      <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/70 backdrop-blur-md text-white text-[10px] sm:text-[11px] font-bold shadow-md pointer-events-none">
-                                        <span>🎬</span>
-                                        <span className="truncate max-w-[110px] sm:max-w-[140px]">{item.title || item.name || 'Vídeo'}</span>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 gap-5 w-full">
+                              {displayedSavedItems.map((item, idx) => {
+                                const itemId = item.id || `saved-item-${idx}`;
+                                const creatorHandle = (item.username || item.name || userProfile.username || 'adrianalima')
+                                  .toLowerCase()
+                                  .replace(/^@/, '')
+                                  .replace(/\s+/g, '');
+                                const creatorAvatar =
+                                  item.avatar ||
+                                  userProfile.avatar ||
+                                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=150';
+                                const videoTitle = item.title || item.name || 'Vídeo Guardado';
+                                const videoDesc = item.description || `${videoTitle} #fashion`;
+                                const videoMusic = item.music || `Sonido original - @${creatorHandle}`;
+                                const isFavorited = item.isFavorited ?? false;
+                                const favCount =
+                                  typeof item.favoritesCount === 'number'
+                                    ? item.favoritesCount
+                                    : typeof item.favorites === 'number'
+                                      ? item.favorites
+                                      : 55;
+
+                                return (
+                                  <div
+                                    key={itemId}
+                                    className="bg-slate-900 rounded-2xl overflow-hidden border border-slate-200 shadow-sm group relative flex flex-col justify-between aspect-[9/16] transition-all duration-300 hover:shadow-md cursor-pointer"
+                                    onMouseEnter={(e) => {
+                                      const video = e.currentTarget.querySelector('video');
+                                      if (video) {
+                                        video.muted = isProfileVideoMuted;
+                                        video.volume = profileVideoVolume;
+                                        video.play().catch(() => {});
+                                      }
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      const video = e.currentTarget.querySelector('video');
+                                      if (video) {
+                                        video.pause();
+                                      }
+                                    }}
+                                  >
+                                    {/* Botón X superior derecho para eliminar de guardados */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleDeleteSavedBookmark(item.id || item.videoUrl || item.url);
+                                      }}
+                                      className="absolute top-2.5 right-2.5 z-45 w-8 h-8 rounded-full bg-black/60 hover:bg-rose-600 text-white flex items-center justify-center transition-all duration-200 active:scale-90 hover:scale-110 cursor-pointer shadow-md"
+                                      title="Eliminar de guardados"
+                                    >
+                                      <X className="w-5 h-5 stroke-[2.5] drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
+                                    </button>
+
+                                    <video
+                                      src={item.videoUrl}
+                                      className="absolute inset-0 w-full h-full object-cover saved-video-element"
+                                      loop
+                                      muted={isProfileVideoMuted}
+                                      playsInline
+                                      ref={(el) => {
+                                        if (el) {
+                                          el.volume = profileVideoVolume;
+                                          el.muted = isProfileVideoMuted;
+                                        }
+                                      }}
+                                    />
+
+                                    {/* 🔊 Volume Bar Zone on the left margin (idéntico a z.png) */}
+                                    <div
+                                      className="absolute left-0 top-0 bottom-0 w-[54px] sm:w-[60px] z-30 flex flex-col items-center justify-center pointer-events-auto group/volume-hover-zone"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <div className="absolute left-1.5 top-1/2 -translate-y-1/2 flex flex-col items-center gap-1 opacity-100 group-hover/volume-hover-zone:opacity-0 transition-opacity duration-300 pointer-events-none z-20">
+                                        {isProfileVideoMuted ? (
+                                          <VolumeX className="w-4.5 h-4.5 text-rose-500 drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
+                                        ) : profileVideoVolume < 0.45 ? (
+                                          <Volume1 className="w-4.5 h-4.5 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
+                                        ) : (
+                                          <Volume2 className="w-4.5 h-4.5 text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]" />
+                                        )}
+                                        <span className="text-[6.5px] text-slate-300 font-black tracking-widest uppercase [writing-mode:vertical-lr] select-none rotate-180 opacity-80 mt-1">
+                                          SONIDO
+                                        </span>
+                                      </div>
+
+                                      <div className="w-12 h-[220px] bg-black/75 backdrop-blur-xs py-3 px-1 rounded-l-2xl border-r border-white/10 flex flex-col items-center justify-between select-none shadow-2xl transition-all duration-300 ease-out opacity-0 -translate-x-4 pointer-events-none group-hover/volume-hover-zone:opacity-100 group-hover/volume-hover-zone:translate-x-0 group-hover/volume-hover-zone:pointer-events-auto">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const nextMute = !isProfileVideoMuted;
+                                            setIsProfileVideoMuted(nextMute);
+                                            localStorage.setItem('profile_video_muted', String(nextMute));
+                                          }}
+                                          className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition cursor-pointer border-0 p-0"
+                                          title={isProfileVideoMuted ? 'Activar sonido' : 'Silenciar'}
+                                        >
+                                          {isProfileVideoMuted ? (
+                                            <VolumeX className="w-4.5 h-4.5 text-rose-500" />
+                                          ) : profileVideoVolume < 0.45 ? (
+                                            <Volume1 className="w-4.5 h-4.5 text-white" />
+                                          ) : (
+                                            <Volume2 className="w-4.5 h-4.5 text-white" />
+                                          )}
+                                        </button>
+
+                                        <div
+                                          className="relative h-28 w-2 bg-white/15 hover:bg-white/20 rounded-full cursor-ns-resize transition-colors flex flex-col justify-end overflow-visible group/vol-track"
+                                          onMouseDown={(e) => {
+                                            e.stopPropagation();
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            const updateVolume = (mouseY: number) => {
+                                              const relativeY = rect.bottom - mouseY;
+                                              const percentage = Math.max(0, Math.min(1, relativeY / rect.height));
+                                              setProfileVideoVolume(percentage);
+                                              setIsProfileVideoMuted(false);
+                                              localStorage.setItem('profile_video_volume', String(percentage));
+                                              localStorage.setItem('profile_video_muted', 'false');
+                                            };
+                                            updateVolume(e.clientY);
+                                            const handleMouseMove = (moveEvent: MouseEvent) => {
+                                              updateVolume(moveEvent.clientY);
+                                            };
+                                            const handleMouseUp = () => {
+                                              window.removeEventListener('mousemove', handleMouseMove);
+                                              window.removeEventListener('mouseup', handleMouseUp);
+                                            };
+                                            window.addEventListener('mousemove', handleMouseMove);
+                                            window.addEventListener('mouseup', handleMouseUp);
+                                          }}
+                                        >
+                                          <div
+                                            className="bg-rose-500 rounded-full transition-all duration-75 pointer-events-none"
+                                            style={{ height: `${isProfileVideoMuted ? 0 : profileVideoVolume * 100}%` }}
+                                          />
+                                          <div
+                                            className="absolute w-3.5 h-3.5 rounded-full bg-white shadow-md border border-rose-400 left-1/2 -translate-x-1/2 pointer-events-none transition-all duration-75"
+                                            style={{ bottom: `calc(${isProfileVideoMuted ? 0 : profileVideoVolume * 100}% - 7px)` }}
+                                          />
+                                        </div>
+
+                                        <span className="text-[9px] font-mono font-black text-slate-300 tracking-tight">
+                                          {isProfileVideoMuted ? '0%' : `${Math.round(profileVideoVolume * 100)}%`}
+                                        </span>
                                       </div>
                                     </div>
-                                  ) : (
-                                    <img
-                                      src={item.url || item.poster}
-                                      alt={item.title || 'Foto Guardada'}
-                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                      referrerPolicy="no-referrer"
-                                    />
-                                  )}
 
-                                  {/* Botón X superior derecho para eliminar (idéntico a la captura z.png) */}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDeleteSavedBookmark(item.id || item.url);
-                                    }}
-                                    className="absolute top-2.5 right-2.5 z-30 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-black/60 hover:bg-rose-600 text-white flex items-center justify-center transition-all duration-200 active:scale-90 hover:scale-110 cursor-pointer shadow-md backdrop-blur-xs"
-                                    title="Eliminar de guardados"
-                                  >
-                                    <X className="w-4 h-4 stroke-[3]" />
-                                  </button>
-                                </div>
-                              ))}
+                                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/35 z-10 animate-fade-in" />
+
+                                    {/* Centered TikTok-style Play Button */}
+                                    <div className="absolute inset-0 flex items-center justify-center z-25 pointer-events-none group-hover:opacity-0 transition-opacity duration-300">
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedStoryForPreview({ id: itemId, title: videoTitle, image: item.videoUrl, isVideo: true })}
+                                        className="pointer-events-auto w-14 h-14 rounded-full bg-black/60 hover:bg-[#ff2d85] text-white border border-white/20 hover:border-transparent flex items-center justify-center shadow-xl transition-all duration-300 hover:scale-115 active:scale-95 cursor-pointer backdrop-blur-xs group/play"
+                                        title="Reproducir Vídeo"
+                                      >
+                                        <Play className="w-5.5 h-5.5 text-white fill-current translate-x-0.5 transition-transform duration-300 group-hover/play:scale-110" />
+                                      </button>
+                                    </div>
+
+                                    {/* Top-left Views Pill */}
+                                    <div className="p-3.5 z-20 flex items-center justify-between text-white relative">
+                                      <span className="text-[10px] font-mono text-slate-200 bg-black/40 px-2 py-0.5 rounded-full flex items-center gap-1 select-none">
+                                        👁️ {item.views || '1.2K'}
+                                      </span>
+                                      <div />
+                                    </div>
+
+                                    {/* Bottom-left Metadata */}
+                                    <div className="p-4 z-20 text-white space-y-1.5 relative mt-auto text-left select-none pr-[58px]">
+                                      <div className="flex items-center gap-1.5">
+                                        <img
+                                          src={creatorAvatar}
+                                          className="w-4.5 h-4.5 rounded-full object-cover border border-white/20"
+                                          alt={item.name || creatorHandle}
+                                          referrerPolicy="no-referrer"
+                                        />
+                                        <span className="text-[10px] font-bold">@{creatorHandle}</span>
+                                      </div>
+                                      <h4 className="text-xs font-black leading-snug line-clamp-1">{videoTitle}</h4>
+                                      <p className="text-[9.5px] text-slate-300 leading-normal line-clamp-2">{videoDesc}</p>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSoundSheetVideo({
+                                            id: itemId,
+                                            username: creatorHandle,
+                                            name: item.name || creatorHandle,
+                                            avatar: creatorAvatar,
+                                            videoUrl: item.videoUrl,
+                                            likes: item.likes,
+                                            description: videoDesc,
+                                            music: videoMusic,
+                                            videoCategory: item.category || item.videoCategory || 'Fashion',
+                                            musicRights: item.musicRights,
+                                            allowAudioReuse: item.allowAudioReuse,
+                                          });
+                                        }}
+                                        className="custom-bg text-[9px] font-bold text-slate-300 hover:text-white flex items-center gap-1 pt-0.5 bg-transparent border-0 p-0 cursor-pointer pointer-events-auto text-left hover:underline"
+                                        title="Ver ficha del sonido y vídeos con esta música"
+                                      >
+                                        <span>🎵 {videoMusic}</span>
+                                      </button>
+                                    </div>
+
+                                    {/* 💖 High-fidelity Actions Column INSIDE the video container (idéntico a z.png) */}
+                                    <div className="absolute right-1.5 sm:right-2.5 bottom-6 sm:bottom-10 z-30 flex flex-col items-center gap-2.5 sm:gap-3 pointer-events-auto select-none">
+                                      {/* 1. Creator Avatar with follow (+) badge */}
+                                      <div className="relative group/creator-avatar cursor-pointer mb-0.5 shrink-0">
+                                        <img
+                                          src={creatorAvatar}
+                                          alt={item.name || creatorHandle}
+                                          className="w-10 h-10 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-white shadow-xl transition-transform group-hover/creator-avatar:scale-105"
+                                          referrerPolicy="no-referrer"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedStoryForPreview({ id: itemId, title: videoTitle, image: item.videoUrl, isVideo: true });
+                                          }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={(e) => handleToggleFollowSavedBookmark(itemId, e)}
+                                          className={`absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-4.5 h-4.5 rounded-full flex items-center justify-center text-white text-[10px] font-black border border-slate-900 shadow-md transition-all cursor-pointer ${
+                                            item.isFollowing ? 'bg-emerald-500 scale-90' : 'bg-[#ff2d85] hover:scale-110 active:scale-90'
+                                          }`}
+                                          title={item.isFollowing ? 'Siguiendo' : 'Seguir a este creador'}
+                                        >
+                                          {item.isFollowing ? '✓' : '+'}
+                                        </button>
+                                      </div>
+
+                                      {/* 2. Like / Me gusta button */}
+                                      <div className="flex flex-col items-center shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => handleToggleLikeSavedBookmark(itemId, e)}
+                                          className={`w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition-all duration-200 active:scale-75 cursor-pointer backdrop-blur-md ${
+                                            item.isLiked
+                                              ? 'bg-[#0b101d]/90 ring-2 ring-[#ff2d85] border-2 border-rose-500 shadow-[0_0_20px_rgba(254,44,85,0.85)] scale-105'
+                                              : 'bg-black/50 hover:bg-black/70 text-white border border-white/20'
+                                          }`}
+                                          title={item.isLiked ? '¡Marcado con Me Gusta!' : 'Me gusta'}
+                                        >
+                                          <Heart className={`w-5 h-5 ${item.isLiked ? 'fill-[#ff2d85] text-[#ff2d85] drop-shadow-[0_0_6px_rgba(254,44,85,0.9)] animate-heart-beat' : 'text-white'}`} />
+                                        </button>
+                                        <span className={`text-[10px] sm:text-[11px] font-black mt-1 drop-shadow-md select-none ${item.isLiked ? 'text-[#ff2d85]' : 'text-white'}`}>
+                                          {item.likes ?? 19}
+                                        </span>
+                                      </div>
+
+                                      {/* 3. Comment / Comentarios button */}
+                                      <div className="flex flex-col items-center shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setOpenCommentsVideoId(openCommentsVideoId === itemId ? null : itemId);
+                                          }}
+                                          className={`w-10 h-10 rounded-full flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer backdrop-blur-md ${
+                                            openCommentsVideoId === itemId
+                                              ? 'bg-rose-600 text-white ring-2 ring-rose-400'
+                                              : 'bg-black/50 hover:bg-black/70 text-white border border-white/20'
+                                          }`}
+                                          title="Comentarios"
+                                        >
+                                          <MessageCircle className="w-5 h-5 text-white" />
+                                        </button>
+                                        <span className="text-[10px] sm:text-[11px] font-black text-white mt-1 drop-shadow-md select-none">
+                                          {(customComments[itemId]?.length || 0) + (mockCommentsMap[itemId]?.length || 29)}
+                                        </span>
+                                      </div>
+
+                                      {/* 4. Share / Compartir button */}
+                                      <div className="flex flex-col items-center shrink-0 relative">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => handleShareSavedBookmark(item, e)}
+                                          className="w-10 h-10 rounded-full bg-black/50 hover:bg-black/70 border border-white/20 text-white flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer backdrop-blur-md"
+                                          title="Compartir enlace de vídeo"
+                                        >
+                                          <Share2 className="w-4.5 h-4.5 text-white" />
+                                        </button>
+                                        <span className="text-[10px] sm:text-[11px] font-black text-white mt-1 drop-shadow-md select-none">
+                                          {item.shares || 12}
+                                        </span>
+                                      </div>
+
+                                      {/* 5. Bookmark / Guardar vídeo button */}
+                                      <div className="flex flex-col items-center shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => handleToggleFavoriteSavedBookmark(itemId, e)}
+                                          className={`w-10 h-10 rounded-full border text-white flex items-center justify-center shadow-lg transition active:scale-90 cursor-pointer backdrop-blur-md ${
+                                            isFavorited
+                                              ? 'bg-amber-500/30 border-amber-400 text-amber-400 shadow-amber-500/30'
+                                              : 'bg-black/50 hover:bg-black/70 border-white/20'
+                                          }`}
+                                          title="Guardar vídeo"
+                                        >
+                                          <Bookmark className={`w-4.5 h-4.5 ${isFavorited ? 'fill-amber-400 text-amber-400' : 'text-white'}`} />
+                                        </button>
+                                        <span className="text-[10px] sm:text-[11px] font-black text-white mt-1 drop-shadow-md select-none">
+                                          {favCount}
+                                        </span>
+                                      </div>
+
+                                      {/* 6. Spinning Music Disc -> Ficha del Sonido */}
+                                      <div className="flex flex-col items-center shrink-0 mt-0.5">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSoundSheetVideo({
+                                              id: itemId,
+                                              username: creatorHandle,
+                                              name: item.name || creatorHandle,
+                                              avatar: creatorAvatar,
+                                              videoUrl: item.videoUrl,
+                                              likes: item.likes,
+                                              description: videoDesc,
+                                              music: videoMusic,
+                                              videoCategory: item.category || item.videoCategory || 'Fashion',
+                                              musicRights: item.musicRights,
+                                              allowAudioReuse: item.allowAudioReuse,
+                                            });
+                                          }}
+                                          className={`custom-bg w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/85 hover:bg-black border-2 border-slate-700/80 hover:border-[#ff2d85] p-1 flex items-center justify-center shadow-xl cursor-pointer hover:scale-110 active:scale-95 transition backdrop-blur-md ${
+                                            !isProfileVideoMuted ? 'animate-spin duration-[4000ms]' : ''
+                                          }`}
+                                          title="Ver ficha del sonido, vídeos con esta música y usar audio"
+                                          aria-label="Ver ficha del sonido"
+                                        >
+                                          <Music className="w-4.5 h-4.5 text-[#ff2d85]" />
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* 🔗 Ventana Compartir Vídeo dentro de la tarjeta */}
+                                    <VideoShareModal
+                                      embedded={true}
+                                      isOpen={Boolean(shareModalVideo && shareModalVideo.id === itemId)}
+                                      video={shareModalVideo}
+                                      onClose={() => setShareModalVideo(null)}
+                                      onShared={() => {
+                                        setCopiedVideoId(itemId);
+                                        setTimeout(() => setCopiedVideoId(null), 2000);
+                                        updateSavedBookmarkItem(itemId, (it) => ({
+                                          ...it,
+                                          shares: (it.shares || 12) + 1,
+                                        }));
+                                      }}
+                                    />
+
+                                    {/* 🌐 Share Copied Toast Overlay */}
+                                    {copiedVideoId === itemId && (
+                                      <div className="absolute top-4 left-1/2 -translate-x-1/2 z-40 bg-emerald-550 text-white px-2.5 py-1 rounded-full text-[9px] font-extrabold flex items-center gap-1 shadow-lg animate-scale-up">
+                                        <span>✅</span>
+                                        <span>¡Enlace copiado!</span>
+                                      </div>
+                                    )}
+
+                                    {/* 💬 Interactive Comments Overlay */}
+                                    {openCommentsVideoId === itemId && (
+                                      <div className="absolute inset-0 bg-black/60 z-35 flex flex-col justify-end rounded-2xl overflow-hidden animate-fade-in">
+                                        <div
+                                          className="absolute inset-0 -z-10 cursor-pointer"
+                                          onClick={() => setOpenCommentsVideoId(null)}
+                                        />
+                                        <div className="bg-white text-slate-900 rounded-t-2xl p-2.5 h-[70%] flex flex-col space-y-2 animate-slide-up relative">
+                                          <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                            <span className="text-[10px] font-black text-slate-800 uppercase tracking-wider">
+                                              Comentarios ({(customComments[itemId]?.length || 0) + (mockCommentsMap[itemId]?.length || 3)})
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() => setOpenCommentsVideoId(null)}
+                                              className="text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                                            >
+                                              <X className="w-3.5 h-3.5" />
+                                            </button>
+                                          </div>
+
+                                          <div className="flex-1 overflow-y-auto space-y-2 pr-1 scrollbar-thin">
+                                            {(customComments[itemId] || []).map((comm, cIdx) => (
+                                              <div key={`custom-${cIdx}`} className="text-left space-y-0.5">
+                                                <div className="flex items-center gap-1">
+                                                  <span className="text-[9px] font-extrabold text-indigo-600">@{comm.user}</span>
+                                                  <span className="text-[7.5px] text-slate-400">{comm.time}</span>
+                                                </div>
+                                                <p className="text-[10px] text-slate-700 leading-normal">{comm.text}</p>
+                                              </div>
+                                            ))}
+                                            {(mockCommentsMap[itemId] || []).map((comm, cIdx) => (
+                                              <div key={`mock-${cIdx}`} className="text-left space-y-0.5">
+                                                <div className="flex items-center gap-1">
+                                                  <span className="text-[9px] font-extrabold text-slate-700">@{comm.user}</span>
+                                                  <span className="text-[7.5px] text-slate-400">{comm.time}</span>
+                                                </div>
+                                                <p className="text-[10px] text-slate-600 leading-normal">{comm.text}</p>
+                                              </div>
+                                            ))}
+                                          </div>
+
+                                          <div className="border-t border-slate-100 pt-1.5 flex gap-1 items-center">
+                                            <input
+                                              type="text"
+                                              value={newCommentText}
+                                              onChange={(e) => setNewCommentText(e.target.value)}
+                                              placeholder="Escribe algo..."
+                                              onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                  handleVideoAddComment(itemId);
+                                                }
+                                              }}
+                                              className="flex-1 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-[10px] focus:outline-hidden focus:ring-1 focus:ring-[#ff2d85] text-slate-900"
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={() => handleVideoAddComment(itemId)}
+                                              className="p-1 bg-[#ff2d85] hover:bg-rose-600 text-white rounded-lg transition active:scale-95 cursor-pointer"
+                                              title="Enviar"
+                                            >
+                                              <Send className="w-3 h-3" />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           ) : (
                             <div className="text-center py-12 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-200 w-full col-span-2">
@@ -12062,7 +12612,7 @@ export default function ModelFacebookProfile({
       )}
 
       {/* 📹 SELECT COVER VIDEO MODAL DIALOG */}
-      {isSelectingCoverVideo && (
+      {isSelectingCoverVideo && !isInvestorProfile && (
         <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-xl border border-slate-150 animate-fade-in text-left overflow-y-auto max-h-[90vh]">
             <div className="flex justify-between items-center pb-2.5 border-b border-rose-100">
@@ -14193,6 +14743,8 @@ export default function ModelFacebookProfile({
                         )}
                       </div>
 
+                      {!isInvestorProfile && (
+                        <>
                       {/* Frase centrada con tamaño de letra más chico */}
                       <div className="pt-6 pb-3 my-2 text-center flex items-center justify-center w-full">
                         <span className="text-sm sm:text-base font-black text-slate-900 tracking-tight block font-sans">
@@ -14775,6 +15327,8 @@ export default function ModelFacebookProfile({
                           </div>
                         );
                       })()}
+                        </>
+                      )}
                       </div>
                     </div>
 
@@ -16943,6 +17497,12 @@ function ModelStoryLightbox({
 
   const [replyText, setReplyText] = React.useState('');
   const [isReplyFocused, setIsReplyFocused] = React.useState(false);
+  const [isStoryPaused, setIsStoryPaused] = React.useState(false);
+  const desktopStoryVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const mobileStoryVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const remainingMsRef = React.useRef<number>(6000);
+  const timerStartedAtRef = React.useRef<number | null>(null);
+  const lastTimerStoryKeyRef = React.useRef<string>('');
   const [sentFeedbackToast, setSentFeedbackToast] = React.useState<string | null>(null);
   const [storyCommentsMap, setStoryCommentsMap] = React.useState<Record<string, Array<{ id: string; user: string; avatar: string; text: string; time: string }>>>(() => {
     try {
@@ -17010,26 +17570,74 @@ function ModelStoryLightbox({
     showStoryFeedback(`Comentario enviado a @${replyRecipientUsername} ✓`);
   };
 
-  // Custom timer for story progression (pauses while typing or viewing gifts)
+  const isCurrentSubStoryVideo = Boolean(
+    currentActiveSubStory?.isVideo ||
+    (currentActiveSubStory?.image && (currentActiveSubStory.image.endsWith('.mp4') || currentActiveSubStory.image.includes('mixkit.co')))
+  );
+  // Duración en tiempo: Vídeos hasta 60s continuos, Fotos fijas 5-7s (6s predeterminado)
+  const currentStoryDurationMs = isCurrentSubStoryVideo
+    ? (currentActiveSubStory?.duration ? Math.min(60000, currentActiveSubStory.duration * 1000) : 60000)
+    : 6000;
+  const storyProgressIdentity = `${selectedStoryForPreview?.id ?? 'none'}-${safeSubIndex}`;
+  const isStoryEffectivelyPaused = isStoryPaused || isReplyFocused || replyText.trim().length > 0;
+
+  // Reset pause state and timer budget when switching to another story or slide
   React.useEffect(() => {
-    if (isReplyFocused || replyText.trim().length > 0) {
+    setIsStoryPaused(false);
+    remainingMsRef.current = currentStoryDurationMs;
+    timerStartedAtRef.current = null;
+    lastTimerStoryKeyRef.current = storyProgressIdentity;
+  }, [storyProgressIdentity, currentStoryDurationMs]);
+
+  // Keep video playback synchronized with pause/resume state
+  React.useEffect(() => {
+    [desktopStoryVideoRef.current, mobileStoryVideoRef.current].forEach((vid) => {
+      if (!vid) return;
+      if (isStoryEffectivelyPaused) {
+        vid.pause();
+      } else {
+        vid.play().catch(() => {});
+      }
+    });
+  }, [isStoryEffectivelyPaused, storyProgressIdentity, currentActiveSubStory?.image]);
+
+  // Custom timer for story progression (pauses cleanly when paused or typing)
+  React.useEffect(() => {
+    if (lastTimerStoryKeyRef.current !== storyProgressIdentity) {
+      remainingMsRef.current = currentStoryDurationMs;
+      lastTimerStoryKeyRef.current = storyProgressIdentity;
+    }
+
+    if (isStoryEffectivelyPaused) {
+      if (timerStartedAtRef.current !== null) {
+        const elapsed = Date.now() - timerStartedAtRef.current;
+        remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
+        timerStartedAtRef.current = null;
+      }
       return;
     }
-    const isVid = currentActiveSubStory?.isVideo || (currentActiveSubStory?.image && (currentActiveSubStory.image.endsWith('.mp4') || currentActiveSubStory.image.includes('mixkit.co')));
-    // Duración en tiempo: Vídeos hasta 60s continuos, Fotos fijas 5-7s (6s predeterminado)
-    const duration = isVid 
-      ? (currentActiveSubStory?.duration ? Math.min(60000, currentActiveSubStory.duration * 1000) : 60000)
-      : 6000;
+
+    const delay = Math.max(150, remainingMsRef.current);
+    timerStartedAtRef.current = Date.now();
     const timer = setTimeout(() => {
+      timerStartedAtRef.current = null;
+      remainingMsRef.current = 0;
       if (safeSubIndex < pubStories.length - 1) {
         setProfileStorySubIndex(prev => prev + 1);
       } else {
         handleNextItem();
       }
-    }, duration);
+    }, delay);
 
-    return () => clearTimeout(timer);
-  }, [selectedStoryForPreview, safeSubIndex, pubStories.length, isReplyFocused, replyText]);
+    return () => {
+      clearTimeout(timer);
+      if (timerStartedAtRef.current !== null) {
+        const elapsed = Date.now() - timerStartedAtRef.current;
+        remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed);
+        timerStartedAtRef.current = null;
+      }
+    };
+  }, [storyProgressIdentity, pubStories.length, isStoryEffectivelyPaused, currentStoryDurationMs]);
 
   const handleNextItem = () => {
     const currentIdx = combinedList.findIndex(s => s.id === selectedStoryForPreview.id);
@@ -18005,7 +18613,11 @@ function ModelStoryLightbox({
                     {idx === safeSubIndex ? (
                       <div 
                         key={`animate-desktop-sub-${subSrc.id}-${safeSubIndex}`}
-                        className="absolute inset-y-0 left-0 bg-white animate-profile-progress" 
+                        className="absolute inset-y-0 left-0 bg-white animate-profile-progress"
+                        style={{
+                          animationDuration: `${currentStoryDurationMs}ms`,
+                          animationPlayState: isStoryEffectivelyPaused ? 'paused' : 'running',
+                        }}
                       />
                     ) : (
                       <div 
@@ -18059,7 +18671,7 @@ function ModelStoryLightbox({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+              <div className="flex items-center gap-1.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                 {/* Sound control */}
                 <button
                   type="button"
@@ -18068,9 +18680,24 @@ function ModelStoryLightbox({
                     setProfileStoryMuted(!profileStoryMuted);
                   }}
                   className="text-white/90 hover:text-white p-1 hover:bg-white/10 rounded transition cursor-pointer"
-                  title="Mute"
+                  title={profileStoryMuted ? 'Activar sonido' : 'Silenciar'}
+                  aria-label={profileStoryMuted ? 'Activar sonido' : 'Silenciar'}
                 >
                   {profileStoryMuted ? <VolumeX className="w-4 h-4 text-white/80" /> : <Volume2 className="w-4 h-4 text-white" />}
+                </button>
+
+                {/* Pause / Resume control */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsStoryPaused((prev) => !prev);
+                  }}
+                  className="text-white/90 hover:text-white p-1 hover:bg-white/10 rounded transition cursor-pointer"
+                  title={isStoryPaused ? 'Reanudar' : 'Pausar'}
+                  aria-label={isStoryPaused ? 'Reanudar historia' : 'Pausar historia'}
+                >
+                  {isStoryPaused ? <Play className="w-4 h-4 text-white fill-current" /> : <Pause className="w-4 h-4 text-white" />}
                 </button>
                 
                 {/* More options menu */}
@@ -18101,6 +18728,7 @@ function ModelStoryLightbox({
             >
               {currentActiveSubStory.isVideo ? (
                 <video 
+                  ref={desktopStoryVideoRef}
                   src={currentActiveSubStory.image} 
                   className="w-full h-full object-cover"
                   autoPlay
@@ -18478,7 +19106,11 @@ function ModelStoryLightbox({
                 {idx === safeSubIndex ? (
                   <div 
                     key={`animate-mobile-sub-${subSrc.id}-${safeSubIndex}`}
-                    className="absolute inset-y-0 left-0 bg-slate-900 animate-profile-progress" 
+                    className="absolute inset-y-0 left-0 bg-slate-900 animate-profile-progress"
+                    style={{
+                      animationDuration: `${currentStoryDurationMs}ms`,
+                      animationPlayState: isStoryEffectivelyPaused ? 'paused' : 'running',
+                    }}
                   />
                 ) : (
                   <div 
@@ -18522,8 +19154,35 @@ function ModelStoryLightbox({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 text-slate-700">
-            {/* Play/emoji trigger icon for gifts on mobile */}
+          <div className="flex items-center gap-2 text-slate-700">
+            {/* Sound control */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setProfileStoryMuted(!profileStoryMuted);
+              }}
+              className="text-slate-600 hover:text-slate-900 p-1 hover:bg-slate-100 rounded transition cursor-pointer"
+              title={profileStoryMuted ? 'Activar sonido' : 'Silenciar'}
+              aria-label={profileStoryMuted ? 'Activar sonido' : 'Silenciar'}
+            >
+              {profileStoryMuted ? <VolumeX className="w-4.5 h-4.5" /> : <Volume2 className="w-4.5 h-4.5" />}
+            </button>
+
+            {/* Pause / Resume control */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsStoryPaused((prev) => !prev);
+              }}
+              className="text-slate-600 hover:text-slate-900 p-1 hover:bg-slate-100 rounded transition cursor-pointer"
+              title={isStoryPaused ? 'Reanudar' : 'Pausar'}
+              aria-label={isStoryPaused ? 'Reanudar historia' : 'Pausar historia'}
+            >
+              {isStoryPaused ? <Play className="w-4.5 h-4.5 fill-current" /> : <Pause className="w-4.5 h-4.5" />}
+            </button>
+
             {/* Options list ... */}
             <button className="text-slate-600 hover:text-slate-900 p-1">
               <MoreHorizontal className="w-5 h-5" />
@@ -18563,6 +19222,7 @@ function ModelStoryLightbox({
         >
           {currentActiveSubStory.isVideo ? (
             <video 
+              ref={mobileStoryVideoRef}
               src={currentActiveSubStory.image} 
               className="w-full h-full object-cover"
               autoPlay

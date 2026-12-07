@@ -513,8 +513,8 @@ const presetProjects: Record<string, any> = {
     contactPhone: "+33 6 4531 2901",
     budgetBreakdown: "Materiales Orgánicos Certificados (Seda GOTS): 5.500€\nTaller de Confección & Remuneración Ética: 5.000€\nFotografías Editoriales y Casting: 2.500€\nPrensa y Posicionamiento Digital: 2.000€",
     videos: ["https://assets.mixkit.co/videos/preview/mixkit-fashion-woman-with-silver-glitter-makeup-40483-large.mp4"],
-    documentationName: "Plan-de-Viabilidad-Sostenible.pdf",
-    documentationUrl: "https://collectives.network/docs/premium-viability-v1.pdf",
+    documentationName: "",
+    documentationUrl: "",
     team: [{ name: "Alessandra Ambrosio", role: "Diseñadora Principal y Fundadora", experience: "8 años en alta costura", bio: "Graduada de la Chambre Syndicale de la Couture Parisienne. Apasionada del residuo cero." }],
     images: [
       "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=1200",
@@ -536,8 +536,8 @@ const presetProjects: Record<string, any> = {
     contactPhone: "+33 6 4531 2901",
     budgetBreakdown: "Materiales Orgánicos Certificados (Seda GOTS): 5.500€\nTaller de Confección & Remuneración Ética: 5.000€\nFotografías Editoriales y Casting: 2.500€\nPrensa y Posicionamiento Digital: 2.000€",
     videos: ["https://assets.mixkit.co/videos/preview/mixkit-fashion-woman-with-silver-glitter-makeup-40483-large.mp4"],
-    documentationName: "Plan-de-Viabilidad-Sostenible.pdf",
-    documentationUrl: "https://collectives.network/docs/premium-viability-v1.pdf",
+    documentationName: "",
+    documentationUrl: "",
     team: [{ name: "Isabella Dubois", role: "Diseñadora Principal y Fundadora", experience: "8 años en alta costura", bio: "Graduada de la Chambre Syndicale de la Couture Parisienne. Apasionada del residuo cero." }],
     images: [
       "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=1200",
@@ -559,8 +559,8 @@ const presetProjects: Record<string, any> = {
     contactPhone: "+33 6 4531 2901",
     budgetBreakdown: "Materiales Orgánicos Certificados: 5.500€\nTaller de Confección: 5.000€\nFotografías y Casting: 2.500€\nPrensa: 2.000€",
     videos: ["https://assets.mixkit.co/videos/preview/mixkit-fashion-woman-with-silver-glitter-makeup-40483-large.mp4"],
-    documentationName: "Plan-de-Viabilidad-Sostenible.pdf",
-    documentationUrl: "https://collectives.network/docs/premium-viability-v1.pdf",
+    documentationName: "",
+    documentationUrl: "",
     team: [{ name: "Alessandra Ambrosio", role: "Diseñadora Principal", experience: "8 años en alta costura", bio: "Especialista en sostenibilidad y vestidos de gala residuo cero." }],
     images: [
       "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=1200",
@@ -1357,8 +1357,11 @@ export default function SessionResultsPodium({
       contactPhone: (isWinnerSelf ? userProj?.contactPhone : matchedPreset.contactPhone) || '+34 600 555 123',
       budgetBreakdown: (isWinnerSelf ? userProj?.budgetBreakdown : matchedPreset.budgetBreakdown) || 'Adquisición de Insumos: 2.000€\nTaller de Confección: 1.500€\nPublicidad & Promoción: 1.500€',
       videos: (isWinnerSelf && userProj?.videos) ? userProj.videos : (matchedPreset.videos || ["https://assets.mixkit.co/videos/preview/mixkit-fashion-woman-with-silver-glitter-makeup-40483-large.mp4"]),
-      documentationName: (isWinnerSelf && userProj?.documentationName) ? userProj.documentationName : (matchedPreset.documentationName || 'Plan-de-Viabilidad-Sostenible.pdf'),
-      documentationUrl: (isWinnerSelf && userProj?.documentationUrl) ? userProj.documentationUrl : (matchedPreset.documentationUrl || 'https://collectives.network/docs/premium-viability-v1.pdf')
+      documentationName: (() => {
+        const rawDoc = (isWinnerSelf && userProj?.documentationName) ? userProj.documentationName : (matchedPreset.documentationName || '');
+        return rawDoc === 'Plan-de-Viabilidad-Sostenible.pdf' ? '' : rawDoc;
+      })(),
+      documentationUrl: (isWinnerSelf && userProj?.documentationUrl && userProj?.documentationName !== 'Plan-de-Viabilidad-Sostenible.pdf') ? userProj.documentationUrl : (matchedPreset.documentationUrl || '')
     };
   };
 
@@ -3433,31 +3436,33 @@ export default function SessionResultsPodium({
                     )}
 
                     {/* Documentación Oficial o Dossier Corporativo */}
-                    <div className="bg-[#faf8f7] rounded-2xl p-3.5 border border-pink-100 space-y-2">
-                      <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <UploadCloud className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                        <span>Documentación Oficial o Dossier Corporativo</span>
-                      </span>
-                      <div className="bg-white rounded-xl border border-dashed border-stone-300 p-3.5 text-center space-y-2">
-                        <div className="mx-auto w-9 h-9 bg-pink-50 rounded-full flex items-center justify-center text-pink-600">
-                          <FileText className="w-4 h-4" />
-                        </div>
-                        <span className="text-[11px] text-slate-700 font-bold block break-all">
-                          {selectedFullProject.documentationName || 'Plan-de-Viabilidad-Sostenible.pdf'}
+                    {selectedFullProject.documentationName && selectedFullProject.documentationName !== 'Plan-de-Viabilidad-Sostenible.pdf' && (
+                      <div className="bg-[#faf8f7] rounded-2xl p-3.5 border border-pink-100 space-y-2">
+                        <span className="text-[10px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                          <UploadCloud className="w-3.5 h-3.5 text-pink-600 shrink-0" />
+                          <span>Documentación Oficial o Dossier Corporativo</span>
                         </span>
-                        {selectedFullProject.documentationUrl && (
-                          <a
-                            href={selectedFullProject.documentationUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 text-[10px] px-3 py-1 rounded-lg font-bold transition"
-                          >
-                            <span>Descargar Dossier PDF</span>
-                            <ExternalLink className="w-3 h-3 shrink-0" />
-                          </a>
-                        )}
+                        <div className="bg-white rounded-xl border border-dashed border-stone-300 p-3.5 text-center space-y-2">
+                          <div className="mx-auto w-9 h-9 bg-pink-50 rounded-full flex items-center justify-center text-pink-600">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                          <span className="text-[11px] text-slate-700 font-bold block break-all">
+                            {selectedFullProject.documentationName}
+                          </span>
+                          {selectedFullProject.documentationUrl && (
+                            <a
+                              href={selectedFullProject.documentationUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 bg-pink-50 hover:bg-pink-100 text-pink-800 border border-pink-200 text-[10px] px-3 py-1 rounded-lg font-bold transition"
+                            >
+                              <span>Descargar Dossier PDF</span>
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                            </a>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* Step 2 Navigation Buttons */}
                     <div className="pt-2 flex flex-wrap justify-between items-center gap-2">

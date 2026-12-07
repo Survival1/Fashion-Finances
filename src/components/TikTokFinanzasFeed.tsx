@@ -6192,7 +6192,7 @@ export const TikTokFinanzasFeed: React.FC<TikTokFinanzasFeedProps> = ({
                 {!isLiveActive && (
                   <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden select-none">
                     <img
-                      src="/assets/aistudio/Botas_rosas_brillantes_en_la_pasarela_92e4bf89.png"
+                      src="/assets/aistudio/Botas_rosas_brillantes_en_la_pasarela_92e4bf89.webp"
                       alt=""
                       aria-hidden="true"
                       className="w-full h-full object-cover object-center opacity-100"

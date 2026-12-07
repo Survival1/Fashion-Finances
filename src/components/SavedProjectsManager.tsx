@@ -396,6 +396,13 @@ export default function SavedProjectsManager({
   const [historySearchQuery, setHistorySearchQuery] = useState<string>('');
   const [historySelectedProjectFilter, setHistorySelectedProjectFilter] = useState<string>('all');
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
+  const [historyProjectSlideIndex, setHistoryProjectSlideIndex] = useState<number>(0);
+  const [historySlideDirection, setHistorySlideDirection] = useState<1 | -1>(1);
+  const historyTouchStartXRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    setHistoryProjectSlideIndex(0);
+  }, [historySearchQuery, historySelectedProjectFilter]);
 
   const toggleProjectAccordion = (projectId: string) => {
     setExpandedProjects(prev => {
@@ -741,7 +748,11 @@ export default function SavedProjectsManager({
       });
     }
     setEditBudgetItems(parsedItems);
-    setEditDocName(activeProject.documentationName || '');
+    setEditDocName(
+      activeProject.documentationName && activeProject.documentationName !== 'Plan-de-Viabilidad-Sostenible.pdf'
+        ? activeProject.documentationName
+        : ''
+    );
     setEditDocUrl(activeProject.documentationUrl || '');
     setEditTeam(activeProject.team || []);
     
@@ -1160,7 +1171,7 @@ export default function SavedProjectsManager({
   const selectedSession = sessions.find(s => s.id === selectedSessionId);
 
   return (
-    <div className="w-full flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 animate-fade-in text-left bg-gradient-to-br from-[#FFFDFC] via-[#FFF9FA] to-[#FFF0F4] p-5 sm:p-8 rounded-3xl border-2 border-pink-200/90 shadow-sm">
+    <div className="w-full max-w-[1060px] mx-auto flex-1 flex flex-col min-h-[max(calc(100vh-140px),680px)] 2xl:min-h-[820px] space-y-6 animate-fade-in text-left bg-gradient-to-br from-[#FFFDFC] via-[#FFF9FA] to-[#FFF0F4] p-5 sm:p-7 rounded-3xl border-2 border-pink-200/90 shadow-sm">
       
       {/* 👑 LUXURY HAUTE COUTURE HERO BANNER (MATCHING PANEL_DE_FINANZAS_Y_MODA_ELEGANTE_AD48950A.PNG) */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#FFFDFC] via-[#FFF5F7] to-[#FFEBF2] border-2 border-pink-200/90 shadow-sm p-6 sm:p-8 lg:p-10 flex flex-col md:flex-row items-center justify-between gap-6">
@@ -2180,7 +2191,7 @@ export default function SavedProjectsManager({
                           )}
 
                           {/* DOCUMENTACIÓN REGISTRADA (MARCO ROSA PERLA) */}
-                          {project.documentationName && (
+                          {project.documentationName && project.documentationName !== 'Plan-de-Viabilidad-Sostenible.pdf' && (
                             <div className="p-3.5 bg-white border-2 border-pink-200/90 rounded-xl flex flex-col gap-3 text-xs font-sans shadow-xs">
                               <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-lg bg-pink-50 flex items-center justify-center text-pink-600 shrink-0 border border-pink-100">
@@ -2885,9 +2896,9 @@ export default function SavedProjectsManager({
                 </div>
               )}
 
-              {/* VISTA 1: AGRUPADA POR PROYECTO (Luxury Card with Gold Metallic Hairline Border) */}
+              {/* VISTA 1: AGRUPADA POR PROYECTO (Slider de Proyectos Ganadores) */}
               {historyWonLog.length > 0 && historyViewMode === 'by_project' && (
-                <div className="relative z-10 space-y-4">
+                <div className="relative z-10 space-y-3.5">
                   {filteredProjectSummaries.length === 0 ? (
                     <div className="bg-white/95 border-[1.5px] border-[#e6be78]/85 rounded-[22px] p-8 text-center text-xs text-slate-600 shadow-md">
                       No se encontraron proyectos con victorias que coincidan con los filtros seleccionados.
@@ -2899,188 +2910,299 @@ export default function SavedProjectsManager({
                         Restablecer filtros
                       </button>
                     </div>
-                  ) : (
-                    filteredProjectSummaries.map((pSummary) => {
-                      const isOpen = expandedProjects[pSummary.projectId] ?? true;
-                      return (
-                        <div
-                          key={pSummary.projectId}
-                          className="bg-white/98 rounded-[22px] border-[1.5px] border-[#e6be78]/90 shadow-[0_14px_34px_rgba(176,14,79,0.12)] overflow-hidden transition-all"
-                        >
-                          {/* Cabecera del Proyecto */}
-                          <div
-                            onClick={() => toggleProjectAccordion(pSummary.projectId)}
-                            className="p-5 sm:p-6 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#fff9fb] transition-colors select-none"
-                          >
-                            <div className="flex items-center gap-4 min-w-0">
-                              <div className="w-13 h-13 rounded-full bg-gradient-to-br from-[#fffaf0] via-[#fef2d0] to-[#fae1a4] border-2 border-[#e2b85f] flex items-center justify-center shrink-0 shadow-sm">
-                                <Trophy className="w-6 h-6 text-[#d97706]" />
-                              </div>
-                              <div className="min-w-0 space-y-1.5">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-[10px] font-bold uppercase tracking-wider bg-gradient-to-r from-[#e11d74] to-[#be185d] text-white px-3.5 py-1 rounded-full shadow-2xs">
-                                    {pSummary.projectCategory || 'Proyecto de Moda'}
-                                  </span>
-                                  <span className="inline-flex items-center gap-1.5 bg-[#e8faf1] text-[#047857] text-[11px] font-bold px-3 py-0.5 rounded-full border border-[#a7f3d0]">
-                                    <UserCheck className="w-3.5 h-3.5" />
-                                    <span>Ha ganado {pSummary.winCount} {pSummary.winCount === 1 ? 'vez' : 'veces'}</span>
-                                  </span>
-                                </div>
-                                <h4 className="font-serif font-bold text-slate-900 text-lg sm:text-xl leading-tight truncate" title={pSummary.projectTitle}>
-                                  {pSummary.projectTitle}
-                                </h4>
-                              </div>
-                            </div>
+                  ) : (() => {
+                    const totalSlides = filteredProjectSummaries.length;
+                    const activeSlideIdx = Math.min(historyProjectSlideIndex, totalSlides - 1);
+                    const pSummary = filteredProjectSummaries[activeSlideIdx];
+                    const isOpen = expandedProjects[pSummary.projectId] ?? true;
 
-                            {/* Métricas y Control de Apertura */}
-                            <div className="flex items-center justify-between md:justify-end gap-5 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-pink-100">
-                              <div className="text-left md:text-right">
-                                <span className="text-[10px] text-[#d81b60] font-bold uppercase tracking-wider block">Sesiones ganadas</span>
-                                <span className="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5 mt-0.5">
-                                  <Layers className="w-3.5 h-3.5 text-[#8c1646]" />
-                                  <span>{pSummary.sessionsList.length} {pSummary.sessionsList.length === 1 ? 'sesión' : 'sesiones'}</span>
-                                </span>
-                              </div>
+                    const goToPrevSlide = () => {
+                      if (totalSlides <= 1) return;
+                      setHistorySlideDirection(-1);
+                      setHistoryProjectSlideIndex((prev) => (prev <= 0 ? totalSlides - 1 : prev - 1));
+                    };
 
-                              <div className="hidden sm:block h-9 w-px bg-pink-100" />
+                    const goToNextSlide = () => {
+                      if (totalSlides <= 1) return;
+                      setHistorySlideDirection(1);
+                      setHistoryProjectSlideIndex((prev) => (prev >= totalSlides - 1 ? 0 : prev + 1));
+                    };
 
-                              <div className="text-right">
-                                <span className="text-[10px] text-[#d81b60] font-bold uppercase tracking-wider block">Total hasta la fecha</span>
-                                <span className="text-lg sm:text-xl font-black text-[#047857] font-mono tabular-nums block mt-0.5">
-                                  +{pSummary.totalPrize.toFixed(2)}€
-                                </span>
-                              </div>
+                    const goToSlide = (targetIdx: number) => {
+                      if (targetIdx === activeSlideIdx) return;
+                      setHistorySlideDirection(targetIdx > activeSlideIdx ? 1 : -1);
+                      setHistoryProjectSlideIndex(targetIdx);
+                    };
 
-                              <div className="pl-1">
-                                <div className={`w-9 h-9 rounded-xl bg-[#fff0f6] border border-[#f5c2d7] text-[#be185d] flex items-center justify-center transition-transform duration-200 shadow-2xs ${isOpen ? 'rotate-180 bg-[#ffe4ef]' : ''}`}>
-                                  <ChevronDown className="w-4 h-4 stroke-[2.5]" />
-                                </div>
-                              </div>
-                            </div>
+                    return (
+                      <div
+                        className="space-y-3.5"
+                        onTouchStart={(e) => {
+                          historyTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+                        }}
+                        onTouchEnd={(e) => {
+                          if (historyTouchStartXRef.current === null || totalSlides <= 1) return;
+                          const endX = e.changedTouches[0]?.clientX ?? historyTouchStartXRef.current;
+                          const deltaX = endX - historyTouchStartXRef.current;
+                          historyTouchStartXRef.current = null;
+                          if (Math.abs(deltaX) > 45) {
+                            if (deltaX < 0) goToNextSlide();
+                            else goToPrevSlide();
+                          }
+                        }}
+                      >
+                        {/* Barra de control del Slider */}
+                        <div className="flex items-center justify-between gap-3 px-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#9b0844] bg-white/95 border border-[#f3bfd4] px-3 py-1 rounded-full shadow-2xs shrink-0">
+                              <Trophy className="w-3.5 h-3.5 text-[#d97706]" />
+                              <span>Proyecto {activeSlideIdx + 1} de {totalSlides}</span>
+                            </span>
+                            {totalSlides > 1 && (
+                              <span className="hidden sm:inline text-xs font-semibold text-[#7b1542]/80 truncate">
+                                Desliza o usa las flechas para recorrer tus proyectos ganadores
+                              </span>
+                            )}
                           </div>
 
-                          {/* Desglose de Sesiones */}
-                          {isOpen && (
-                            <div className="border-t border-[#f8d7e5] bg-white px-5 sm:px-6 pb-5 sm:pb-6 pt-4 space-y-4">
-                              <div className="flex items-center justify-between">
-                                <span className="text-xs sm:text-[13px] font-bold text-slate-900 flex items-center gap-2">
-                                  <TrendingUp className="w-4 h-4 text-[#d81b60]" />
-                                  <span>Sesiones y Rondas en las que ha ganado ({pSummary.sessionsList.length}):</span>
-                                </span>
-                              </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={goToPrevSlide}
+                              disabled={totalSlides <= 1}
+                              aria-label="Proyecto anterior"
+                              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all shadow-xs ${
+                                totalSlides <= 1
+                                  ? 'bg-white/60 border-[#f3bfd4]/70 text-[#be185d]/35 cursor-not-allowed'
+                                  : 'bg-white hover:bg-[#fff0f6] border-[#f3bfd4] text-[#9b0844] hover:border-[#e11d74] hover:scale-105 active:scale-95 cursor-pointer'
+                              }`}
+                            >
+                              <ChevronLeft className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={goToNextSlide}
+                              disabled={totalSlides <= 1}
+                              aria-label="Proyecto siguiente"
+                              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-all shadow-xs ${
+                                totalSlides <= 1
+                                  ? 'bg-white/60 border-[#f3bfd4]/70 text-[#be185d]/35 cursor-not-allowed'
+                                  : 'bg-white hover:bg-[#fff0f6] border-[#f3bfd4] text-[#9b0844] hover:border-[#e11d74] hover:scale-105 active:scale-95 cursor-pointer'
+                              }`}
+                            >
+                              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+                            </button>
+                          </div>
+                        </div>
 
-                              <div className="overflow-x-auto rounded-2xl border border-[#f5c8db] bg-white shadow-2xs">
-                                <table className="w-full text-left border-collapse">
-                                  <thead>
-                                    <tr className="bg-gradient-to-r from-[#ffe6f0] via-[#ffdce9] to-[#ffe6f0] text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-wide text-[#c2185b] border-b border-[#f5c8db]">
-                                      <th className="p-3">Sesión / Ronda</th>
-                                      <th className="p-3">Fecha de Consumación</th>
-                                      <th className="p-3 text-center">Estado</th>
-                                      <th className="p-3 text-center">Votos Obtenidos</th>
-                                      <th className="p-3 text-center">Otros Ganadores Contigo</th>
-                                      <th className="p-3 text-right">Premio (80%)</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-pink-100 text-xs">
-                                    {pSummary.sessionsList.map((sess, idx) => (
-                                      <tr key={sess.id + '-' + idx} className="hover:bg-[#fff9fb] transition-colors">
-                                        <td className="p-3.5 font-bold text-slate-900">
-                                          <div className="flex items-center gap-2.5">
-                                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-                                            <span>{sess.title}</span>
-                                          </div>
-                                        </td>
-                                        <td className="p-3.5 text-slate-600 whitespace-nowrap font-medium">
-                                          {new Date(sess.date).toLocaleDateString('es-ES', {
-                                            day: 'numeric',
-                                            month: 'short',
-                                            year: 'numeric',
-                                            hour: '2-digit',
-                                            minute: '2-digit'
-                                          })}
-                                        </td>
-                                        <td className="p-3.5 text-center whitespace-nowrap">
-                                          <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[#047857] bg-[#edfcf4] px-3 py-1 rounded-lg border border-[#86efac]">
-                                            <Check className="w-3 h-3 stroke-[2.5]" />
-                                            <span>GANADOR</span>
-                                          </span>
-                                        </td>
-                                        <td className="p-3.5 text-center whitespace-nowrap">
-                                          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#4c1d95] bg-[#f7f4ff] border border-[#ddd6fe] px-2.5 py-1 rounded-lg font-mono tabular-nums">
-                                            <span>🗳️</span>
-                                            <span>{sess.votesReceived ?? 7} {sess.votesReceived === 1 ? 'voto' : 'votos'}</span>
-                                          </span>
-                                        </td>
-                                        <td className="p-3.5 text-center whitespace-nowrap">
-                                          {(sess.coWinnersCount ?? 0) > 0 ? (
-                                            <span
-                                              className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-purple-800 bg-purple-50 border border-purple-200 px-3 py-1 rounded-lg"
-                                              title={sess.coWinnersNames && sess.coWinnersNames.length > 0 ? `Co-ganadores: ${sess.coWinnersNames.join(', ')}` : undefined}
-                                            >
-                                              <span>👥</span>
-                                              <span>{sess.coWinnersCount} {sess.coWinnersCount === 1 ? 'persona más' : 'personas más'} ({(sess.coWinnersCount || 0) + 1} total)</span>
-                                            </span>
-                                          ) : (
-                                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[#047857] bg-[#edfcf4] border border-[#a7f3d0] px-3 py-1 rounded-lg">
-                                              <span>🥇</span>
-                                              <span>Ganador único</span>
-                                            </span>
-                                          )}
-                                        </td>
-                                        <td className="p-3.5 text-right font-extrabold text-[#047857] font-mono tabular-nums text-xs sm:text-sm whitespace-nowrap">
-                                          +{sess.prize.toFixed(2)}€
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-
-                              {/* Resumen del proyecto al pie */}
-                              <div className="rounded-2xl bg-gradient-to-r from-[#fff3f8] via-[#ffeef5] to-[#ffe7f0] border border-[#f5c2d7] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                <div className="space-y-1.5 text-xs text-slate-700">
-                                  <div>
-                                    Este proyecto ha obtenido <strong className="text-slate-900">{pSummary.winCount} {pSummary.winCount === 1 ? 'victoria oficial' : 'victorias oficiales'}</strong> en <strong className="text-slate-900">{pSummary.sessionsList.length} {pSummary.sessionsList.length === 1 ? 'sesión' : 'sesiones'}</strong> de inversión.
+                        {/* Ventana del Slider */}
+                        <div className="overflow-hidden rounded-[22px]">
+                          <AnimatePresence mode="wait" initial={false}>
+                            <motion.div
+                              key={pSummary.projectId}
+                              initial={{ opacity: 0, x: historySlideDirection * 42 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              exit={{ opacity: 0, x: historySlideDirection * -42 }}
+                              transition={{ duration: 0.24, ease: 'easeOut' }}
+                              className="bg-white/98 rounded-[22px] border-[1.5px] border-[#e6be78]/90 shadow-[0_14px_34px_rgba(176,14,79,0.12)] overflow-hidden"
+                            >
+                              {/* Cabecera del Proyecto */}
+                              <div
+                                onClick={() => toggleProjectAccordion(pSummary.projectId)}
+                                className="p-5 sm:p-6 cursor-pointer flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-[#fff9fb] transition-colors select-none"
+                              >
+                                <div className="flex items-center gap-4 min-w-0">
+                                  <div className="w-13 h-13 rounded-full bg-gradient-to-br from-[#fffaf0] via-[#fef2d0] to-[#fae1a4] border-2 border-[#e2b85f] flex items-center justify-center shrink-0 shadow-sm">
+                                    <Trophy className="w-6 h-6 text-[#d97706]" />
                                   </div>
-                                  <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <TrendingUp className="w-3.5 h-3.5 text-[#8c1646]" />
-                                      <span>Votos conseguidos: <strong className="text-slate-900 tabular-nums">{pSummary.sessionsList.map(s => s.votesReceived ?? 7).join(', ')} votos</strong></span>
-                                    </span>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="inline-flex items-center gap-1.5">
-                                      <Users className="w-3.5 h-3.5 text-[#8c1646]" />
-                                      <span>
-                                        Co-ganadores: <strong className="text-slate-900">
-                                          {pSummary.sessionsList.some(s => (s.coWinnersCount ?? 0) > 0)
-                                            ? `${pSummary.sessionsList.reduce((acc, s) => acc + (s.coWinnersCount ?? 0), 0)} persona(s) adicional(es) en empate`
-                                            : '0 (victoria exclusiva sin otros ganadores)'}
-                                        </strong>
+                                  <div className="min-w-0 space-y-1.5">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <span className="text-[10px] font-bold uppercase tracking-wider bg-gradient-to-r from-[#e11d74] to-[#be185d] text-white px-3.5 py-1 rounded-full shadow-2xs">
+                                        {pSummary.projectCategory || 'Proyecto de Moda'}
                                       </span>
-                                    </span>
+                                      <span className="inline-flex items-center gap-1.5 bg-[#e8faf1] text-[#047857] text-[11px] font-bold px-3 py-0.5 rounded-full border border-[#a7f3d0]">
+                                        <UserCheck className="w-3.5 h-3.5" />
+                                        <span>Ha ganado {pSummary.winCount} {pSummary.winCount === 1 ? 'vez' : 'veces'}</span>
+                                      </span>
+                                    </div>
+                                    <h4 className="font-serif font-bold text-slate-900 text-lg sm:text-xl leading-tight truncate" title={pSummary.projectTitle}>
+                                      {pSummary.projectTitle}
+                                    </h4>
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-3 sm:border-l sm:border-[#e6be78]/60 sm:pl-5 shrink-0">
-                                  <div className="text-left sm:text-right">
-                                    <span className="text-[11px] font-bold text-slate-800 block">Total acumulado:</span>
-                                    <span className="text-xl sm:text-2xl font-black text-[#047857] font-mono tabular-nums leading-none">
+                                {/* Métricas y Control de Apertura */}
+                                <div className="flex items-center justify-between md:justify-end gap-5 shrink-0 pt-3 md:pt-0 border-t md:border-t-0 border-pink-100">
+                                  <div className="text-left md:text-right">
+                                    <span className="text-[10px] text-[#d81b60] font-bold uppercase tracking-wider block">Sesiones ganadas</span>
+                                    <span className="text-sm font-bold text-slate-800 inline-flex items-center gap-1.5 mt-0.5">
+                                      <Layers className="w-3.5 h-3.5 text-[#8c1646]" />
+                                      <span>{pSummary.sessionsList.length} {pSummary.sessionsList.length === 1 ? 'sesión' : 'sesiones'}</span>
+                                    </span>
+                                  </div>
+
+                                  <div className="hidden sm:block h-9 w-px bg-pink-100" />
+
+                                  <div className="text-right">
+                                    <span className="text-[10px] text-[#d81b60] font-bold uppercase tracking-wider block">Total hasta la fecha</span>
+                                    <span className="text-lg sm:text-xl font-black text-[#047857] font-mono tabular-nums block mt-0.5">
                                       +{pSummary.totalPrize.toFixed(2)}€
                                     </span>
                                   </div>
-                                  <img
-                                    src={goldCoinsStackImg}
-                                    alt="Monedas acumuladas"
-                                    className="w-11 h-11 object-contain mix-blend-multiply shrink-0"
-                                  />
+
+                                  <div className="pl-1">
+                                    <div className={`w-9 h-9 rounded-xl bg-[#fff0f6] border border-[#f5c2d7] text-[#be185d] flex items-center justify-center transition-transform duration-200 shadow-2xs ${isOpen ? 'rotate-180 bg-[#ffe4ef]' : ''}`}>
+                                      <ChevronDown className="w-4 h-4 stroke-[2.5]" />
+                                    </div>
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                          )}
+
+                              {/* Desglose de Sesiones */}
+                              {isOpen && (
+                                <div className="border-t border-[#f8d7e5] bg-white px-5 sm:px-6 pb-5 sm:pb-6 pt-4 space-y-4">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs sm:text-[13px] font-bold text-slate-900 flex items-center gap-2">
+                                      <TrendingUp className="w-4 h-4 text-[#d81b60]" />
+                                      <span>Sesiones y Rondas en las que ha ganado ({pSummary.sessionsList.length}):</span>
+                                    </span>
+                                  </div>
+
+                                  <div className="overflow-x-auto rounded-2xl border border-[#f5c8db] bg-white shadow-2xs">
+                                    <table className="w-full text-left border-collapse">
+                                      <thead>
+                                        <tr className="bg-gradient-to-r from-[#ffe6f0] via-[#ffdce9] to-[#ffe6f0] text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-wide text-[#c2185b] border-b border-[#f5c8db]">
+                                          <th className="p-3">Sesión / Ronda</th>
+                                          <th className="p-3">Fecha de Consumación</th>
+                                          <th className="p-3 text-center">Estado</th>
+                                          <th className="p-3 text-center">Votos Obtenidos</th>
+                                          <th className="p-3 text-center">Otros Ganadores Contigo</th>
+                                          <th className="p-3 text-right">Premio (80%)</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-pink-100 text-xs">
+                                        {pSummary.sessionsList.map((sess, idx) => (
+                                          <tr key={sess.id + '-' + idx} className="hover:bg-[#fff9fb] transition-colors">
+                                            <td className="p-3.5 font-bold text-slate-900">
+                                              <div className="flex items-center gap-2.5">
+                                                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                                                <span>{sess.title}</span>
+                                              </div>
+                                            </td>
+                                            <td className="p-3.5 text-slate-600 whitespace-nowrap font-medium">
+                                              {new Date(sess.date).toLocaleDateString('es-ES', {
+                                                day: 'numeric',
+                                                month: 'short',
+                                                year: 'numeric',
+                                                hour: '2-digit',
+                                                minute: '2-digit'
+                                              })}
+                                            </td>
+                                            <td className="p-3.5 text-center whitespace-nowrap">
+                                              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[#047857] bg-[#edfcf4] px-3 py-1 rounded-lg border border-[#86efac]">
+                                                <Check className="w-3 h-3 stroke-[2.5]" />
+                                                <span>GANADOR</span>
+                                              </span>
+                                            </td>
+                                            <td className="p-3.5 text-center whitespace-nowrap">
+                                              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#4c1d95] bg-[#f7f4ff] border border-[#ddd6fe] px-2.5 py-1 rounded-lg font-mono tabular-nums">
+                                                <span>🗳️</span>
+                                                <span>{sess.votesReceived ?? 7} {sess.votesReceived === 1 ? 'voto' : 'votos'}</span>
+                                              </span>
+                                            </td>
+                                            <td className="p-3.5 text-center whitespace-nowrap">
+                                              {(sess.coWinnersCount ?? 0) > 0 ? (
+                                                <span
+                                                  className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-purple-800 bg-purple-50 border border-purple-200 px-3 py-1 rounded-lg"
+                                                  title={sess.coWinnersNames && sess.coWinnersNames.length > 0 ? `Co-ganadores: ${sess.coWinnersNames.join(', ')}` : undefined}
+                                                >
+                                                  <span>👥</span>
+                                                  <span>{sess.coWinnersCount} {sess.coWinnersCount === 1 ? 'persona más' : 'personas más'} ({(sess.coWinnersCount || 0) + 1} total)</span>
+                                                </span>
+                                              ) : (
+                                                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[#047857] bg-[#edfcf4] border border-[#a7f3d0] px-3 py-1 rounded-lg">
+                                                  <span>🥇</span>
+                                                  <span>Ganador único</span>
+                                                </span>
+                                              )}
+                                            </td>
+                                            <td className="p-3.5 text-right font-extrabold text-[#047857] font-mono tabular-nums text-xs sm:text-sm whitespace-nowrap">
+                                              +{sess.prize.toFixed(2)}€
+                                            </td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+
+                                  {/* Resumen del proyecto al pie */}
+                                  <div className="rounded-2xl bg-gradient-to-r from-[#fff3f8] via-[#ffeef5] to-[#ffe7f0] border border-[#f5c2d7] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                    <div className="space-y-1.5 text-xs text-slate-700">
+                                      <div>
+                                        Este proyecto ha obtenido <strong className="text-slate-900">{pSummary.winCount} {pSummary.winCount === 1 ? 'victoria oficial' : 'victorias oficiales'}</strong> en <strong className="text-slate-900">{pSummary.sessionsList.length} {pSummary.sessionsList.length === 1 ? 'sesión' : 'sesiones'}</strong> de inversión.
+                                      </div>
+                                      <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <TrendingUp className="w-3.5 h-3.5 text-[#8c1646]" />
+                                          <span>Votos conseguidos: <strong className="text-slate-900 tabular-nums">{pSummary.sessionsList.map(s => s.votesReceived ?? 7).join(', ')} votos</strong></span>
+                                        </span>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="inline-flex items-center gap-1.5">
+                                          <Users className="w-3.5 h-3.5 text-[#8c1646]" />
+                                          <span>
+                                            Co-ganadores: <strong className="text-slate-900">
+                                              {pSummary.sessionsList.some(s => (s.coWinnersCount ?? 0) > 0)
+                                                ? `${pSummary.sessionsList.reduce((acc, s) => acc + (s.coWinnersCount ?? 0), 0)} persona(s) adicional(es) en empate`
+                                                : '0 (victoria exclusiva sin otros ganadores)'}
+                                            </strong>
+                                          </span>
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-3 sm:border-l sm:border-[#e6be78]/60 sm:pl-5 shrink-0">
+                                      <div className="text-left sm:text-right">
+                                        <span className="text-[11px] font-bold text-slate-800 block">Total acumulado:</span>
+                                        <span className="text-xl sm:text-2xl font-black text-[#047857] font-mono tabular-nums leading-none">
+                                          +{pSummary.totalPrize.toFixed(2)}€
+                                        </span>
+                                      </div>
+                                      <img
+                                        src={goldCoinsStackImg}
+                                        alt="Monedas acumuladas"
+                                        className="w-11 h-11 object-contain mix-blend-multiply shrink-0"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </motion.div>
+                          </AnimatePresence>
                         </div>
-                      );
-                    })
-                  )}
+
+                        {/* Indicadores de paginación del Slider */}
+                        <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                          {filteredProjectSummaries.map((item, idx) => {
+                            const isActive = idx === activeSlideIdx;
+                            return (
+                              <button
+                                key={item.projectId}
+                                type="button"
+                                onClick={() => goToSlide(idx)}
+                                aria-label={`Ir al proyecto ${item.projectTitle}`}
+                                title={item.projectTitle}
+                                className={`h-2.5 rounded-full transition-all cursor-pointer border-0 ${
+                                  isActive
+                                    ? 'w-8 bg-gradient-to-r from-[#e11d74] to-[#be185d] shadow-xs'
+                                    : 'w-2.5 bg-[#f3bfd4] hover:bg-[#e11d74]/60'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

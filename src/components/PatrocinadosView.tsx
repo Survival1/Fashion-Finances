@@ -42,6 +42,7 @@ import {
   getOrAssignReferenceNumber,
   generateNextReferenceNumber,
   buildFashionFinancesReferralUrl,
+  findReferenceOwnerMatch,
 } from '../utils/referenceNumbers';
 import { pushAppNotification } from './NotificationCenterModal';
 import {
@@ -116,6 +117,195 @@ export default function PatrocinadosView({
   };
 
   const sponsorModel = models.find(m => m.id === patrocinadorId) || models.find(m => m.id === 'topf-1' || m.id === 'model-1') || models[0];
+
+  // Resolve the logged-in user's own profile (image, name, username) for the SPONSOR AFILIACIÓN hero card
+  const activeAffiliateProfile = React.useMemo(() => {
+    const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200';
+    if (currentUser && currentUser.role !== 'visitor') {
+      const normalizedHandle = (currentUser.username || '').toLowerCase().replace(/^@/, '').trim();
+      const matchedModel = models.find(
+        (m) =>
+          (currentUser.id && m.id === currentUser.id) ||
+          (normalizedHandle && m.username.toLowerCase().replace(/^@/, '') === normalizedHandle) ||
+          (normalizedHandle === 'adrianalima' && (m.id === 'topf-1' || m.username.toLowerCase().replace(/^@/, '') === 'adrianalima_w1'))
+      );
+
+      const rawName = (currentUser.name || matchedModel?.name || '').trim();
+      const rawLast = (currentUser.lastName || '').trim();
+      const displayName =
+        rawLast && !rawName.toLowerCase().includes(rawLast.toLowerCase())
+          ? `${rawName} ${rawLast}`.trim()
+          : rawName || 'Usuario';
+      const displayUsername = (currentUser.username || matchedModel?.username || 'usuario').replace(/^@/, '');
+      const displayAvatar = currentUser.avatar || matchedModel?.avatar || defaultAvatar;
+
+      const profileObj: ModelProfile = matchedModel
+        ? {
+            ...matchedModel,
+            name: displayName,
+            username: displayUsername,
+            avatar: displayAvatar,
+          }
+        : {
+            id: currentUser.id,
+            name: displayName,
+            username: displayUsername,
+            referenceNumber: getOrAssignReferenceNumber(currentUser.id, displayUsername, currentUser.referenceNumber),
+            avatar: displayAvatar,
+            bio: currentUser.bio || '',
+            role: currentUser.role === 'investor' ? 'investor' : 'model',
+            verified: currentUser.verified,
+            rating: 5.0,
+            followersCount: 12000,
+          };
+
+      return {
+        name: displayName,
+        username: displayUsername,
+        avatar: displayAvatar,
+        profileObj,
+      };
+    }
+
+    if (sponsorModel) {
+      return {
+        name: sponsorModel.name,
+        username: sponsorModel.username.replace(/^@/, ''),
+        avatar: sponsorModel.avatar || defaultAvatar,
+        profileObj: sponsorModel,
+      };
+    }
+
+    return null;
+  }, [currentUser, models, sponsorModel]);
+
+  // Resolve the exact person who invited the logged-in user to this app (model or registered investor/user)
+  const myInviterSponsor = React.useMemo(() => {
+    const rawSponsorKey = (patrocinadorId || currentUser?.patrocinadorId || '').trim();
+    const defaultAvatar = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200';
+
+    const buildProfileFromRegistered = (u: any): ModelProfile => ({
+      id: String(u.id || u.username || 'sponsor-user'),
+      name: u.lastName ? `${u.name} ${u.lastName}`.trim() : (u.name || 'Patrocinador Oficial'),
+      username: String(u.username || u.id || 'patrocinador').replace(/^@/, ''),
+      referenceNumber: getOrAssignReferenceNumber(u.id, u.username, u.referenceNumber),
+      avatar: u.avatar || defaultAvatar,
+      bio: u.bio || (u.role === 'investor' ? 'Inversor oficial y patrocinador activo en Fashion Finances.' : 'Miembro oficial y patrocinador en Fashion Finances.'),
+      role: u.role === 'investor' ? 'investor' : 'model',
+      verified: true,
+      rating: 5.0,
+      followersCount: 12000,
+    });
+
+    if (rawSponsorKey) {
+      const normalizedKey = rawSponsorKey.toLowerCase().replace(/^#/, '').replace(/^@/, '');
+
+      // 1. Direct match in models list
+      const directModel = models.find(
+        (m) =>
+          m.id.toLowerCase() === normalizedKey ||
+          (m.username && m.username.toLowerCase().replace(/^@/, '') === normalizedKey) ||
+          (m.referenceNumber && m.referenceNumber.toLowerCase() === normalizedKey) ||
+          getOrAssignReferenceNumber(m.id, m.username, m.referenceNumber).toLowerCase() === normalizedKey
+      );
+      if (directModel) {
+        return {
+          id: directModel.id,
+          name: directModel.name,
+          username: directModel.username,
+          avatar: directModel.avatar || defaultAvatar,
+          bio: directModel.bio || 'Patrocinador oficial en Fashion Finances.',
+          role: (directModel.role === 'investor' ? 'investor' : 'model') as 'model' | 'investor',
+          referenceNumber: getOrAssignReferenceNumber(directModel.id, directModel.username, directModel.referenceNumber),
+          profileObj: directModel,
+        };
+      }
+
+      // 2. Match in locally registered users (supports both investors and models who invited this user)
+      try {
+        const rawUsers = localStorage.getItem('coll_registered_users');
+        if (rawUsers) {
+          const parsedUsers = JSON.parse(rawUsers);
+          if (Array.isArray(parsedUsers)) {
+            const matchedUser = parsedUsers.find((u: any) => {
+              if (!u || typeof u !== 'object') return false;
+              const uRef = getOrAssignReferenceNumber(u.id, u.username, u.referenceNumber).toLowerCase();
+              return (
+                (u.id && String(u.id).toLowerCase() === normalizedKey) ||
+                (u.username && String(u.username).toLowerCase().replace(/^@/, '') === normalizedKey) ||
+                (u.referenceNumber && String(u.referenceNumber).toLowerCase() === normalizedKey) ||
+                uRef === normalizedKey
+              );
+            });
+            if (matchedUser) {
+              const profileObj = buildProfileFromRegistered(matchedUser);
+              return {
+                id: profileObj.id,
+                name: profileObj.name,
+                username: profileObj.username,
+                avatar: profileObj.avatar,
+                bio: profileObj.bio,
+                role: (profileObj.role === 'investor' ? 'investor' : 'model') as 'model' | 'investor',
+                referenceNumber: profileObj.referenceNumber || getOrAssignReferenceNumber(profileObj.id, profileObj.username),
+                profileObj,
+              };
+            }
+          }
+        }
+      } catch {}
+
+      // 3. Fallback via shared reference owner lookup
+      const refOwner = findReferenceOwnerMatch(rawSponsorKey, models);
+      if (refOwner) {
+        const linkedModel = models.find((m) => m.id === refOwner.id);
+        const profileObj: ModelProfile = linkedModel || {
+          id: refOwner.id,
+          name: refOwner.name,
+          username: refOwner.username,
+          referenceNumber: refOwner.referenceNumber,
+          avatar: refOwner.avatar || defaultAvatar,
+          bio: 'Patrocinador oficial que te invitó a formar parte de Fashion Finances.',
+          role: refOwner.id === 'ernesto' ? 'investor' : 'model',
+          verified: true,
+          rating: 5.0,
+          followersCount: 15000,
+        };
+        return {
+          id: profileObj.id,
+          name: profileObj.name,
+          username: profileObj.username,
+          avatar: profileObj.avatar || defaultAvatar,
+          bio: profileObj.bio,
+          role: (profileObj.role === 'investor' ? 'investor' : 'model') as 'model' | 'investor',
+          referenceNumber: refOwner.referenceNumber,
+          profileObj,
+        };
+      }
+    }
+
+    // 4. Default to assigned sponsorModel
+    if (sponsorModel) {
+      return {
+        id: sponsorModel.id,
+        name: sponsorModel.name,
+        username: sponsorModel.username,
+        avatar: sponsorModel.avatar || defaultAvatar,
+        bio: sponsorModel.bio || 'Patrocinador oficial en Fashion Finances.',
+        role: (sponsorModel.role === 'investor' ? 'investor' : 'model') as 'model' | 'investor',
+        referenceNumber: getOrAssignReferenceNumber(sponsorModel.id, sponsorModel.username, sponsorModel.referenceNumber),
+        profileObj: sponsorModel,
+      };
+    }
+
+    return null;
+  }, [patrocinadorId, currentUser?.patrocinadorId, models, sponsorModel]);
+
+  const joinedViaSponsorDate = React.useMemo(() => {
+    if (!currentUser?.registeredAt) return null;
+    const parsed = new Date(currentUser.registeredAt);
+    if (isNaN(parsed.getTime())) return currentUser.registeredAt;
+    return parsed.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+  }, [currentUser?.registeredAt]);
   const syncedUserLikes = useSyncedAccumulatedLikes(
     {
       username: currentUser?.username,
@@ -482,41 +672,38 @@ export default function PatrocinadosView({
               <div className="h-[1px] w-44 bg-gradient-to-r from-[#d4af37]/80 via-[#ebd07c]/60 to-transparent" />
             </div>
 
-            {sponsorModel ? (
+            {activeAffiliateProfile ? (
               <>
                 <div
-                  onClick={() => onSelectModel?.(sponsorModel)}
+                  onClick={() => onSelectModel?.(activeAffiliateProfile.profileObj)}
                   className="flex items-center gap-4 cursor-pointer group"
                 >
-                  {/* Circular Gold-Ringed Sponsor Avatar */}
+                  {/* Circular Gold-Ringed User Avatar */}
                   <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full p-[3px] bg-gradient-to-br from-[#f8e49c] via-[#d4af37] to-[#9b721c] shadow-[0_8px_20px_-4px_rgba(180,126,30,0.45)] shrink-0 transition-transform duration-200 group-hover:scale-105">
                     <img
-                      src={sponsorModel.avatar}
-                      alt={sponsorModel.name}
+                      src={activeAffiliateProfile.avatar}
+                      alt={activeAffiliateProfile.name}
                       referrerPolicy="no-referrer"
                       className="w-full h-full rounded-full object-cover border-2 border-white bg-pink-50"
                     />
                   </div>
 
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 space-y-1.5">
                     <h4 className="font-serif font-extrabold text-slate-950 text-2xl sm:text-[26px] leading-tight tracking-tight group-hover:text-[#b80c57] transition-colors truncate">
-                      {sponsorModel.name}
+                      {activeAffiliateProfile.name}
                     </h4>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (onSelectModel) onSelectModel(sponsorModel);
+                        if (onSelectModel) onSelectModel(activeAffiliateProfile.profileObj);
                       }}
                       className="text-sm sm:text-[15px] text-[#e11d74] hover:text-[#9b0844] font-bold inline-flex items-center gap-1.5 cursor-pointer bg-transparent border-0 p-0 transition-colors"
-                      title={`Ver perfil de @${sponsorModel.username}`}
+                      title={`Ver perfil de @${activeAffiliateProfile.username}`}
                     >
-                      <span className="truncate">@{sponsorModel.username}</span>
+                      <span className="truncate">@{activeAffiliateProfile.username}</span>
                       <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                     </button>
-                    <p className="text-xs sm:text-[12.5px] text-slate-800 font-medium leading-relaxed line-clamp-3 pt-0.5">
-                      {sponsorModel.bio || "Top 1 en la comunidad FASHION FINANCES. Creadora oficial y orgullosa embajadora. Enfocada en conectar inversores con proyectos top."}
-                    </p>
                   </div>
                 </div>
 
@@ -644,6 +831,120 @@ export default function PatrocinadosView({
               </div>
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* HORIZONTAL CARD: MI PATROCINADOR (LA PERSONA QUE ME INVITÓ A ESTA APP) */}
+      <div
+        id="my-inviter-sponsor-card"
+        className="w-full relative rounded-[24px] overflow-hidden border border-pink-200/90 shadow-[0_14px_34px_-10px_rgba(190,24,93,0.14)] bg-gradient-to-r from-white via-[#fff9fc] to-[#fff2f8] text-left"
+      >
+        {/* Subtle Couture Rose & Gold Top Accent Bar */}
+        <div className="h-[3px] w-full bg-gradient-to-r from-[#ff2d85] via-[#d4af37] to-[#b80c57]" />
+
+        <div className="px-5 sm:px-7 py-4 sm:py-5 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+          {myInviterSponsor ? (
+            <>
+              {/* Left: Avatar + Inviter Identity */}
+              <div
+                onClick={() => onSelectModel?.(myInviterSponsor.profileObj)}
+                className="flex items-center gap-4 min-w-0 flex-1 cursor-pointer group"
+              >
+                {/* Circular Gold-Ringed Avatar */}
+                <div className="relative shrink-0">
+                  <div className="w-15 h-15 sm:w-17 sm:h-17 rounded-full p-[2.5px] bg-gradient-to-br from-[#f8e49c] via-[#d4af37] to-[#9b721c] shadow-[0_8px_18px_-4px_rgba(180,126,30,0.4)] transition-transform duration-200 group-hover:scale-105">
+                    <img
+                      src={myInviterSponsor.avatar}
+                      alt={myInviterSponsor.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full rounded-full object-cover border-2 border-white bg-pink-50"
+                    />
+                  </div>
+                  <span
+                    className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-gradient-to-br from-[#ff2d85] to-[#b80c57] text-white flex items-center justify-center border-2 border-white shadow-xs"
+                    title="Patrocinador verificado"
+                  >
+                    <Check className="w-3 h-3 stroke-[3]" />
+                  </span>
+                </div>
+
+                {/* Name, Label & Bio */}
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#b80c57]">
+                      <Sparkles className="w-3.5 h-3.5 text-[#d91463] shrink-0" />
+                      <span>MI PATROCINADOR · TE INVITÓ A ESTA APP</span>
+                    </span>
+                    <div className="hidden sm:block h-[1px] w-16 bg-gradient-to-r from-[#d4af37]/80 to-transparent" />
+                  </div>
+
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                    <h4 className="font-serif font-extrabold text-slate-950 text-xl sm:text-[22px] leading-tight tracking-tight group-hover:text-[#b80c57] transition-colors truncate">
+                      {myInviterSponsor.name}
+                    </h4>
+                    <span className="text-xs sm:text-sm font-bold text-[#e11d74] inline-flex items-center gap-1">
+                      <span>@{myInviterSponsor.username}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-pink-50 border border-pink-200/80 text-[10px] font-extrabold uppercase tracking-wider text-[#9b0844]">
+                      {myInviterSponsor.role === 'investor' ? 'Inversor' : 'Modelo'}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 font-medium line-clamp-1">
+                    {myInviterSponsor.bio}
+                  </p>
+                </div>
+              </div>
+
+              {/* Right: Reference Info + Profile CTA */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between md:justify-end gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-pink-100">
+                <div className="flex items-center gap-2.5">
+                  <div className="bg-white border border-pink-100/90 rounded-2xl px-3.5 py-2 shadow-[0_4px_12px_-4px_rgba(190,24,93,0.08)]">
+                    <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                      Ref. Patrocinador
+                    </span>
+                    <span className="block text-xs sm:text-sm font-extrabold text-[#b80c57] font-mono tabular-nums mt-0.5">
+                      #{myInviterSponsor.referenceNumber}
+                    </span>
+                  </div>
+
+                  <div className="bg-white border border-pink-100/90 rounded-2xl px-3.5 py-2 shadow-[0_4px_12px_-4px_rgba(190,24,93,0.08)]">
+                    <span className="block text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {joinedViaSponsorDate ? 'Invitado el' : 'Estado'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-extrabold text-emerald-700 mt-0.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>{joinedViaSponsorDate || 'Activo'}</span>
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectModel?.(myInviterSponsor.profileObj)}
+                  className="custom-bg inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#ff2d85] via-[#d91463] to-[#b80c57] hover:from-[#ff4293] hover:to-[#9b0844] text-white text-xs font-extrabold uppercase tracking-wider shadow-[0_8px_20px_-4px_rgba(217,20,99,0.48)] border border-pink-300/40 transition-all duration-200 active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Ver Perfil</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center gap-3 py-1">
+              <div className="w-11 h-11 rounded-full bg-pink-50 border border-pink-200 flex items-center justify-center text-[#d91463] shrink-0">
+                <UserCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#b80c57] block">
+                  MI PATROCINADOR · TE INVITÓ A ESTA APP
+                </span>
+                <p className="text-xs text-slate-600 font-medium mt-0.5">
+                  Aún no tienes un patrocinador asignado en tu cuenta.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
